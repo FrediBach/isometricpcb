@@ -58,6 +58,16 @@ export type Settings = {
   routing: number;
   /** How strongly lines in the image steer buses and long traces, 0 to 1. */
   contours: number;
+  /** How traces turn: 45° corners, with any square corner mitred, or arcs as on hand-taped boards. */
+  traceCorners: 'angled' | 'curved';
+  /** Trace widths as a share of the usual 0.2 mm signal and 0.5 mm supply widths, 0.5 to 2. */
+  traceWidth: number;
+  /** How strongly traces run alongside one another in channels rather than each its own way, 0 to 1. */
+  bundling: number;
+  /** Share of buses between chips whose shorter lines meander to match the longest, 0 to 1. */
+  meanders: number;
+  /** Tapered copper where traces meet pads and vias. */
+  teardrops: boolean;
   /** Size of the functional blocks the board is zoned into, 0.5 to 2. */
   blockSize: number;
   /** Ground pour: hatched copper with clearance round everything else. */
@@ -169,6 +179,11 @@ export const DEFAULT_SETTINGS: Settings = {
   largeParts: 1,
   routing: 1,
   contours: 0.5,
+  traceCorners: 'angled',
+  traceWidth: 1,
+  bundling: 0.5,
+  meanders: 0,
+  teardrops: false,
   blockSize: 1,
   pour: true,
   silkscreen: true,

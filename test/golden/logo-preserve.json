@@ -2,8 +2,8 @@
   "counts": {
     "parts": 16,
     "pads": 94,
-    "traces": 12,
-    "vias": 52
+    "traces": 16,
+    "vias": 53
   },
   "pens": {
     "Shadows": {
@@ -11,8 +11,8 @@
       "ink": 680
     },
     "Copper": {
-      "strokes": 433,
-      "ink": 2220
+      "strokes": 446,
+      "ink": 2230
     },
     "Silkscreen": {
       "strokes": 32,
@@ -41,7 +41,7 @@
       "ink": 30
     },
     "pads": {
-      "strokes": 103,
+      "strokes": 106,
       "ink": 180
     },
     "parts": {
@@ -69,8 +69,8 @@
       "ink": 380
     },
     "traces": {
-      "strokes": 7,
-      "ink": 30
+      "strokes": 17,
+      "ink": 40
     }
   }
 }

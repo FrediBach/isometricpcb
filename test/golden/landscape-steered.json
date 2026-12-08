@@ -2,8 +2,8 @@
   "counts": {
     "parts": 104,
     "pads": 369,
-    "traces": 120,
-    "vias": 288
+    "traces": 132,
+    "vias": 289
   },
   "pens": {
     "Shadows": {
@@ -11,8 +11,8 @@
       "ink": 8550
     },
     "Copper": {
-      "strokes": 2302,
-      "ink": 19390
+      "strokes": 2339,
+      "ink": 19480
     },
     "Silkscreen": {
       "strokes": 234,
@@ -57,8 +57,8 @@
       "ink": 4330
     },
     "pour": {
-      "strokes": 1368,
-      "ink": 16020
+      "strokes": 1363,
+      "ink": 15910
     },
     "shadeWalls": {
       "strokes": 1475,
@@ -77,8 +77,8 @@
       "ink": 2060
     },
     "traces": {
-      "strokes": 105,
-      "ink": 1200
+      "strokes": 147,
+      "ink": 1400
     }
   }
 }

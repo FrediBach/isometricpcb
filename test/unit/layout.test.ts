@@ -40,6 +40,8 @@ const CASES: [string, () => ReturnType<typeof fixturePicture>, Partial<Settings>
   ['landscape, dense and close', PICTURES.landscape, { density: 1, zoom: 4, routing: 2 }],
   ['landscape, masks and pins', PICTURES.landscape, STEERED],
   ['stripes, masks and pins past the edge', PICTURES.stripes, { ...STEERED, boardEdge: false }],
+  ['astronaut, tuned buses, wide traces', () => fixturePicture('astronaut'), { meanders: 1, bundling: 1, traceWidth: 1.6, routing: 2 }],
+  ['landscape, curved and close', PICTURES.landscape, { traceCorners: 'curved', meanders: 1, zoom: 4, routing: 2 }],
 ];
 
 /** Whether two segments cross at a point inside both. */
@@ -97,7 +99,7 @@ describe.each(CASES)('%s', (_name, picture, more) => {
     for (const p of board.parts) expect(p.ref).toMatch(new RegExp(`^${footprint(p.kind, p.size).prefix}\\d+$`));
   });
 
-  test('traces run at multiples of 45° but where they leave a pad, stay on the board and never cross', () => {
+  test('traces run at multiples of 45° but where they leave a pad or curve, stay on the board and never cross', () => {
     const segs: { net: number; s: number[] }[] = [];
     for (const t of board.traces) {
       const n = t.pts.length / 2;
@@ -106,9 +108,10 @@ describe.each(CASES)('%s', (_name, picture, more) => {
         expect(Math.abs(s[2]) <= board.hw && Math.abs(s[3]) <= board.hh).toBe(true);
         // The first and last steps run into a pad's centre, off the grid.
         if (i === 1 || i === n - 1) continue;
+        segs.push({ net: t.net, s });
+        if (more.traceCorners === 'curved') continue;
         const a = Math.atan2(s[3] - s[1], s[2] - s[0]) / (Math.PI / 4);
         expect(Math.abs(a - Math.round(a))).toBeLessThan(1e-6);
-        segs.push({ net: t.net, s });
       }
     }
     // Two traces of different nets never cross; checked on a sample to keep this quick.

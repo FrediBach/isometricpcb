@@ -49,7 +49,7 @@ The Sheet section's **Sheets across** and **Sheets down** (1–4 each) split the
 2. **Image tone**: Brightness, Contrast, Colour, Likeness, Hatching from image, Preserve empty space and its Highlight cutoff.
 3. **Masks** (`components/mask-panel.tsx`): ellipses, rectangles and polygons over the picture, each asking for a block, changing settings inside it, or tinting the picture before it is read. See [Masks and pins](#masks-and-pins).
 4. **Pins** (`components/pin-panel.tsx`): blocks, parts, edge connectors, mounting holes and part seeds pinned to the picture, each marked *no room* when the layout couldn't honour it.
-5. **Board**: Scale (a log dial from 1:1 to 8:1), Rotation, Tilt, Whole board, Corner radius, Technology, Density, Block size, Routing, Buses follow image lines.
+5. **Board**: Scale (a log dial from 1:1 to 8:1), Rotation, Tilt, Whole board, Corner radius, Technology, Density, Block size, Routing, Buses follow image lines; under Traces, Corners (Angled or Curved), Trace width, Bundling, Length tuning and Teardrops.
 6. **Parts and copper**: relative weights for small, medium and large footprints, part height, and the layers (Ground pour, Silkscreen, Designators, Heat sinks, Mounting holes, Leads and pins, Dark package tops).
 7. **Drawing detail**: Detail, Humanize.
 8. **Light**: Shadows, Shade sides, Sun direction, Sun height.

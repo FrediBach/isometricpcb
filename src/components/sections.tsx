@@ -123,7 +123,35 @@ export function BoardSection() {
       <NumberSetting name="blockSize" label="Block size" min={0.5} max={2} step={0.01} hint="Small blocks keep a patchwork of the image; large ones merge it into a few functional areas." />
       <NumberSetting name="routing" label="Routing" min={0} max={12} step={0.01} hint={circuitPreview() ? "Above 400%, reserve long pin-to-pin buses before placing local circuits. Higher values favour longer runs across the board." : "Higher values wire more pins. Above 400%, distant signal pins get first choice of a continuous top-side route."} />
       <NumberSetting name="contours" label="Buses follow image lines" min={0} max={1} step={0.01} hint="Run the buses in routing blocks along the image’s lines rather than the block’s longer side." />
+      <TraceSettings />
     </FoldingSection>
+  );
+}
+
+/** How the traces are laid: their corners, width, how they gather and how buses are tuned. */
+function TraceSettings() {
+  const { set, change } = useSettings();
+  return (
+    <>
+      <Caption className="mt-4">Traces</Caption>
+      <Segmented
+        aria-label="Trace corners"
+        value={set.traceCorners}
+        onValueChange={(v) => change('traceCorners', v)}
+        className="mb-2 flex w-full"
+        items={[
+          { value: 'angled', label: 'Angled' },
+          { value: 'curved', label: 'Curved' },
+        ]}
+      />
+      <Hint>{set.traceCorners === 'angled' ? 'Corners turn by 45°, and square ones are mitred, as layout tools draw them.' : 'Corners turn on arcs, as on hand-taped boards of the 1970s.'}</Hint>
+      <NumberSetting name="traceWidth" label="Trace width" min={0.5} max={2} step={0.05} hint="Against the usual 0.2 mm signal and 0.5 mm supply traces. Wider traces keep farther apart and leave fine-pitch pins less often." />
+      <NumberSetting name="bundling" label="Bundling" min={0} max={1} step={0.01} hint="How strongly traces run side by side in channels, as hand routing does, rather than each its own shortest way." />
+      <NumberSetting name="meanders" label="Length tuning" min={0} max={1} step={0.01} hint="Share of buses between chips whose shorter lines meander to match the longest, where there is room beside them." />
+      <KeyGrid className="mt-0">
+        <BoolSetting name="teardrops" label="Teardrops" />
+      </KeyGrid>
+    </>
   );
 }
 

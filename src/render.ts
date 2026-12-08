@@ -78,11 +78,15 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
   const wide = (w: number) => shows(cam, LOD.trace, w);
   const traceRings = board.traces.map((t) => strokeRings(t.pts, t.width / 2));
   board.traces.forEach((t, i) => { if (wide(t.width)) for (const r of traceRings[i]) paper.fillMask(M.copper, [r]); });
+  // Teardrops show only where their trace is drawn as two edges.
+  const drops = set.teardrops ? teardrops(board).filter((d) => wide(d.width)) : [];
+  for (const d of drops) paper.fillMask(M.copper, [d.ring]);
   for (const h of board.holes) paper.fillMask(M.copper, [circle(h.x, h.y, h.ring, segments(B, h.ring))]);
   for (const r of padRings) paper.fillMask(M.clear, [grow(r, CLEARANCE)]);
   for (const v of board.vias) paper.fillMask(M.clear, [circle(v.x, v.y, v.d / 2 + CLEARANCE, 10)]);
   for (const h of board.holes) paper.fillMask(M.clear, [circle(h.x, h.y, h.ring + CLEARANCE, segments(B, h.ring))]);
   for (const t of board.traces) for (const r of strokeRings(t.pts, t.width / 2 + CLEARANCE)) paper.fillMask(M.clear, [r]);
+  for (const d of drops) for (const r of [d.ring, ...strokeRings([...d.ring, d.ring[0], d.ring[1]], CLEARANCE)]) paper.fillMask(M.clear, [r]);
   for (const [x, y] of board.fiducials) paper.fillMask(M.clear, [circle(x, y, 1.5, 16)]);
   const plan = board.plan;
 
@@ -173,6 +177,7 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
         paper.line3(COPPER, flat(t.pts), test);
       }
     });
+    outline(paper, COPPER, drops.map((d) => d.ring), M.copper, onBoard);
   });
   withPen('pads', () => {
     outline(paper, COPPER, padRings, M.copper, onBoard);
@@ -325,14 +330,102 @@ function flat(pts: number[]): number[] {
 /** A thick polyline as rings: a quad for each segment and an octagon at each joint. */
 export function strokeRings(p: number[], hw: number): number[][] {
   const out: number[][] = [];
-  for (let i = 0; i + 3 < p.length; i += 2) {
-    const [ax, ay, bx, by] = [p[i], p[i + 1], p[i + 2], p[i + 3]];
-    const l = Math.hypot(bx - ax, by - ay);
-    if (l < 1e-6) continue;
-    const nx = (-(by - ay) / l) * hw, ny = ((bx - ax) / l) * hw;
-    out.push([ax - nx, ay - ny, bx - nx, by - ny, bx + nx, by + ny, ax + nx, ay + ny]);
+  // Drop repeated points, so every stretch has a direction.
+  const q: number[] = [p[0], p[1]];
+  for (let i = 2; i < p.length; i += 2) if (Math.hypot(p[i] - q[q.length - 2], p[i + 1] - q[q.length - 1]) > 1e-6) q.push(p[i], p[i + 1]);
+  const n = q.length / 2;
+  out.push(circle(q[0], q[1], hw, 8));
+  if (n < 2) return out;
+  out.push(circle(q[n * 2 - 2], q[n * 2 - 1], hw, 8));
+  // Each stretch's left normal, hw long.
+  const nx: number[] = [], ny: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    const dx = q[i * 2 + 2] - q[i * 2], dy = q[i * 2 + 3] - q[i * 2 + 1], l = Math.hypot(dx, dy);
+    nx.push((-dy / l) * hw);
+    ny.push((dx / l) * hw);
   }
-  for (let i = 0; i < p.length; i += 2) out.push(circle(p[i], p[i + 1], hw, 8));
+  // At each corner, where the edges on either side meet, so that neighbouring stretches share
+  // their corner points and the outline runs on unbroken: a polygon's facets at the joins
+  // would leave ticks. Past a square corner, or where a stretch is too short to take the
+  // mitre, the stretches end square and a disc fills the join.
+  // Offsets at each corner, for the stretch ending there and the one starting there.
+  const ex: number[] = [], ey: number[] = [];
+  for (let i = 1; i < n - 1; i++) {
+    const ax = nx[i - 1], ay = ny[i - 1], bx = nx[i], by = ny[i];
+    const k = hw * hw + ax * bx + ay * by;
+    const back = Math.sqrt(Math.max(0, (hw * hw) / Math.max(k, 1e-9) * 2 - 1)) * hw;
+    const la = Math.hypot(q[i * 2] - q[i * 2 - 2], q[i * 2 + 1] - q[i * 2 - 1]), lb = Math.hypot(q[i * 2 + 2] - q[i * 2], q[i * 2 + 3] - q[i * 2 + 1]);
+    if (k < hw * hw * 0.45 || back * 2 > Math.min(la, lb)) {
+      ex.push(ax, bx);
+      ey.push(ay, by);
+      out.push(circle(q[i * 2], q[i * 2 + 1], hw, 12));
+      continue;
+    }
+    const m = (hw * hw) / k;
+    ex.push((ax + bx) * m, (ax + bx) * m);
+    ey.push((ay + by) * m, (ay + by) * m);
+  }
+  // Each stretch from its start's offsets to its end's.
+  for (let i = 0; i < n - 1; i++) {
+    const [sx, sy] = i === 0 ? [nx[0], ny[0]] : [ex[(i - 1) * 2 + 1], ey[(i - 1) * 2 + 1]];
+    const [fx, fy] = i === n - 2 ? [nx[i], ny[i]] : [ex[i * 2], ey[i * 2]];
+    const ax = q[i * 2], ay = q[i * 2 + 1], bx = q[i * 2 + 2], by = q[i * 2 + 3];
+    out.push([ax - sx, ay - sy, bx - fx, by - fy, bx + fx, by + fy, ax + sx, ay + sy]);
+  }
+  return out;
+}
+
+/**
+ * Teardrops: where a trace leaves a pad or via, copper that narrows from the pad's width to the
+ * trace's along the trace's way out, as fabs add to keep a drill from breaking out of the joint.
+ * Each lies against the largest circle in the pad that touches where the trace leaves it.
+ */
+export function teardrops(board: Board): { ring: number[]; width: number }[] {
+  type End = { x: number; y: number; hx: number; hy: number; round: boolean };
+  const key = (x: number, y: number) => `${Math.round(x * 1000)},${Math.round(y * 1000)}`;
+  const ends = new Map<string, End>();
+  for (const p of board.pads) ends.set(key(p.x, p.y), { x: p.x, y: p.y, hx: p.hx, hy: p.hy, round: !!p.round });
+  for (const v of board.vias) ends.set(key(v.x, v.y), { x: v.x, y: v.y, hx: v.d / 2, hy: v.d / 2, round: true });
+  const inside = (e: End, x: number, y: number) => (e.round ? Math.hypot(x - e.x, y - e.y) <= Math.max(e.hx, e.hy) : Math.abs(x - e.x) <= e.hx && Math.abs(y - e.y) <= e.hy);
+  const out: { ring: number[]; width: number }[] = [];
+  for (const t of board.traces) {
+    const n = t.pts.length / 2;
+    const w = t.width / 2;
+    for (const back of [false, true]) {
+      const at = (k: number): [number, number] => { const i = back ? n - 1 - k : k; return [t.pts[i * 2], t.pts[i * 2 + 1]]; };
+      const e = ends.get(key(...at(0)));
+      if (!e) continue;
+      // Where the trace leaves the pad: the first stretch that ends outside it, cut by halving.
+      let k = 1;
+      while (k < n && inside(e, ...at(k))) k++;
+      if (k >= n) continue;
+      let [ax, ay] = at(k - 1);
+      const [bx, by] = at(k);
+      for (let it = 0; it < 12; it++) {
+        const mx = (ax + bx) / 2, my = (ay + by) / 2;
+        if (inside(e, mx, my)) [ax, ay] = [mx, my];
+      }
+      const len = Math.hypot(bx - ax, by - ay);
+      if (len < 1e-6) continue;
+      const ux = (bx - ax) / len, uy = (by - ay) / len, nx = -uy, ny = ux;
+      const r0 = e.round ? Math.max(e.hx, e.hy) : Math.min(e.hx, e.hy);
+      const ext = Math.min(len * 0.9, 1.2 * r0 + w);
+      if (r0 < w * 1.3 || ext < w * 2) continue;
+      // From the circle's tangent points to the trace's edges a little way out.
+      const cx = ax - ux * r0, cy = ay - uy * r0;
+      const L = r0 + ext;
+      const ca = r0 / L, sa = Math.sqrt(1 - ca * ca);
+      const qx = cx + ux * L, qy = cy + uy * L;
+      const ring = [
+        qx + nx * w, qy + ny * w,
+        cx + r0 * (ux * ca + nx * sa), cy + r0 * (uy * ca + ny * sa),
+        cx, cy,
+        cx + r0 * (ux * ca - nx * sa), cy + r0 * (uy * ca - ny * sa),
+        qx - nx * w, qy - ny * w,
+      ];
+      out.push({ ring, width: t.width });
+    }
+  }
   return out;
 }
 

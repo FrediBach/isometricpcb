@@ -11,8 +11,8 @@
       "ink": 6400
     },
     "Copper": {
-      "strokes": 8794,
-      "ink": 20850
+      "strokes": 8804,
+      "ink": 20790
     },
     "Silkscreen": {
       "strokes": 602,
@@ -53,8 +53,8 @@
       "ink": 13350
     },
     "pour": {
-      "strokes": 1886,
-      "ink": 5160
+      "strokes": 1891,
+      "ink": 5180
     },
     "shadeWalls": {
       "strokes": 578,
@@ -73,8 +73,8 @@
       "ink": 7040
     },
     "traces": {
-      "strokes": 812,
-      "ink": 7040
+      "strokes": 817,
+      "ink": 6960
     }
   }
 }

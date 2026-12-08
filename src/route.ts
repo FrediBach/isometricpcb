@@ -39,6 +39,10 @@ class Grid {
   readonly H: number;
   readonly owner: Int32Array;
   readonly cost: Float32Array;
+  /** How close each cell lies alongside copper already laid, 0 to 1: Bundling makes these cells cheaper. */
+  readonly hug: Float32Array;
+  /** Share of a step's cost taken off beside laid copper. */
+  bundle = 0;
   readonly parent: number[] = [0];
   private stamp: Int32Array;
   private g: Float32Array;
@@ -50,6 +54,7 @@ class Grid {
     const n = this.W * this.H;
     this.owner = new Int32Array(n);
     this.cost = new Float32Array(n).fill(1);
+    this.hug = new Float32Array(n);
     this.stamp = new Int32Array(n * 8);
     this.g = new Float32Array(n * 8);
     this.from = new Int32Array(n * 8);
@@ -69,15 +74,15 @@ class Grid {
   join(a: number, b: number): void {
     this.parent[this.root(b)] = this.root(a);
   }
-  /** Whether a cell and the cells within `r` of it are free or already this net's. */
-  open(c: number, r: number, net: number): boolean {
+  /** Whether a cell and the cells within `r` of it are free or already this net's, or the net `to` it is heading for. */
+  open(c: number, r: number, net: number, to = net): boolean {
     const i = c % this.W, j = (c - i) / this.W;
     for (let dj = -r; dj <= r; dj++)
       for (let di = -r; di <= r; di++) {
         const ii = i + di, jj = j + dj;
         if (ii < 0 || jj < 0 || ii >= this.W || jj >= this.H) return false;
         const o = this.owner[jj * this.W + ii];
-        if (o !== 0 && (o < 0 || this.root(o) !== net)) return false;
+        if (o !== 0 && (o < 0 || (this.root(o) !== net && this.root(o) !== to))) return false;
       }
     return true;
   }
@@ -91,6 +96,24 @@ class Grid {
         if (this.owner[k] >= 0) this.owner[k] = net;
       }
   }
+  /** Mark the cells a trace's width beside a laid path as good places for the next trace to run. */
+  alongside(path: number[], r: number): void {
+    if (!this.bundle) return;
+    for (const c of path) {
+      const i = c % this.W, j = (c - i) / this.W;
+      for (let d = r + 1; d <= r + 2; d++) {
+        const w = d === r + 1 ? 1 : 0.6;
+        for (let dj = -d; dj <= d; dj++)
+          for (let di = -d; di <= d; di++) {
+            if (Math.max(Math.abs(di), Math.abs(dj)) !== d) continue;
+            const ii = i + di, jj = j + dj;
+            if (ii < 0 || jj < 0 || ii >= this.W || jj >= this.H) continue;
+            const k = jj * this.W + ii;
+            if (this.hug[k] < w) this.hug[k] = w;
+          }
+      }
+    }
+  }
   block(x0: number, y0: number, x1: number, y1: number, value = -1): void {
     const i0 = Math.max(0, this.i(x0)), i1 = Math.min(this.W - 1, this.i(x1)), j0 = Math.max(0, this.j(y0)), j1 = Math.min(this.H - 1, this.j(y1));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) this.owner[j * this.W + i] = value;
@@ -99,8 +122,10 @@ class Grid {
   /**
    * An octilinear path from a cell to any cell of net `to`, for net `net` at clearance
    * `r`, leaving the first cell in direction `dir0` if it is given; null if there's none in reach.
+   * Within `neckA` cells of the start and `neckB` of the goal the path keeps no clearance, as a
+   * wide trace necks down to leave or reach a pin between close neighbours.
    */
-  search(start: number, dir0: number, net: number, to: number, goal: [number, number], r: number, reach: number, budget = Infinity): number[] | null {
+  search(start: number, dir0: number, net: number, to: number, goal: [number, number], r: number, reach: number, budget = Infinity, neckA = 0, neckB = 0): number[] | null {
     const { W, H } = this;
     this.gen++;
     const gen = this.gen;
@@ -175,14 +200,15 @@ class Grid {
         const nc = nj * W + ni;
         const o = this.owner[nc];
         const arrive = o > 0 && this.root(o) === to;
-        if (!arrive && !this.open(nc, r, net)) continue;
+        const necked = Math.max(Math.abs(ni - si), Math.abs(nj - sj)) <= neckA || Math.max(Math.abs(ni - gx), Math.abs(nj - gy)) <= neckB;
+        if (!arrive && !this.open(nc, necked ? 0 : r, net, to)) continue;
         if (DX[nd] && DY[nd]) {
           // Never squeeze diagonally past another net's corner.
           const a = this.owner[j * W + ni], b = this.owner[nj * W + i];
           const foreign = (o2: number) => o2 !== 0 && (o2 < 0 || (this.root(o2) !== net && this.root(o2) !== to));
           if (foreign(a) || foreign(b)) continue;
         }
-        const step = (DX[nd] && DY[nd] ? 1.414 : 1) * this.cost[nc] + TURN[Math.abs(t)];
+        const step = (DX[nd] && DY[nd] ? 1.414 : 1) * this.cost[nc] * (1 - this.bundle * this.hug[nc]) + TURN[Math.abs(t)];
         const ns = nc * 8 + nd;
         const ng = gs + step;
         if (this.stamp[ns] === gen && this.g[ns] <= ng) continue;
@@ -196,6 +222,76 @@ class Grid {
   }
 }
 
+/**
+ * How many cells round a trace of this width are kept from other nets, so that two traces on
+ * neighbouring free cells keep a little copper-free board between them.
+ */
+function clearance(width: number, p: number): number {
+  return Math.max(width >= 0.45 ? 1 : 0, Math.ceil(((width + 0.05) / p - 1) / 2 - 1e-9));
+}
+
+/** A polyline's length, mm. */
+function lengthOf(pts: number[]): number {
+  let l = 0;
+  for (let i = 2; i < pts.length; i += 2) l += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
+  return l;
+}
+
+/** Whether a step runs along one of the grid's eight directions. */
+const octilinear = (dx: number, dy: number) => {
+  const a = Math.atan2(dy, dx) / (Math.PI / 4);
+  return Math.abs(a - Math.round(a)) < 1e-6;
+};
+
+/**
+ * Shape a trace's corners as the style asks. Angled keeps the router's 45° turns and mitres any
+ * square corner, as layout tools do; curved turns every corner on an arc, as on hand-taped
+ * boards, tighter for square corners than for 45° ones so that neighbouring traces stay apart.
+ * No corner takes more than half of either side, so neighbouring corners never meet.
+ */
+export function corners(pts: number[], style: 'angled' | 'curved', p: number): number[] {
+  const n = pts.length / 2;
+  if (n < 3) return pts;
+  const out = [pts[0], pts[1]];
+  for (let i = 1; i < n - 1; i++) {
+    const x = pts[i * 2], y = pts[i * 2 + 1];
+    const ax = x - pts[i * 2 - 2], ay = y - pts[i * 2 - 1], bx = pts[i * 2 + 2] - x, by = pts[i * 2 + 3] - y;
+    const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if (la < 1e-6 || lb < 1e-6) continue;
+    const ux = ax / la, uy = ay / la, vx = bx / lb, vy = by / lb;
+    const turn = Math.acos(Math.max(-1, Math.min(1, ux * vx + uy * vy)));
+    const room = 0.5 * Math.min(la, lb);
+    if (style === 'angled') {
+      // Only square corners between two grid directions, so the mitre stays on the grid too.
+      if (Math.abs(turn - Math.PI / 2) > 1e-3 || !octilinear(ax, ay) || !octilinear(bx, by)) out.push(x, y);
+      else {
+        const t = Math.min(p, room * 0.9);
+        out.push(x - ux * t, y - uy * t, x + vx * t, y + vy * t);
+      }
+      continue;
+    }
+    if (turn < 1e-3 || turn > Math.PI * 0.8) {
+      out.push(x, y);
+      continue;
+    }
+    const half = Math.tan(turn / 2);
+    const t = Math.min((turn > 1 ? 2 : 5) * p * half, room);
+    const R = t / half;
+    const side = ux * vy - uy * vx > 0 ? 1 : -1;
+    // The arc's centre, R in from where it leaves the incoming side.
+    const sx = x - ux * t, sy = y - uy * t;
+    const cx = sx - uy * side * R, cy = sy + ux * side * R;
+    const a0 = Math.atan2(sy - cy, sx - cx);
+    const steps = Math.max(2, Math.ceil(turn / (Math.PI / 16)));
+    for (let k = 0; k <= steps; k++) {
+      const a = a0 + (side * turn * k) / steps;
+      out.push(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
+    }
+  }
+  out.push(pts[n * 2 - 2], pts[n * 2 - 1]);
+  return out;
+}
+
 /** Direction index of a unit vector on the grid, or -1. */
 function dirOf(v?: [number, number]): number {
   if (!v) return -1;
@@ -207,6 +303,9 @@ function dirOf(v?: [number, number]): number {
 export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes: { x: number; y: number; ring: number }[], plan: Plan, set: Settings, flow?: Flow, assemblies: Assembly[] = [], keepClear?: (x: number, y: number) => boolean, masks?: MaskField): Routed {
   const p = Math.max(0.3, Math.round(Math.min(1, 1.5 / set.zoom) * 20) / 20);
   const grid = new Grid(hw, hh, p);
+  // Trace widths as Trace width asks, and how strongly new traces keep beside laid ones.
+  const sig = SIGNAL * set.traceWidth, pwr = POWER_TRACE * set.traceWidth, branch = SUPPLY_BRANCH * set.traceWidth;
+  grid.bundle = 0.4 * set.bundling;
   const rnd = sequence(set.seed * 104729 + 3);
   const traces: Trace[] = [];
   const vias: Via[] = [];
@@ -293,9 +392,10 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     }
 
   const used = new Uint8Array(pads.length);
-  /** Lay a found path as a trace and give its cells to the net. */
-  const lay = (path: number[], net: number, width: number, r: number, from?: [number, number], to?: [number, number]) => {
-    for (const c of path) grid.mark(c, r, net);
+  /** The cells of each laid trace, by its index, for length tuning. */
+  const laid = new Map<number, { path: number[]; net: number; r: number; from?: [number, number]; to?: [number, number] }>();
+  /** A trace's points: where it starts, the corners of its path, and where it ends. */
+  const pointsOf = (path: number[], from?: [number, number], to?: [number, number]): number[] => {
     const pts: number[] = [];
     if (from) pts.push(from[0], from[1]);
     for (let k = 0; k < path.length; k++) {
@@ -311,7 +411,17 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     // Finish at the pad or via aimed for, if that is where the path ended: a net grown by earlier
     // joins can be reached elsewhere.
     if (to && Math.hypot(to[0] - pts[pts.length - 2], to[1] - pts[pts.length - 1]) < grid.p * 2.5) pts.push(to[0], to[1]);
-    if (pts.length >= 4) traces.push({ pts, width, net });
+    return pts;
+  };
+  /** Lay a found path as a trace and give its cells to the net; the trace's index, or -1. */
+  const lay = (path: number[], net: number, width: number, r: number, from?: [number, number], to?: [number, number]): number => {
+    for (const c of path) grid.mark(c, r, net);
+    grid.alongside(path, r);
+    const pts = pointsOf(path, from, to);
+    if (pts.length < 4) return -1;
+    traces.push({ pts, width, net });
+    laid.set(traces.length - 1, { path, net, r, from, to });
+    return traces.length - 1;
   };
 
   const cellOf = (x: number, y: number) => {
@@ -319,20 +429,40 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     return i < 0 || j < 0 || i >= grid.W || j >= grid.H ? -1 : j * grid.W + i;
   };
   const reachOf = (dist: number) => Math.ceil((3 + dist * 0.35) / p);
+  /** How many cells a wide trace runs thin by a pin, and how thin: the widest that needs no clearance. */
+  const neck = (r: number) => (r > 0 ? Math.max(2, Math.ceil(0.8 / p)) : 0);
+  const thin = Math.min(0.44, Math.max(0.15, p - 0.05));
+  /**
+   * Lay a path from pad to pad or via, necked down to a thin trace where it is within `na` cells
+   * of where it starts or `nb` of its goal. The index of its main trace, or -1.
+   */
+  const layNecked = (path: number[], net: number, width: number, r: number, na: number, nb: number, from: [number, number], to: [number, number]): number => {
+    if (!na && !nb) return lay(path, net, width, r, from, to);
+    const cheb = (c: number, x: number, y: number) => Math.max(Math.abs((c % grid.W) - grid.i(x)), Math.abs(Math.floor(c / grid.W) - grid.j(y)));
+    let h = 0, t = path.length - 1;
+    while (h < path.length - 1 && na && cheb(path[h + 1], from[0], from[1]) <= na) h++;
+    while (t > h && nb && cheb(path[t - 1], to[0], to[1]) <= nb) t--;
+    const w = Math.min(width, thin);
+    if (h > 0) lay(path.slice(0, h + 1), net, w, 0, from);
+    const main = t > h ? lay(path.slice(h, t + 1), net, width, r, h > 0 ? undefined : from, t < path.length - 1 ? undefined : to) : -1;
+    if (t < path.length - 1) lay(path.slice(t), net, w, 0, undefined, to);
+    return main;
+  };
 
   const routingReport:RoutingReport | undefined = keepClear ? {completed:[],unresolved:[]} : undefined;
   /** Wire pad a to pad b. */
-  const connect = (a: number, b: number, width = SIGNAL, budget = Infinity): boolean => {
+  const connect = (a: number, b: number, width = sig, budget = Infinity): boolean => {
     const A = pads[a], Bp = pads[b];
     const net = grid.root(A.net), to = grid.root(Bp.net);
     if (net === to) return true;
     const start = padCells[a][0];
     if (start === undefined) return false;
-    const r = width >= 0.45 ? 1 : 0;
-    const path = grid.search(start, dirOf(A.out), net, to, [Bp.x, Bp.y], r, reachOf(Math.hypot(A.x - Bp.x, A.y - Bp.y)), budget);
+    const r = clearance(width, p), n = neck(r);
+    const path = grid.search(start, dirOf(A.out), net, to, [Bp.x, Bp.y], r, reachOf(Math.hypot(A.x - Bp.x, A.y - Bp.y)), budget, n, n);
     if (!path) { routingReport?.unresolved.push([a,b]);return false; }
     routingReport?.completed.push([a,b]);
-    lay(path, net, width, r, [A.x, A.y], [Bp.x, Bp.y]);
+    const t = layNecked(path, net, width, r, n, n, [A.x, A.y], [Bp.x, Bp.y]);
+    if (t >= 0 && width === sig && A.role === 'sig') pinToPin.push(t);
     grid.join(net, to);
     used[a] = used[b] = 1;
     return true;
@@ -357,7 +487,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   };
 
   /** Take pad a down a via a little way off, along its way out if it has one. */
-  const fanout = (a: number, width = SIGNAL): boolean => {
+  const fanout = (a: number, width = sig): boolean => {
     const A = pads[a];
     const [ox, oy] = A.out ?? (() => {
       const t = Math.floor(rnd() * 8);
@@ -385,13 +515,114 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     const net = grid.root(A.net);
     const start = padCells[a][0];
     if (start === undefined) return false;
-    const r = width >= 0.45 ? 1 : 0;
-    const path = grid.search(start, dirOf(A.out), net, grid.root(to), end, r, reachOf(Math.hypot(A.x - end[0], A.y - end[1])));
+    const r = clearance(width, p), n = neck(r);
+    const path = grid.search(start, dirOf(A.out), net, grid.root(to), end, r, reachOf(Math.hypot(A.x - end[0], A.y - end[1])), Infinity, n, 0);
     if (!path) return false;
-    lay(path, net, width, r, [A.x, A.y], end);
+    layNecked(path, net, width, r, n, 0, [A.x, A.y], end);
     grid.join(net, to);
     return true;
   };
+
+  /**
+   * Length tuning: fold the longest straight run of a trace into a meander that adds about
+   * `extra` mm, as boards match the lines of a fast bus. The meander swings to both sides, or
+   * to one, as far as the free cells beside the run allow. The length added, or 0.
+   */
+  const meander = (t: number, extra: number, swing = Infinity): number => {
+    const rec = laid.get(t);
+    if (!rec) return 0;
+    const { path, net, r } = rec;
+    const { W } = grid;
+    // The longest straight run, short of the corners at its ends.
+    let at = -1, run = 0;
+    for (let k = 1; k < path.length; ) {
+      const d = path[k] - path[k - 1];
+      let e = k;
+      while (e + 1 < path.length && path[e + 1] - path[e] === d) e++;
+      if (e - k + 1 > run) [at, run] = [k - 1, e - k + 1];
+      k = e + 1;
+    }
+    if (at < 0) return 0;
+    // Its direction in cells, and square to it; a diagonal step is a cell and a half long.
+    const di = (path[at + 1] % W) - (path[at] % W), dj = Math.round((path[at + 1] - path[at] - di) / W);
+    const pi = -dj, pj = di;
+    const unit = di && dj ? Math.SQRT2 * p : p;
+    const pitch = Math.max(2, Math.round(0.8 / unit)), most = Math.min(swing, Math.max(1, Math.round(1.2 / unit)));
+    const s0 = at + 1, s1 = at + run - 1;
+    if (s1 - s0 < pitch) return 0;
+    // How far each cell of the run can swing either way. Off the axes, every cell round a swing
+    // must be free, so that no diagonal step squeezes past another net's corner.
+    const rim = di && dj ? r + 1 : r;
+    const room = (c: number, side: number): number => {
+      let n = 0;
+      const i = c % W, j = (c - i) / W;
+      for (let q = 1; q <= most; q++) {
+        const ii = i + side * q * pi, jj = j + side * q * pj;
+        if (ii < 1 || jj < 1 || ii >= W - 1 || jj >= grid.H - 1 || !grid.open(jj * W + ii, rim, net)) break;
+        n = q;
+      }
+      return n;
+    };
+    const up: number[] = [], dn: number[] = [];
+    for (let m = s0; m <= s1; m++) {
+      up.push(room(path[m], 1));
+      dn.push(room(path[m], -1));
+    }
+    // The option that adds the most, up to what is asked: both sides, or one, at each swing.
+    let best = { added: 0, m0: 0, legs: 0, hi: 0, lo: 0 };
+    for (let a = most; a >= 1; a--)
+      for (const [hi, lo] of [[a, -a], [a, 0], [-a, 0]]) {
+        const fits = (m: number) => (Math.max(hi, lo) <= up[m] || Math.max(hi, lo) <= 0) && (-Math.min(hi, lo) <= dn[m] || Math.min(hi, lo) >= 0);
+        // The longest stretch of the run with room for this swing.
+        let w0 = 0, wl = 0;
+        for (let m = 0, start = 0; m <= up.length; m++) {
+          if (m < up.length && fits(m)) continue;
+          if (m - start > wl) [w0, wl] = [start, m - start];
+          start = m + 1;
+        }
+        let legs = Math.floor((wl - 1) / pitch) + 1;
+        const swing = Math.abs(hi - lo) * unit;
+        const two = lo !== 0;
+        // Legs needed: both sides add a full swing per leg but the first and last, which add half.
+        const need = two ? Math.ceil(extra / swing) + 1 : 2 * Math.ceil(extra / (2 * swing));
+        legs = Math.min(legs, need);
+        if (!two) legs -= legs % 2;
+        if (legs < 2) continue;
+        const added = two ? (legs - 1) * swing : legs * swing;
+        if (Math.min(added, extra) > Math.min(best.added, extra) + 1e-6) best = { added, m0: w0 + Math.floor((wl - 1 - (legs - 1) * pitch) / 2), legs, hi, lo };
+      }
+    if (!best.legs) return 0;
+    const { m0, legs, hi, lo } = best;
+    const shift = (c: number, q: number) => c + q * (pj * W + pi);
+    const out = path.slice(0, s0 + m0 + 1);
+    let level = 0;
+    for (let L = 0; L < legs; L++) {
+      const m = s0 + m0 + L * pitch;
+      const next = L === legs - 1 ? 0 : L % 2 ? lo : hi;
+      for (let q = level + Math.sign(next - level); q !== next + Math.sign(next - level); q += Math.sign(next - level)) out.push(shift(path[m], q));
+      level = next;
+      if (L < legs - 1) for (let k = 1; k <= pitch; k++) out.push(shift(path[m + k], level));
+    }
+    out.push(...path.slice(s0 + m0 + (legs - 1) * pitch + 1));
+    for (const c of out) grid.mark(c, r, net);
+    grid.alongside(out, r);
+    rec.path = out;
+    traces[t].pts = pointsOf(out, rec.from, rec.to);
+    return best.added;
+  };
+  /** Meander the shorter lines of a bus to the length of its longest, each swinging at most `swing` cells. */
+  const match = (lines: number[], swing = Infinity) => {
+    const lengths = lines.map((t) => lengthOf(traces[t].pts));
+    const longest = Math.max(...lengths);
+    lines.forEach((t, k) => {
+      tuned.add(t);
+      if (longest - lengths[k] > p * 2) meander(t, longest - lengths[k], swing);
+    });
+  };
+
+  /** Signal traces from pin to pin, which length tuning may lengthen, and the lines of matched buses, which it leaves be. */
+  const pinToPin: number[] = [];
+  const tuned = new Set<number>();
 
   const isChip = (part: Part) => !PASSIVE_PARTS.has(part.kind);
   const keep = (salt: number, k: number, share: number, x: number, y: number) => hash(k, set.seed, salt) < share * amountAt(x, y);
@@ -429,6 +660,8 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     }
 
   for (let i = 0; i < bound.length; i++) if (bound[i]) for (const c of padCells[i]) grid.owner[c] = -1;
+  // Reserved copper keeps the corners its recipe planned, unless every corner is to curve.
+  const planned = traces.length;
 
   // Spend a bounded search on distant signal pins before local fan-outs close their exits.
   if (set.routing > 4) {
@@ -460,7 +693,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       if (tried.has(a) || tried.has(b)) continue;
       tried.add(a);
       tried.add(b);
-      connect(a, b, SIGNAL, 12000);
+      connect(a, b, sig, 12000);
       if (++attempts >= Math.ceil(48 * strength)) break;
     }
   }
@@ -529,7 +762,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
           }
       candidates.sort((a, b) => a.error - b.error);
       for (const { q } of candidates.slice(0, 4))
-        if (connect(k, q, a.role === 'sig' ? SIGNAL : SUPPLY_BRANCH, 1600)) break;
+        if (connect(k, q, a.role === 'sig' ? sig : branch, 1600)) break;
     }
   }
 
@@ -547,7 +780,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
         if (d < bd) [best, bd] = [k, d];
       }
     });
-    const wide = part.kind === 'chip' ? SIGNAL : through && drilled(part) ? SUPPLY_BRANCH : POWER_TRACE;
+    const wide = part.kind === 'chip' ? sig : through && drilled(part) ? branch : pwr;
     if (!through || !used[pp]) {
       if (best >= 0) connect(pp, best, wide);
       else fanout(pp, wide);
@@ -583,7 +816,14 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     };
     const la = pick(pa), lb = pick(pb);
     let made = 0;
-    for (let k = 0; k < n; k++) if (connect(la[k], lb[k])) made++;
+    const lines: number[] = [];
+    for (let k = 0; k < n; k++) {
+      const before = traces.length;
+      if (connect(la[k], lb[k])) made++;
+      if (traces.length > before) lines.push(before);
+    }
+    // Length tuning: the shorter lines of some buses meander to match the longest.
+    if (lines.length >= 2 && hash(a, b, set.seed, 6421) < set.meanders) match(lines);
     if (made) {
       busy.set(a, (busy.get(a) ?? 0) + 1);
       busy.set(b, (busy.get(b) ?? 0) + 1);
@@ -613,11 +853,20 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   pads.forEach((pad, k) => {
     if (used[k] || !isChip(parts[pad.part])) return;
     const always = pad.role === 'gnd' || pad.role === 'pwr';
-    if (always ? keep(6301, k, 0.9, pad.x, pad.y) : keep(6307, k, 0.45, pad.x, pad.y)) fanout(k, always && parts[pad.part].kind !== 'gull' && parts[pad.part].kind !== 'qfn' ? POWER_TRACE : SIGNAL);
+    if (always ? keep(6301, k, 0.9, pad.x, pad.y) : keep(6307, k, 0.45, pad.x, pad.y)) fanout(k, always && parts[pad.part].kind !== 'gull' && parts[pad.part].kind !== 'qfn' ? pwr : sig);
   });
 
   // Long buses down the routing blocks, between rows of vias at either end, along the image's lines.
-  buses(grid, plan, set, flow, via, lay, vias, masks);
+  buses(grid, plan, set, flow, via, lay, vias, sig, match, masks);
+
+  // Length tuning: some long signal traces meander to a longer length, as clock and data lines
+  // are matched to a reference, where there is room beside them once everything else is laid.
+  if (set.meanders > 0)
+    for (const t of pinToPin) {
+      const l = lengthOf(traces[t].pts);
+      if (tuned.has(t) || l < 4 || hash(t, set.seed, 6427) >= set.meanders * 0.6) continue;
+      meander(t, Math.min(8, l * (0.15 + 0.35 * hash(t, set.seed, 6429))));
+    }
 
   // Stitching vias through the ground pour.
   const stitch = Math.max(2.54, 5 / Math.sqrt(Math.max(0.2, amount)));
@@ -629,6 +878,9 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       const g = cellOf(x, y);
       if (g >= 0 && grid.open(g, 2, gnd)) via(x, y, gnd, 0);
     }
+  traces.forEach((t, i) => {
+    if (i >= planned || set.traceCorners === 'curved') t.pts = corners(t.pts, set.traceCorners, p);
+  });
   if (through || assemblies.length || set.routing > 4) {
     for (const pad of pads) pad.net = grid.root(pad.net);
     for (const trace of traces) trace.net = grid.root(trace.net);
@@ -638,7 +890,8 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
 }
 
 /** Buses of parallel traces down each routing block, from a row of vias to another. */
-function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, via: (x: number, y: number, net: number, reach?: number) => number, lay: (path: number[], net: number, width: number, r: number) => void, vias: Via[], masks?: MaskField): void {
+function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, via: (x: number, y: number, net: number, reach?: number) => number, lay: (path: number[], net: number, width: number, r: number) => number, vias: Via[], width: number, match: (lines: number[], swing: number) => void, masks?: MaskField): void {
+  const r = clearance(width, grid.p);
   const { W, H } = plan;
   const seen = new Uint8Array(W * H);
   for (let k0 = 0; k0 < W * H; k0++) {
@@ -701,7 +954,9 @@ function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, vi
     }
     // Buses side by side across the block, each of a few to a dozen lines, and broken along it
     // into runs between rows of vias: the darker the block, the more lines and the closer.
-    const pitch = grid.p * (ux && uy ? 1.414 : 1) * (fill > 0.55 ? 1 : 2);
+    // Length tuning spreads some blocks' buses to give each line room to meander.
+    const tune = hash(k0, set.seed, 6431) < set.meanders;
+    const pitch = grid.p * (ux && uy ? 1.414 : 1) * (tune ? 3 : fill > 0.55 ? 1 : 2) * (2 * r + 1);
     const lines = Math.max(2, Math.min(14, Math.round((3 + 9 * fill) * Math.min(1.4, routing))));
     const gap = 4.5 - 3 * fill;
     const span = lines * pitch + gap;
@@ -713,6 +968,7 @@ function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, vi
       while (a < a1 - 6) {
         const len = 14 + hash(n, Math.round(a), set.seed, 6413) * 30;
         const end = Math.min(a + len, a1 + plan.cell * 0.3);
+        const run: number[] = [];
         for (let l = 0; l < lines; l++) {
           const b = bc + (l - (lines - 1) / 2) * pitch;
           // Vias staggered in three rows at each end, as at the ends of real buses.
@@ -735,15 +991,18 @@ function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, vi
             continue;
           }
           const gx = grid.x(cb % grid.W), gy = grid.y(Math.floor(cb / grid.W));
-          const path = grid.search(ca, -1, net, goal, [gx, gy], 0, Math.ceil(4 / grid.p));
+          const path = grid.search(ca, -1, net, goal, [gx, gy], r, Math.ceil(4 / grid.p));
           if (!path) {
             for (const c of [ca, cb]) grid.mark(c, 1, 0);
             vias.splice(vias.length - 2, 2);
             continue;
           }
-          lay(path, net, SIGNAL, 0);
+          const t = lay(path, net, width, r);
+          if (t >= 0) run.push(t);
           grid.join(net, goal);
         }
+        // The staggered vias leave the lines of a run different lengths: tuning matches them.
+        if (tune && run.length >= 2) match(run, 1);
         a = end + 2 + hash(n, Math.round(end), set.seed, 6417) * 3;
       }
     }

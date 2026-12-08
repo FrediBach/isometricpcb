@@ -2,8 +2,8 @@
   "counts": {
     "parts": 78,
     "pads": 203,
-    "traces": 87,
-    "vias": 10
+    "traces": 89,
+    "vias": 12
   },
   "pens": {
     "Shadows": {
@@ -11,11 +11,11 @@
       "ink": 5740
     },
     "Copper": {
-      "strokes": 1369,
-      "ink": 6080
+      "strokes": 1253,
+      "ink": 5950
     },
     "Silkscreen": {
-      "strokes": 372,
+      "strokes": 369,
       "ink": 1950
     },
     "Packages": {
@@ -33,16 +33,16 @@
       "ink": 2030
     },
     "designators": {
-      "strokes": 329,
-      "ink": 1480
+      "strokes": 326,
+      "ink": 1490
     },
     "leads": {
       "strokes": 298,
       "ink": 820
     },
     "pads": {
-      "strokes": 663,
-      "ink": 2280
+      "strokes": 668,
+      "ink": 2300
     },
     "parts": {
       "strokes": 390,
@@ -65,8 +65,8 @@
       "ink": 5520
     },
     "traces": {
-      "strokes": 700,
-      "ink": 3520
+      "strokes": 579,
+      "ink": 3370
     }
   }
 }
