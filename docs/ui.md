@@ -48,7 +48,7 @@ The Sheet section's **Sheets across** and **Sheets down** (1–4 each) split the
 1. **Image**: the image well (`components/image-well.tsx`) in the board's proportions (or the drawing area's, without the board's edge), Fill or Fit. In Fill, when the board couldn't take the picture's proportions, dragging or the arrow keys move the crop. A help button explains how a picture becomes a board.
 2. **Image tone**: Brightness, Contrast, Colour, Likeness, Hatching from image, Preserve empty space and its Highlight cutoff.
 3. **Board**: Scale (a log dial from 1:1 to 8:1), Rotation, Tilt, Whole board, Corner radius, Technology, Density, Block size, Routing, Buses follow image lines.
-4. **Parts and copper**: Part height, and the layers (Ground pour, Silkscreen, Designators, Heat sinks, Mounting holes, Leads and pins, Dark package tops).
+4. **Parts and copper**: relative weights for small, medium and large footprints, part height, and the layers (Ground pour, Silkscreen, Designators, Heat sinks, Mounting holes, Leads and pins, Dark package tops).
 5. **Drawing detail**: Detail, Humanize.
 6. **Light**: Shadows, Shade sides, Sun direction, Sun height.
 7. **Sheet**: size and orientation, sets of sheets, background, margin, frame and margin notes, creator credit.
@@ -74,3 +74,7 @@ The stats footer shows each pen's ink, lifts and time, what planning saved, the 
 `customLayerPens` enables `layerPens`, a partial feature-to-pen mapping keyed by `LAYERS` in `settings.ts`. Missing entries keep their usual pen. Assignments redraw so pen groups and statistics stay accurate.
 
 `customBackground` and `background` use `recolor()` without scheduling the worker. The SVG root gets a CSS background colour; no filled geometry is added.
+
+The component mix uses the longer courtyard dimension, including pads. Small footprints are under 4 mm, medium are 4 to under 9 mm, and large are 9 mm or more. Equal positive weights give the usual mix. Raising one weight favours that class where it fits. Zero excludes it, including assemblies that require it. Plan reports the actual counts across the board and the metres of visible trace ink on the sheet. Density controls overall packing.
+
+Routing runs from 0 to 400%. Above 200%, fan-outs extend farther. In the circuit-art preview, longer image strokes can reserve copper before parts fill the surrounding area, and pin banks can carry up to eight lanes.

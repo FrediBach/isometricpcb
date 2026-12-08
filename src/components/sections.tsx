@@ -79,7 +79,7 @@ export function BoardSection() {
       <NumberSetting name="era" label="Technology" min={0} max={1} step={0.01} hint="From surface-mount parts to through-hole parts in the manner of older boards: DIP chips, axial resistors, radial capacitors, regulators on heat sinks." />
       <NumberSetting name="density" label="Density" min={-1} max={1} step={0.01} hint="Pack parts more sparsely or more densely than the image alone asks for." />
       <NumberSetting name="blockSize" label="Block size" min={0.5} max={2} step={0.01} hint="Small blocks keep a patchwork of the image; large ones merge it into a few functional areas." />
-      <NumberSetting name="routing" label="Routing" min={0} max={2} step={0.01} hint={circuitPreview() ? "Sets the number of lanes in a pin bank and how many spare pins get a connection." : "How much is wired up. 100% routes about as much as a real board shows on top."} />
+      <NumberSetting name="routing" label="Routing" min={0} max={4} step={0.01} hint={circuitPreview() ? "Above 200%, reserve longer image strokes for copper and try wider pin banks. 100% gives the usual wiring." : "Higher values wire more pins. Above 200%, traces run farther from their pads before reaching a via."} />
       <NumberSetting name="contours" label="Buses follow image lines" min={0} max={1} step={0.01} hint="Run the buses in routing blocks along the image’s lines rather than the block’s longer side." />
     </FoldingSection>
   );
@@ -100,6 +100,11 @@ export function PartsSection() {
   const { set } = useSettings();
   return (
     <FoldingSection index={4} title="Parts and copper" summary={`${LAYER_KEYS.filter(([k]) => set[k]).length} of ${LAYER_KEYS.length} layers`}>
+      <Caption>Component mix</Caption>
+      <NumberSetting name="smallParts" label="Small parts" min={0} max={2} step={0.05} />
+      <NumberSetting name="mediumParts" label="Medium parts" min={0} max={2} step={0.05} />
+      <NumberSetting name="largeParts" label="Large parts" min={0} max={2} step={0.05} />
+      <Hint>Relative weights for footprints under 4 mm, 4 to under 9 mm, and 9 mm or more. Zero excludes a size. Plan shows the counts that fit.</Hint>
       <NumberSetting name="heightScale" label="Part height" min={0.25} max={3} step={0.05} hint="How tall parts stand, against their real height." />
       <Caption className="mt-4">Layers</Caption>
       <KeyGrid className="mt-0">

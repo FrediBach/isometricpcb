@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PNG } from 'pngjs';
+import { partCounts } from '@/part-mix';
 import { planDrawing } from '@/panels';
 import type { Picture } from '@/picture';
 import { render } from '@/render';
@@ -51,7 +52,8 @@ export function drawView(scene: Scene, closeups: [number, number, number][]): Re
   const colours = set.mono ? set.pens.map(() => '#000000') : set.pens;
   const sheet = paint(drawing.pens, colours, set.penWidth, 4, [0, 0, W, H]);
   const close = closeups.map(([cx, cy, size]) => paint(drawing.pens, colours, set.penWidth, 14, [cx - size / 2, cy - size / 3, cx + size / 2, cy + size / 3]));
-  return { scene, stats: planned.stats, svg: planned.svg, ms, likeness: like.score, ssim: like.ssim, counts: { ...drawing.counts }, ink, sheet, closeups: close, plan: planPng(scene), squint: squintPng({ ...scene, target: t }, cov) };
+  const sizes = partCounts(scene.board.parts);
+  return { scene, stats: planned.stats, svg: planned.svg, ms, likeness: like.score, ssim: like.ssim, counts: { ...drawing.counts, small: sizes[0], medium: sizes[1], large: sizes[2] }, ink, sheet, closeups: close, plan: planPng(scene), squint: squintPng({ ...scene, target: t }, cov) };
 }
 
 /** Zone colours for the plan view, bare to power. */

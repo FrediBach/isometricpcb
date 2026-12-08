@@ -64,7 +64,7 @@ export function validate(raw: Settings): Settings {
 const RANGES: [NumberKey | 'margin' | 'panelCols' | 'panelRows' | 'panelGap' | 'cornerRadius', number, number][] = [
   ['imageLight', -1, 1], ['imageContrast', 0.5, 2], ['imageColour', 0, 1], ['imageHatching', 0, 1], ['imageHighlight', 0, 1], ['likeness', 0, 1],
   ['zoom', ZOOM_MIN, ZOOM_MAX], ['bearing', 0, 359], ['tilt', 15, 80], ['heightScale', 0.25, 3], ['cornerRadius', 0, 10],
-  ['era', 0, 1], ['density', -1, 1], ['routing', 0, 2], ['contours', 0, 1], ['blockSize', 0.5, 2], ['detail', 0.25, 2], ['humanize', 0, 1],
+  ['era', 0, 1], ['density', -1, 1], ['smallParts', 0, 2], ['mediumParts', 0, 2], ['largeParts', 0, 2], ['routing', 0, 4], ['contours', 0, 1], ['blockSize', 0.5, 2], ['detail', 0.25, 2], ['humanize', 0, 1],
   ['margin', 0, 60], ['panelCols', 1, PANELS_MAX], ['panelRows', 1, PANELS_MAX], ['panelGap', 0, PANEL_GAP_MAX],
   ['sunAngle', 0, 359], ['sunHeight', 10, 80], ['penWidth', 0.1, 2], ['speed', 5, 200],
 ];
@@ -170,7 +170,7 @@ export function selectPicture(set: Settings, pic: { id: string; name: string }):
 export const toSlider = (zoom: number) => Math.round((Math.log(zoom / ZOOM_MIN) / Math.log(ZOOM_MAX / ZOOM_MIN)) * 1000);
 export const fromSlider = (v: number) => Math.round(ZOOM_MIN * (ZOOM_MAX / ZOOM_MIN) ** (v / 1000) * 20) / 20;
 
-export type NumberKey = 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'routing' | 'contours' | 'blockSize' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius';
+export type NumberKey = 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'smallParts' | 'mediumParts' | 'largeParts' | 'routing' | 'contours' | 'blockSize' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius';
 export type BoolKey = 'imagePreserveSpace' | 'boardEdge' | 'pour' | 'silkscreen' | 'designators' | 'heatsinks' | 'mountingHoles' | 'leads' | 'topHatch' | 'shadows' | 'shadeWalls' | 'frame' | 'marginalia' | 'mono' | 'customLayerPens' | 'customBackground';
 const BOOL_KEYS: (BoolKey | 'landscape')[] = ['imagePreserveSpace', 'boardEdge', 'pour', 'silkscreen', 'designators', 'heatsinks', 'mountingHoles', 'leads', 'topHatch', 'shadows', 'shadeWalls', 'frame', 'marginalia', 'mono', 'customLayerPens', 'customBackground', 'landscape'];
 
@@ -189,6 +189,9 @@ export const FORMAT: Record<NumberKey, (v: number) => string> = {
   heightScale: (v) => `${v.toFixed(2)}×`,
   era: (v) => (v === 0 ? 'Surface mount' : v === 1 ? 'Through-hole' : `${percent(v)} through-hole`),
   density: (v) => (v === 0 ? 'Normal' : `${percent(Math.abs(v))} ${v < 0 ? 'sparser' : 'denser'}`),
+  smallParts: percent,
+  mediumParts: percent,
+  largeParts: percent,
   routing: percent,
   contours: percent,
   blockSize: (v) => `${v.toFixed(2)}×`,

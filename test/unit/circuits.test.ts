@@ -6,6 +6,7 @@ import { planDrawing } from '@/panels';
 import { boardScene } from '@/scene';
 import { DEFAULT_SETTINGS } from '@/settings';
 import { fixturePicture } from '../support/pictures';
+import { partCounts } from '@/part-mix';
 import { strokePaths } from '@/strokes';
 
 const samples = [bus(4, 24, 8), crossing(12), drivers(16, 5), bufferedBus(4, 24, 8), ...localRecipes()];
@@ -98,3 +99,31 @@ test('pour and pen changes preserve the actual assemblies', () => {
   expect(a.traces).toEqual(b.traces);
   expect(a.assemblies).toEqual(b.assemblies);
 }, 30000);
+
+test.each([false, true])('size exclusions apply across the complete board (circuits %s)', (circuits) => {
+  const pic = fixturePicture('typographic-art');
+  const set = { ...DEFAULT_SETTINGS, bearing: 0, tilt: 70, smallParts: 0, largeParts: 0 };
+  const board = boardScene(pic, set, undefined, circuits).board;
+  const [small, medium, large] = partCounts(board.parts);
+  expect([small, large]).toEqual([0, 0]);
+  expect(medium).toBeGreaterThan(0);
+  const empty = boardScene(pic, { ...set, mediumParts: 0 }, undefined, circuits).board;
+  expect(empty.parts).toHaveLength(0);
+  expect(empty.pads).toHaveLength(0);
+  expect(empty.holes.length).toBeGreaterThan(0);
+});
+
+test('extra routing increases visible trace length on the astronaut', () => {
+  const pic = fixturePicture('astronaut');
+  const visibleLength = (routing: number) => {
+    const scene = boardScene(pic, { ...DEFAULT_SETTINGS, routing }, undefined, true);
+    const tally = new Map<string, number[][]>();
+    render(scene, undefined, tally);
+    let length = 0;
+    for (const line of tally.get('traces') ?? [])
+      for (let i = 2; i < line.length; i += 2)
+        length += Math.hypot(line[i] - line[i - 2], line[i + 1] - line[i - 1]);
+    return length;
+  };
+  expect(visibleLength(4)).toBeGreaterThan(visibleLength(1) * 1.1);
+});

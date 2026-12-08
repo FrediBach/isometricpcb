@@ -345,7 +345,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       const t = Math.floor(rnd() * 8);
       return [DX[t] / Math.hypot(DX[t], DY[t]), DY[t] / Math.hypot(DX[t], DY[t])];
     })();
-    const d = Math.max(A.hx, A.hy) + 0.9 + rnd() * 1.2;
+    const d = Math.max(A.hx, A.hy) + 0.9 + rnd() * 1.2 + Math.max(0, amount - 2) * 2;
     // Dog-bone: out, then a short 45° step, as fan-outs are drawn.
     const side = rnd() < 0.5 ? -1 : 1;
     const x = A.x + ox * d - oy * side * d * 0.4, y = A.y + oy * d + ox * side * d * 0.4;
@@ -415,7 +415,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   // Join spare ports of neighbouring assemblies before discretionary fan-outs occupy their exits.
   if (assemblies.length) {
     const bins = new Map<string, { pad: number; group: number }[]>();
-    const reach = 8;
+    const reach = 8 + 4 * Math.max(0, amount - 2);
     assemblies.forEach((g, group) => {
       for (const k of g.ports) {
         const a = pads[k],

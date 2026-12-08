@@ -48,6 +48,8 @@ export function PlanLegend({ plan }: { plan: PlanView }) {
           </li>
         ))}
       </ul>
+      <p className="mt-2 border-t pt-2 text-xs">Parts · {plan.sizes[0]} small · {plan.sizes[1]} medium · {plan.sizes[2]} large</p>
+      <p className="mt-1 text-xs">Visible trace ink · {(plan.traceMm / 1000).toFixed(2)} m</p>
       {plan.circuits && <p className="mt-2 border-t pt-2 text-xs">{plan.circuits.groups} connected groups · {plan.circuits.connections} pad connections · {plan.circuits.changes} via pairs</p>}
     </div>
   );

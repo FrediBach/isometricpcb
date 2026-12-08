@@ -44,7 +44,11 @@ export type Settings = {
   era: number;
   /** How closely parts are packed, from sparse (−1) to dense (1). */
   density: number;
-  /** How much is wired up, 0 to 2: 1 routes about as much as a real board shows on top. */
+  /** Relative placement weights for footprints under 4 mm, under 9 mm and larger. */
+  smallParts: number;
+  mediumParts: number;
+  largeParts: number;
+  /** How much is wired up, 0 to 4: 1 routes about as much as a real board shows on top. */
   routing: number;
   /** How strongly lines in the image steer buses and long traces, 0 to 1. */
   contours: number;
@@ -152,6 +156,9 @@ export const DEFAULT_SETTINGS: Settings = {
   cornerRadius: 3,
   era: 0,
   density: 0,
+  smallParts: 1,
+  mediumParts: 1,
+  largeParts: 1,
   routing: 1,
   contours: 0.5,
   blockSize: 1,

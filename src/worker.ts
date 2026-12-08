@@ -8,13 +8,14 @@ import type { Picture } from './picture';
 import { remapTarget, TARGET_CELL, type Target } from './image-read';
 import { coverage, likeness, type Likeness } from './image-tone';
 import { topPaths } from './recipes';
+import { partCounts } from './part-mix';
 import { boardScene } from './scene';
 import { ZONES, type Zone } from './board';
 
 /** Strokes and ink (mm) per tally name (`traces`, `tops`) in a drawing. */
 export type Features = Record<string, [strokes: number, ink: number]>;
 /** The board's plan for the preview's Plan view: its grid of zones and where it lies on the sheet. */
-export type PlanView = { W: number; H: number; zone: Uint8Array; corners: [number, number][]; shares: Record<Zone, number>; circuits?: { groups: number; connections: number; changes: number; paths: string } };
+export type PlanView = { W: number; H: number; zone: Uint8Array; corners: [number, number][]; shares: Record<Zone, number>; sizes: [number, number, number]; traceMm: number; circuits?: { groups: number; connections: number; changes: number; paths: string } };
 
 /**
  * Draw a sheet (with the picture if the worker hasn't been sent it yet), or score the last
@@ -129,7 +130,8 @@ self.onmessage = (e: MessageEvent<Job>) => {
       : undefined;
 
     const zone = p.zone.slice();
-    post({ id, kind: 'done', svg: planned.svg, stats: planned.stats, counts: drawing.counts, features: features(filed), ms: performance.now() - t0, likeness: score(set) ?? undefined, size: [board.hw * 2, board.hh * 2], plan: { W: p.W, H: p.H, zone, corners, shares, circuits } }, [zone.buffer]);
+    const ink = features(filed);
+    post({ id, kind: 'done', svg: planned.svg, stats: planned.stats, counts: drawing.counts, features: ink, ms: performance.now() - t0, likeness: score(set) ?? undefined, size: [board.hw * 2, board.hh * 2], plan: { W: p.W, H: p.H, zone, corners, shares, sizes: partCounts(board.parts), traceMm: ink.traces?.[1] ?? 0, circuits } }, [zone.buffer]);
   } catch (err) {
     post({ id, kind: 'error', text: err instanceof Error ? err.message : String(err) });
   }

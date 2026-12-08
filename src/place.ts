@@ -12,6 +12,7 @@ import { CHIPS, GULLS, footprint, BEAD, CAP, LED, RES, type ChipSize, type Foot,
 import { hash, sequence } from './rng';
 import type { Settings } from './settings';
 
+import { partMix } from './part-mix';
 import { assemble } from './circuits';
 import type { Assembly } from './recipes';
 import type { Camera } from './camera';
@@ -97,6 +98,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const pads: Pad[] = [];
   const holes: Board['holes'] = [];
   const fiducials: [number, number][] = [];
+  const accepts = partMix(set);
   const density = set.density;
   const era = set.era;
 
@@ -128,6 +130,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     const f = footprint(s.kind, s.size);
     const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
     const x0 = x - cx, y0 = y - cy, x1 = x + cx, y1 = y + cy;
+    if (accepts && !accepts(cx, cy, x, y)) return null;
     const margin = opts.edge ? -3 : EDGE;
     if (x0 < -hw + margin || x1 > hw - margin || y0 < -hh + margin || y1 > hh - margin) return null;
     if (!occ.free(x0, y0, x1, y1)) return null;
@@ -178,6 +181,9 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       }
     }
   }
+
+  if (set.smallParts === 0 && set.mediumParts === 0 && set.largeParts === 0)
+    return { parts, pads, holes, fiducials, assemblies: [] };
 
   const assemblies = guidance
     ? assemble(

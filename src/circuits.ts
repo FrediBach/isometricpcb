@@ -21,6 +21,7 @@ import {
   type Assembly,
   type Site,
 } from './recipes';
+import { partMix } from './part-mix';
 import { hash } from './rng';
 import type { Settings } from './settings';
 
@@ -43,6 +44,7 @@ export function assemble(
   measure?: (groups: Assembly[]) => Float32Array
 ): Assembly[] {
   const groups: Assembly[] = [];
+  const accepts = partMix(set);
   if (!set.routing) return groups;
   const dark = (x: number, y: number) => {
     const i = Math.floor((cam.sx(x, y) - target.x0) / target.cell),
@@ -90,7 +92,9 @@ export function assemble(
   );
   const recipes = localRecipes();
   const bundles: Recipe[] = [];
-  for (let n = Math.min(4, Math.max(1, Math.round(4 * set.routing))); n >= 1; n--) {
+  const extraRouting = Math.max(0, (set.routing - 2) / 2);
+  const lanes = Math.max(1, Math.round(4 * Math.min(1, set.routing) + 4 * extraRouting));
+  for (let n = lanes; n >= 1; n--) {
     for (const length of [32, 16, 8])
       for (const offset of [length - 4, 2, 4 - length]) {
         if (n > 1 && (pitch * 2 * cam.sa * cam.s) / Math.SQRT2 < set.penWidth * 1.6) continue;
@@ -114,6 +118,7 @@ export function assemble(
       const f = footprint(s.kind, s.size),
         cx = rr % 2 ? f.hw : f.hl,
         cy = rr % 2 ? f.hl : f.hw;
+      if (accepts && !accepts(cx, cy, px, py)) return false;
       if (!free(px - cx, py - cy, px + cx, py + cy)) return false;
       if (boxes.some(([l, d, r, t]) => px + cx + 0.25 > l && px - cx - 0.25 < r && py + cy + 0.25 > d && py - cy - 0.25 < t)) return false;
       boxes.push([px - cx, py - cy, px + cx, py + cy]);
@@ -202,6 +207,21 @@ export function assemble(
       .sort((a, b) => b.score - a.score);
     junctions.slice(0, 80).some(({ x, y, rot }) => crossings.some((r) => fit(r, x, y, rot)));
   }
+  function layRails(path: number[]) {
+    for (let start = 0; start + 6 < path.length;) {
+      let end = Math.min(path.length - 2, start + 48);
+      while (end >= start + 6 && !fitStroke(path, start, end)) end -= 2;
+      start = end >= start + 6 ? end + 4 : start + 2;
+    }
+  }
+  // At high routing, give long image strokes room for copper before filling the flanks with parts.
+  const later: number[][] = [];
+  const beforeRails = groups.length;
+  for (const [i, path] of paths.entries()) {
+    if (extraRouting && path.length >= 16 && hash(i, set.seed, 6727) < extraRouting) layRails(path);
+    else later.push(path);
+  }
+  const earlyRails = groups.length - beforeRails;
   const stride = Math.max(1, Math.ceil(candidates.length / 3000));
   for (let i = 0; i < candidates.length; i += stride) {
     const k = candidates[i].k;
@@ -216,16 +236,17 @@ export function assemble(
     const local = () => order.some(tryRecipe);
     const bank = () => bundles.some(tryRecipe);
     if (
-      groups.length < groupLimit &&
+      groups.length - earlyRails < groupLimit &&
       dist[k] * cell > 12 &&
       groups.length % 4 === 1 &&
       order.some((r) => ['backup supply', 'controller', 'power filter'].includes(r.name) && tryRecipe(r))
     )
       continue;
-    if (groups.length % 3 === 0 && (!photographic || flow.strength[k] > 0.42)) {
+    const preferBus = extraRouting > 0 && hash(k, set.seed, 6721) < extraRouting;
+    if (preferBus || (groups.length % 3 === 0 && (!photographic || flow.strength[k] > 0.42))) {
       if (!bank()) local();
     } else if (!local()) bank();
-    if (groups.length >= groupLimit) break;
+    if (groups.length - earlyRails >= groupLimit) break;
   }
   // Fill the measured gaps with short rows of low packages. Each resistor feeds a capacitor.
   if (measure && set.likeness > 0) {
@@ -280,12 +301,6 @@ export function assemble(
       if (added === cap) break;
     }
   }
-  for (const path of paths) {
-    for (let start = 0; start + 6 < path.length;) {
-      let end = Math.min(path.length - 2, start + 48);
-      while (end >= start + 6 && !fitStroke(path, start, end)) end -= 2;
-      start = end >= start + 6 ? end + 4 : start + 2;
-    }
-  }
+  for (const path of later) layRails(path);
   return groups;
 }
