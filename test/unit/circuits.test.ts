@@ -133,3 +133,28 @@ test.each([false, true])('long routing crosses distant board regions (circuits %
   expect(Math.max(...after)).toBeGreaterThan(Math.max(...before) * 1.2);
   expect(after.filter(mm => mm > 40).length).toBeGreaterThan(before.filter(mm => mm > 40).length);
 }, 20000);
+
+test('classic through-hole lettering keeps pad connections visible at print size', () => {
+  const pic = fixturePicture('typographic-art');
+  const set = {
+    ...DEFAULT_SETTINGS, seed: 66685, era: 1, zoom: 1, bearing: 0, tilt: 70, boardEdge: false,
+    imageLight: -0.2, imageHatching: 0.06, imagePreserveSpace: true, likeness: 1,
+    heightScale: 1.05, density: 1, smallParts: 2, mediumParts: 1.6, largeParts: 0.25,
+    routing: 12, contours: 1, blockSize: 0.95, pour: false, detail: 0.85, humanize: 0.2,
+    boardName: 'ART CIRCUIT',
+  };
+  const scene = boardScene(pic, set);
+  const tally = new Map<string, number[][]>();
+  render(scene, undefined, tally);
+  const mm = (tally.get('traces') ?? []).reduce((sum, line) => sum + polylineLength(line), 0);
+  expect(mm).toBeGreaterThan(5000);
+  const { parts, pads, routingReport } = scene.board;
+  const connected = new Set<number>();
+  for (const [from, to] of routingReport!.completed) {
+    const a = pads[from], b = pads[to];
+    if (a.part === b.part || a.role !== b.role || a.net !== b.net) continue;
+    for (const p of [a, b])
+      if (['axial', 'radial', 'disc'].includes(parts[p.part].kind)) connected.add(p.part);
+  }
+  expect(connected.size).toBeGreaterThan(100);
+}, 20000);

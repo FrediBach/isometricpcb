@@ -6,6 +6,7 @@
  * drawn. See docs/board-rules.md.
  */
 import { BARE, type Part, type Plan, type Text } from './board';
+import { to92Ring } from './footprints';
 import { measure } from './lettering';
 
 export type Silk = { silk: number[][]; text: Text[] };
@@ -35,6 +36,11 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
         break;
       case 'tp':
         break;
+      case 'to92': {
+        const ring = to92Ring(p, hx, 24);
+        silk.push([...ring, ring[0], ring[1]]);
+        break;
+      }
       case 'can': {
         // A box with its plus corners cut, and a plus beyond its plus end (the first pad, at −a).
         const [ux, uy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot];

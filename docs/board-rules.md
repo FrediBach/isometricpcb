@@ -16,7 +16,7 @@ The board is planned in functional blocks on a grid of cells, each a multiple of
 | Zone | Holds | Least area |
 | --- | --- | --- |
 | Bare board | Solder mask, the odd trace passing, lettering, fiducials | 6 mm² |
-| Ground pour | Hatched copper stitched with vias, with small chips and passives scattered through it | 30 mm² |
+| Ground pour | Hatched copper stitched with vias, with small chips, microphones and passives scattered through it | 30 mm² |
 | Routing | Buses of parallel traces between rows of vias, a few test points | 16 mm² |
 | Passives | Rows of chip resistors and capacitors, LEDs, beads, test points | 14 mm² |
 | Logic | Small chips in rows with their capacitors, headers | 40 mm² |
@@ -32,11 +32,11 @@ Patches smaller than their zone's least area are merged into the zone they borde
 - **Connectors** go on edges where the block behind is busy but not darkest (their shells are light), opening outwards: USB-C, USB-A, RJ45, SD slots by processor blocks; barrel jacks and screw terminals by power; USB-C, JST and pin headers elsewhere. They stand out over the edge by up to 1 mm, as real ones do; pin headers run along the edge a little in from it.
 - **Processors**: the biggest package the patch has room for, centred on its darkest part: BGA-27, LQFP-144, BGA-17, LQFP-100, LQFP-64, BGA-10, LQFP-48, QFN-7; on older boards a DIP-28 or DIP-40. Large ones in dark blocks carry a finned heat sink. Each gets a 0402 capacitor by each side (more round a bigger chip), a crystal with two load capacitors, and often a reset button.
 - **Power stages** start at the darkest free spot: a switching regulator (inductor, SOIC-8 or SOT-223, Schottky diode), a linear regulator (DPAK, or a TO-220 standing on a heat sink on older or hotter boards), or a bank of electrolytics; each with bulk and 1206 capacitors beside it.
-- **Logic** in rows on an 11.43 × 10.16 mm pitch: SOICs, TSSOPs, SSOPs, QFNs and SOT-23s, each with a decoupling capacitor at its end; sometimes a two-row header. A block turns as a whole.
+- **Logic** in rows on an 11.43 × 10.16 mm pitch: SOICs, TSSOPs, SSOPs, QFNs and SOT-23s, each with a decoupling capacitor at its end. Some sites hold a two-row header or a slide switch. A block turns as a whole.
 - **Passives** in arrays of the size a board of that scale would use (0402 from 5:1, 0603 from 2.2:1, else 0805), resistors and capacitors in rows, with the odd LED, ferrite bead, transistor and test point.
 - How full each block is follows its cell's fill (the picture's tone within the zone's range) and the Density setting.
-- **Technology** swaps parts for their through-hole counterparts by chance: DIPs for SOICs and processors, axial resistors, ceramic discs, radial electrolytics, TO-220s.
-- **Designators** are numbered per letter in reading order: R, C, FB, D, U, Q, L, Y, J, SW, BT, TP.
+- **Technology** favours top-port MEMS microphones and slide switches towards the surface-mount end. Through-hole boards use DIP chips, TO-92 transistors, axial resistors, ceramic discs, boxed film capacitors, radial electrolytics and TO-220s.
+- **Designators** are numbered per prefix in reading order: R, C, FB, D, U, Q, L, Y, J, SW, MK, BT, TP, RV, RN.
 
 ## Routing
 
@@ -44,6 +44,7 @@ Patches smaller than their zone's least area are merged into the zone they borde
 - Signal traces are 0.2 mm, supply traces 0.5 mm and keep a cell's clearance.
 - Routing blocks are cheap to cross and bare board dear, so traces gather where the picture is busy.
 - What is wired, in order: each decoupling capacitor's supply end to the nearest supply pin of a chip and its other end to a via; buses between facing sides of nearby chips and connectors, pins in order across so they never cross; resistors and other passives to a nearby chip pin and a via; leftover pins fanned out to dog-bone vias (supply and ground pins nearly always); buses down the routing blocks; stitching vias through the pour. Routing scales how much.
+- Above 100% routing with through-hole technology, drilled pins get outward exits. A bounded pass joins nearby pins by role before fan-outs, with 0.35 mm supply branches. Higher routing extends the search across more of each group. The classic layout uses preserved paper as a routing obstacle when enabled.
 - **Buses** run along the image's lines where they are clear (Contours), else along the block's longer side, snapped to the grid's eight directions; they come in runs of 14–44 mm between staggered rows of vias, 3–14 lines each, closer in darker blocks.
 - Vias are 0.6 mm with a 0.3 mm drill and keep clear of each other.
 

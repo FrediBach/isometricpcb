@@ -22,9 +22,9 @@ The connected-circuit preview is available at `/?circuits=1`. Its Plan view show
 | Chips | SOIC-8/14/16, TSSOP-14/20, SSOP-28, LQFP-32 to LQFP-144 with single gull-wing leads, QFN, BGA, SOT-23 (3, 5 and 6 leads), SOT-223, DPAK; moulded bodies with a parting line, a pin-one dimple and a made-up part number and date code on the larger ones |
 | Power | Shielded inductors, aluminium cans on their bases with scored vents and the minus side marked, SMA diodes with their cathode band, TO-220 regulators standing up with a finned heat sink, finned heat sinks on hot processors |
 | Circuit-art preview | Slotted trimmer with its resistor pair and test point, SIP resistor networks, DIP switch banks, open-centre toroidal filters and coin-cell backup supplies |
-| Timing and control | HC-49 and 3225 crystals, tactile switches with their buttons |
+| Timing, control and sensing | HC-49 and 3225 crystals, tactile switches, slide switches with a raised actuator, top-port MEMS microphones |
 | Connectors | USB-C, USB-A, RJ45 with its latch and LED windows, barrel jacks, JST, screw terminals, SD card slots, pin headers in one or two rows with their pins standing up; each opening faces out over the edge |
-| Through-hole (Technology) | DIP chips with their notch and legs, axial resistors with colour bands, radial electrolytics with their sleeve stripe, ceramic discs, test points, a coin cell holder |
+| Through-hole (Technology) | DIP chips with their notch and legs, flat-faced TO-92 transistors, axial resistors with colour bands, radial electrolytics with their sleeve stripe, ceramic discs, boxed film capacitors, test points, a coin cell holder |
 
 **Copper.** Traces routed octilinearly on a fine grid, drawn as one line or, where they are wide enough on paper, as two edges joined into one outline; pads and vias as rings with their drill; buses of parallel traces between staggered rows of vias; fan-outs with dog-bone vias; ground pour hatched with clearance round every pad, trace and via, and stitched with vias.
 

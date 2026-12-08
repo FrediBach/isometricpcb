@@ -16,6 +16,7 @@ const CASES: [string, () => ReturnType<typeof fixturePicture>, Partial<Settings>
   ['astronaut, long routing', () => fixturePicture('astronaut'), { routing: 12 }],
   ['gradient', PICTURES.gradient, { bearing: 0 }],
   ['disc, through-hole', PICTURES.disc, { era: 1, zoom: 3 }],
+  ['disc, through-hole supply branches', PICTURES.disc, { era: 1, zoom: 3, routing: 12 }],
   ['stripes, past the edge', PICTURES.stripes, { boardEdge: false }],
   ['landscape, dense and close', PICTURES.landscape, { density: 1, zoom: 4, routing: 2 }],
 ];

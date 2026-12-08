@@ -4,7 +4,7 @@
  * sides that have their backs to the sun shaded. Sizes follow `footprints.ts`.
  */
 import { axes, type Part } from './board';
-import { footprint, LED, RES, type LocalPad } from './footprints';
+import { footprint, LED, RES, to92Ring, type LocalPad } from './footprints';
 import { letter, measure } from './lettering';
 import { LOD, shows } from './lod';
 import { hash } from './rng';
@@ -243,6 +243,21 @@ function legs(B: Build, f: Frame, pads: LocalPad[], z: number, out: Solid): void
   for (const p of pads) out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, p.a, p.b, z), ...P3(f, p.a, p.b, 0)] });
 }
 
+/** A body standing on wire leads casts its sides as well as its lid onto the board. */
+function leadedBody(B: Build, f: Frame, pads: LocalPad[], body: number[], z0: number, z1: number, out: Solid): void {
+  prism(B, body, z0, z1, { pen: LINEWORK, cast: false }, out);
+  if (B.set.shadows) {
+    const shade = out.shade ??= [];
+    shade.push([at(body, z1)]);
+    for (let i = 0; i < body.length; i += 2) {
+      const j = (i + 2) % body.length;
+      const ax = body[i], ay = body[i + 1], bx = body[j], by = body[j + 1];
+      shade.push([[ax, ay, z0, bx, by, z0, bx, by, z1, ax, ay, z1]]);
+    }
+  }
+  legs(B, f, pads, z0, out);
+}
+
 /** The solid for a part on the board. */
 export function model(B: Build, p: Part): Solid {
   const out = newSolid('parts');
@@ -380,6 +395,39 @@ export function model(B: Build, p: Part): Solid {
         const sgn = Math.sign(pad.a);
         prism(B, box(f, sgn * (S / 2 + 0.25), pad.b, 0.25, 0.35), 0, 0.5 * k, { pen: LINEWORK, shade: false }, out);
       }
+      break;
+    }
+    case 'slide-switch': {
+      const z = 1.8 * k;
+      prism(B, box(f, 0, 0, 3.3, 1.35), 0, z, { pen: LINEWORK }, out);
+      leads(B, f, foot.pads, [3.3, 1.35], 0.4 * k, out, 2);
+      if (shows(B.cam, LOD.terminal, 1.2))
+        lines(out, 'parts', LINEWORK, [at(box(f, 0, 0, 2.15, 0.65), z)], true);
+      const slider = box(f, p.seed % 2 ? 1.25 : -1.25, 0, 0.75, 0.58);
+      prism(B, slider, z, foot.h * k, { pen: LINEWORK }, out);
+      darkTop(B, slider, foot.h * k, out);
+      break;
+    }
+    case 'mic': {
+      prism(B, box(f, 0, 0, 2, 1.5), 0, 0.3 * k, { pen: LINEWORK }, out);
+      const lid = rounded(p.x, p.y, f.ux, f.uy, 1.85, 1.35, 0.4);
+      prism(B, lid, 0.3 * k, foot.h * k, { pen: LINEWORK }, out);
+      if (shows(B.cam, LOD.terminal, 0.65)) {
+        const port = circle(X(f, -0.9, 0), Y(f, -0.9, 0), 0.325, segments(B, 0.325));
+        lines(out, 'parts', LINEWORK, [at(port, foot.h * k)], true);
+      }
+      break;
+    }
+    case 'to92': {
+      const body = to92Ring(p, 2.4, segments(B, 2.4));
+      leadedBody(B, f, foot.pads, body, 1.5 * k, foot.h * k, out);
+      darkTop(B, body, foot.h * k, out);
+      break;
+    }
+    case 'film': {
+      const body = rounded(p.x, p.y, f.ux, f.uy, 3.6, 1.4, 0.45);
+      leadedBody(B, f, foot.pads, body, 0.6 * k, foot.h * k, out);
+      marking(B, f, '100N', 3.6, 1.4, foot.h * k, out);
       break;
     }
     case 'trimmer': {

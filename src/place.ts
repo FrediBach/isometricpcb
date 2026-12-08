@@ -160,10 +160,14 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const passive = (cls: number, size: ChipSize = chip): Spec => {
     if (era > 0 && rnd() < era) {
       if (cls === RES || cls === BEAD) return { kind: 'axial', size: [6.3, 2.4, 10.16] };
-      if (cls === CAP) return { kind: 'disc', size: [5 + Math.floor(rnd() * 2)] };
+      if (cls === CAP) {
+        const pick = rnd();
+        return pick < 0.28 ? { kind: 'film', size: [] } : { kind: 'disc', size: [pick < 0.64 ? 5 : 6] };
+      }
     }
     return { kind: 'chip', size: [...CHIPS[size], cls] };
   };
+  const transistor = (): Spec => era > 0 && rnd() < era ? { kind: 'to92', size: [] } : { kind: 'sot', size: [3] };
 
   // Mounting holes in the corners, kept clear round their pads, and fiducials beside three of them.
   if (edge && set.mountingHoles && Math.min(hw, hh) > 18) {
@@ -429,7 +433,12 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       }
   };
   rows([LOGIC, CORE], 11.43, 10.16, 5101, (x, y, rot, f) => {
-    if (rnd() < 0.12) {
+    const pick = rnd();
+    if (pick < 0.06 * (1 - era)) {
+      put({ kind: 'slide-switch', size: [] }, x, y, rot, [LOGIC, CORE]);
+      return;
+    }
+    if (pick < 0.12) {
       put({ kind: 'header', size: [4 + 2 * Math.floor(rnd() * 5), 2] }, x, y, rot, [LOGIC, CORE]);
       return;
     }
@@ -450,7 +459,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const along = L * 1.65 + 0.6, across = W * 2.2 + 0.7;
   rows([PASSIVES], along, across, 5203, (x, y, rot, f) => {
     const r = rnd();
-    const s: Spec = r < 0.03 ? { kind: 'sot', size: [3] } : r < 0.06 ? { kind: 'tp', size: [1.5] } : passive(r < 0.1 ? LED : r < 0.14 ? BEAD : hash(Math.round(y * 3), set.seed, 5207) < 0.5 ? RES : CAP, f > 0.75 && rnd() < 0.3 ? '0805' : chip);
+    const s: Spec = r < 0.03 ? transistor() : r < 0.06 ? { kind: 'tp', size: [1.5] } : passive(r < 0.1 ? LED : r < 0.14 ? BEAD : hash(Math.round(y * 3), set.seed, 5207) < 0.5 ? RES : CAP, f > 0.75 && rnd() < 0.3 ? '0805' : chip);
     put(s, x, y, ((rot + 1) % 2) as Part['rot'], [PASSIVES, LOGIC]);
   });
   // Small parts in the gaps between the big ones of the darker blocks, as many as their tone asks.
@@ -463,9 +472,13 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   rows([POUR], 7.62, 6.35, 5281, (x, y, rot, f) => {
     if (rnd() > 0.22 + 0.3 * f + 0.15 * density) return;
     const r = rnd();
-    const s: Spec = r < 0.12 ? { kind: 'sot', size: [3] } : r < 0.2 ? { kind: 'gull', size: [...GULLS['SOIC-8']], label: label(1) } : passive(r < 0.6 ? CAP : RES);
+    let s: Spec;
+    if (r < 0.04 * (1 - era)) s = { kind: 'mic', size: [] };
+    else if (r < 0.12) s = transistor();
+    else if (r < 0.2) s = { kind: 'gull', size: [...GULLS['SOIC-8']], label: label(1) };
+    else s = passive(r < 0.6 ? CAP : RES);
     const p = put(s, x, y, rot, [POUR, PASSIVES, LOGIC]);
-    if (p && s.kind === 'gull') beside(p, passive(CAP), [POUR, PASSIVES, LOGIC], rot ? [1, 3] : [0, 2], 0.5);
+    if (p && (s.kind === 'gull' || s.kind === 'mic')) beside(p, passive(CAP), [POUR, PASSIVES, LOGIC], rot ? [1, 3] : [0, 2], 0.5);
   });
   // A few lone test points and passives on the routing and pour.
   rows([TRACES, POUR], 9, 9, 5309, (x, y, _rot, f) => {

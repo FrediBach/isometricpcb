@@ -20,6 +20,9 @@ const TURN = [0, 0.35, 1.6];
 
 export const SIGNAL = 0.2;
 export const POWER_TRACE = 0.5;
+/** A supply branch that can leave a drilled pad on the signal routing grid, in board mm. */
+const SUPPLY_BRANCH = 0.35;
+const THROUGH_HOLE = new Set(['axial', 'disc', 'film', 'radial', 'dip', 'header', 'to92', 'to220', 'sip', 'dip-switch', 'toroid', 'trimmer']);
 const VIA: [number, number] = [0.6, 0.3];
 
 /** Where image lines run across the board: a unit direction and how clearly, per plan cell. */
@@ -241,11 +244,19 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   });
   // Open the pad's outward edge through the clearance rim of its own courtyard.
   // The body stays blocked. Copper is committed only when the subsequent search succeeds.
-  if (keepClear || set.routing > 4)
+  const drilled = (part: Part) => THROUGH_HOLE.has(part.kind);
+  const through = set.era > 0 && set.routing > 1 && parts.some(drilled);
+  if (through || keepClear || set.routing > 4)
     for (const pad of pads) {
       const part = parts[pad.part];
+      const hole = through && drilled(part);
+      if (!hole && !keepClear && set.routing <= 4) continue;
       let out = pad.out;
-      if (!out && ['chip', 'crystal', 'diode', 'can', 'coin'].includes(part.kind)) {
+      if (!out && hole && (part.kind === 'header' || part.kind === 'sip')) {
+        // Header rows escape across the short axis, including the pins in the middle.
+        out = part.rot % 2 ? [pad.x < part.x ? -1 : 1, 0] : [0, pad.y < part.y ? -1 : 1];
+      }
+      if (!out && (hole || ['chip', 'crystal', 'diode', 'can', 'coin'].includes(part.kind))) {
         const dx = pad.x - part.x,
           dy = pad.y - part.y;
         if (Math.abs(dx) + Math.abs(dy) > 0.1) out = Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)];
@@ -377,7 +388,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     return true;
   };
 
-  const isChip = (part: Part) => part.kind !== 'chip' && part.kind !== 'axial' && part.kind !== 'disc' && part.kind !== 'tp';
+  const isChip = (part: Part) => part.kind !== 'chip' && part.kind !== 'axial' && part.kind !== 'disc' && part.kind !== 'film' && part.kind !== 'tp';
   const keep = (salt: number, k: number, share: number) => hash(k, set.seed, salt) < share * amount;
 
   // Place the copper reserved with each assembly before discretionary routing.
@@ -479,24 +490,64 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     });
   }
 
+  // A drilled pin can continue on the top layer to a neighbouring signal or supply pin.
+  // Give these links room before short fan-outs spend the remaining pad exits.
+  if (through) {
+    const reach = 12 + 2 * set.routing;
+    const bins = new Map<string, number[]>();
+    const starts: number[] = [];
+    for (const [k, pad] of pads.entries()) {
+      if (used[k] || pad.role === 'nc' || grid.owner[padCells[k][0]] !== pad.net || keepClear?.(pad.x, pad.y)) continue;
+      const key = Math.floor(pad.x / reach) + ',' + Math.floor(pad.y / reach);
+      const bin = bins.get(key) ?? [];
+      bin.push(k);
+      bins.set(key, bin);
+      if (drilled(parts[pad.part])) starts.push(k);
+    }
+    starts.sort((a, b) => hash(a, set.seed, 6757) - hash(b, set.seed, 6757));
+    const limit = Math.min(starts.length, Math.ceil(90 * set.routing));
+    for (const k of starts.slice(0, limit)) {
+      if (used[k]) continue;
+      const a = pads[k], i = Math.floor(a.x / reach), j = Math.floor(a.y / reach);
+      // At high routing, leave room for both local links and runs across a group of parts.
+      const target = (reach - 12) * hash(k, set.seed, 6761);
+      const candidates = [];
+      for (let v = j - 1; v <= j + 1; v++)
+        for (let u = i - 1; u <= i + 1; u++)
+          for (const q of bins.get(u + ',' + v) ?? []) {
+            const b = pads[q];
+            if (a.part === b.part || a.role !== b.role) continue;
+            // Supply and ground runs may branch into a previously connected rail of the same role.
+            if (used[q] && (a.role === 'sig' || grid.root(a.net) === grid.root(b.net))) continue;
+            const d = Math.hypot(a.x - b.x, a.y - b.y);
+            if (d <= reach) candidates.push({ q, error: Math.abs(d - target) });
+          }
+      candidates.sort((a, b) => a.error - b.error);
+      for (const { q } of candidates.slice(0, 4))
+        if (connect(k, q, a.role === 'sig' ? SIGNAL : SUPPLY_BRANCH, 1600)) break;
+    }
+  }
+
   // Decoupling: each capacitor's supply end to the nearest supply pin of a chip, its other end to a via.
   parts.forEach((part, pi) => {
-    const cap = (part.kind === 'chip' && part.size[3] === CAP) || part.kind === 'disc' || part.kind === 'can' || part.kind === 'radial';
+    const cap = (part.kind === 'chip' && part.size[3] === CAP) || part.kind === 'disc' || part.kind === 'film' || part.kind === 'can' || part.kind === 'radial';
     if (bound[part.pads[0]] || bound[part.pads[1]] || !cap || part.pads.length < 2 || !keep(6101, pi, 0.95)) return;
     const [pp, gp] = part.pads;
     let best = -1, bd = 9;
     parts.forEach((q) => {
-      if (!isChip(q)) return;
+      if (!isChip(q) || (through && q === part)) return;
       for (const k of q.pads) {
         if (bound[k] || pads[k].role !== 'pwr') continue;
         const d = Math.hypot(pads[k].x - pads[pp].x, pads[k].y - pads[pp].y);
         if (d < bd) [best, bd] = [k, d];
       }
     });
-    const wide = part.kind !== 'chip' ? POWER_TRACE : SIGNAL;
-    if (best >= 0) connect(pp, best, wide);
-    else fanout(pp, wide);
-    fanout(gp, wide);
+    const wide = part.kind === 'chip' ? SIGNAL : through && drilled(part) ? SUPPLY_BRANCH : POWER_TRACE;
+    if (!through || !used[pp]) {
+      if (best >= 0) connect(pp, best, wide);
+      else fanout(pp, wide);
+    }
+    if (!through || !used[gp]) fanout(gp, wide);
   });
 
   // Buses between facing sides of chips and connectors, pins in order so they never cross.
@@ -573,7 +624,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       const g = cellOf(x, y);
       if (g >= 0 && grid.open(g, 2, gnd)) via(x, y, gnd, 0);
     }
-  if (assemblies.length || set.routing > 4) {
+  if (through || assemblies.length || set.routing > 4) {
     for (const pad of pads) pad.net = grid.root(pad.net);
     for (const trace of traces) trace.net = grid.root(trace.net);
     for (const v of vias) v.net = grid.root(v.net);

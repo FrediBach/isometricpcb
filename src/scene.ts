@@ -6,6 +6,7 @@
  */
 import { cellAt, LOGIC, POUR, POWER, CORE, ASPECT, boardOutline, boardSize, THICKNESS, type Board, type Plan } from './board';
 import { topPaths } from './recipes';
+import { ImageSpace } from './image-space';
 import { fitImage, toImage } from './image-fit';
 import { Camera } from './camera';
 import { readImage, toneAt, type Lay, type Target } from './image-read';
@@ -28,6 +29,11 @@ const LAYOUT: (keyof Settings)[] = [...LOOK, 'pour', 'penWidth', 'detail', 'zoom
 
 const keyOf = (pic: Picture, set: Settings, keys: readonly (keyof Settings)[]) => JSON.stringify([pic.id, ...keys.map((k) => set[k])]);
 
+/** Use the same reserved paper for through-hole links and their final pen strokes. */
+function routingCutoff(set: Settings, circuits: boolean): number | null {
+  return !circuits && set.era > 0 && set.routing > 1 && set.imagePreserveSpace ? set.imageHighlight : null;
+}
+
 let read: { key: string; target: Target } | null = null;
 let laid: { key: string; board: Board } | null = null;
 
@@ -42,7 +48,8 @@ export function boardScene(pic: Picture, set: Settings, note: (text: string) => 
     read = { key: lookKey, target: readImage(pic, { ...layoutSet, pens: DEFAULT_SETTINGS.pens, customBackground: false }, cam.rect, set.boardEdge ? onBoard(cam, pic, size, set) : undefined) };
   }
   const target = read.target;
-  const layoutKey = keyOf(pic, layoutSet, LAYOUT) + circuits;
+  const reserved = routingCutoff(set, circuits);
+  const layoutKey = keyOf(pic, layoutSet, LAYOUT) + JSON.stringify([circuits, reserved]);
   if (laid?.key !== layoutKey) laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits) };
   return { set, cam, target, board: laid.board };
 }
@@ -107,6 +114,11 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
   };
   const populate = (): Board => {
     const placed = place(hw, hh, plan, set, set.boardEdge, circuits ? { cam, flow, target, measure } : undefined);
+    const cutoff = routingCutoff(set, circuits);
+    const space = cutoff === null ? undefined : new ImageSpace(target, cutoff, set.penWidth);
+    const keepClear = circuits
+      ? (x: number, y: number) => (toneAt(target, cam.sx(x, y), cam.sy(x, y, 0)) ?? 1) > 0.96
+      : space && ((x: number, y: number) => !space.keeps(cam.sx(x, y), cam.sy(x, y, 0)));
     const routed = route(
       hw,
       hh,
@@ -117,7 +129,7 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
       set,
       flow,
       placed.assemblies,
-      circuits ? (x, y) => (toneAt(target, cam.sx(x, y), cam.sy(x, y, 0)) ?? 1) > 0.96 : undefined
+      keepClear
     );
     const silk = silkscreen(hw, hh, placed.parts, plan, boardName(set), set.seed, set.zoom, set.designators);
     return { ...base, ...placed, ...routed, pour: [], ...silk };

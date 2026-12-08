@@ -4,7 +4,7 @@
  * part's own frame: `a` along its length, `b` across it, before it is turned onto the board.
  * Connectors open towards +a, so they are turned to face out over the board's edge.
  */
-import type { Pad } from './board';
+import { axes, type Pad, type Part } from './board';
 
 /** A pad in a part's own frame: centre, half sizes, round or not, what its pin is for and which way a trace leaves it. */
 export type LocalPad = { a: number; b: number; ha: number; hb: number; round?: boolean; role: Pad['role']; out?: [number, number] };
@@ -59,6 +59,18 @@ function row(n: number, pitch: number, b: number, r: number, role: Pad['role'] =
 
 /** Room kept between a pad and the edge of its part's courtyard, mm. */
 const PAD_CLEAR = 0.2;
+
+/** The TO-92 moulding and its silk outline share a flat front and a circular back. */
+export function to92Ring(p: Part, radius: number, steps: number): number[] {
+  const [ux, uy, vx, vy] = axes(p.rot);
+  const ring: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const angle = -Math.PI / 6 + (4 * Math.PI / 3) * i / steps;
+    const a = radius * Math.cos(angle), b = radius * Math.sin(angle);
+    ring.push(p.x + ux * a + vx * b, p.y + uy * a + vy * b);
+  }
+  return ring;
+}
 
 /** The footprint of a kind of part of a given size, its courtyard covering its pads. */
 export function footprint(kind: string, size: readonly number[]): Foot {
@@ -176,6 +188,21 @@ function shape(kind: string, size: readonly number[]): Foot {
     }
     case 'trimmer':
       return { prefix: 'RV', hl: 3.8, hw: 3.3, h: 4.5, pads: row(3, 2.54, -2.54, 0.7, 'sig', [0, -1]) };
+    case 'slide-switch': {
+      const pads: LocalPad[] = [-2, 0, 2].map((a) => ({ a, b: -1.8, ha: 0.45, hb: 0.65, role: 'sig', out: [0, -1] }));
+      for (const a of [-2.9, 2.9]) pads.push({ a, b: 1.5, ha: 0.65, hb: 0.6, role: 'gnd', out: [0, 1] });
+      return { prefix: 'SW', hl: 3.6, hw: 1.8, h: 3.2, pads };
+    }
+    case 'mic':
+      return { prefix: 'MK', hl: 2.2, hw: 1.7, h: 1.2, pads: [
+        { a: -1.45, b: -0.8, ha: 0.45, hb: 0.4, role: 'sig', out: [-1, 0] },
+        { a: -1.45, b: 0.8, ha: 0.45, hb: 0.4, role: 'pwr', out: [-1, 0] },
+        { a: 1.45, b: 0, ha: 0.45, hb: 0.9, role: 'gnd', out: [1, 0] },
+      ] };
+    case 'to92':
+      return { prefix: 'Q', hl: 2.7, hw: 2.7, h: 6.1, pads: row(3, 1.27, 0, 0.48, 'sig', [0, -1]) };
+    case 'film':
+      return { prefix: 'C', hl: 3.9, hw: 1.7, h: 6.5, pads: two(3.9, 1.7, 0.7, 0.7, 2.5, ['pwr', 'gnd'], true) };
     case 'toroid':
       return { prefix: 'L', hl: 5.6, hw: 4.9, h: 4.2, pads: two(5.4, 4.5, 0.8, 0.8, 4.8, ['sig', 'pwr'], true) };
 
