@@ -15,6 +15,10 @@ import { Caption, FoldingSection, Hint, KeyGrid } from './fields';
 import { ImageWell } from './image-well';
 import { PANEL_GAP_MAX, PANELS_MAX } from '../panels';
 import { PalettePicker } from './palette-picker';
+import { MaskPanel } from './mask-panel';
+import { PinPanel } from './pin-panel';
+import type { PictureMap } from '../image-map';
+import type { PinKindId, PinOutcomes } from '../image-pins';
 import { PenDot } from './title-block';
 
 const SEP = ' · ';
@@ -64,10 +68,48 @@ export function ToneSection() {
 }
 
 /** The board itself: its size and view, and how it is laid out. */
+type MasksSectionProps = {
+  /** Where the picture lies; null while there is none. */
+  map: PictureMap | null;
+  selected: string | null;
+  onSelect: (id: string | null) => void;
+};
+
+/** Shapes on the picture that ask for a block, change settings inside them, or tint the picture. */
+export function MasksSection({ map, selected, onSelect }: MasksSectionProps) {
+  const { set } = useSettings();
+  const masks = set.imageMasks;
+  const shown = masks.filter((m) => !m.off).length;
+  return (
+    <FoldingSection index={3} title="Masks" summary={masks.length ? `${shown} of ${masks.length} in the drawing` : 'None'}>
+      <MaskPanel map={map} selected={selected} onSelect={onSelect} />
+    </FoldingSection>
+  );
+}
+
+type PinsSectionProps = {
+  selected: string | null;
+  onSelect: (id: string | null) => void;
+  onAdd?: (kind: PinKindId) => void;
+  outcomes?: PinOutcomes;
+};
+
+/** Parts, connectors and blocks pinned to the picture, which the board is laid out round. */
+export function PinsSection({ selected, onSelect, onAdd, outcomes }: PinsSectionProps) {
+  const { set } = useSettings();
+  const pins = set.imagePins;
+  const missed = pins.filter((p) => !p.off && outcomes?.[p.id] === false).length;
+  return (
+    <FoldingSection index={4} title="Pins" summary={pins.length ? `${pins.length} ${pins.length === 1 ? 'pin' : 'pins'}${missed ? `${SEP}${missed} no room` : ''}` : 'None'}>
+      <PinPanel selected={selected} onSelect={onSelect} onAdd={onAdd} outcomes={outcomes} edge={set.boardEdge} />
+    </FoldingSection>
+  );
+}
+
 export function BoardSection() {
   const { set } = useSettings();
   return (
-    <FoldingSection index={3} title="Board" summary={[FORMAT.zoom(set.zoom), FORMAT.bearing(set.bearing), FORMAT.tilt(set.tilt), FORMAT.era(set.era)].join(SEP)}>
+    <FoldingSection index={5} title="Board" summary={[FORMAT.zoom(set.zoom), FORMAT.bearing(set.bearing), FORMAT.tilt(set.tilt), FORMAT.era(set.era)].join(SEP)}>
       <NumberSetting name="zoom" label="Scale" min={0} max={1000} step={1} hint="Sheet millimetres per board millimetre. A smaller scale makes a bigger board with more parts, which follows finer detail in the image." />
       <NumberSetting name="bearing" label="Rotation" min={0} max={359} step={1} hint="Turns the board under the view. At 0° its long edge faces you square on." />
       <NumberSetting name="tilt" label="Tilt" min={20} max={70} step={1} hint="How high you look from. Lower is more dramatic, higher shows more of the picture." />
@@ -99,7 +141,7 @@ const LAYER_KEYS: [BoolKey, string][] = [
 export function PartsSection() {
   const { set } = useSettings();
   return (
-    <FoldingSection index={4} title="Parts and copper" summary={`${LAYER_KEYS.filter(([k]) => set[k]).length} of ${LAYER_KEYS.length} layers`}>
+    <FoldingSection index={6} title="Parts and copper" summary={`${LAYER_KEYS.filter(([k]) => set[k]).length} of ${LAYER_KEYS.length} layers`}>
       <Caption>Component mix</Caption>
       <NumberSetting name="smallParts" label="Small parts" min={0} max={2} step={0.05} />
       <NumberSetting name="mediumParts" label="Medium parts" min={0} max={2} step={0.05} />
@@ -120,7 +162,7 @@ export function PartsSection() {
 export function DrawingSection() {
   const { set } = useSettings();
   return (
-    <FoldingSection index={5} title="Drawing detail" summary={`${FORMAT.detail(set.detail)} detail${set.humanize ? SEP + FORMAT.humanize(set.humanize) + ' humanized' : ''}`}>
+    <FoldingSection index={7} title="Drawing detail" summary={`${FORMAT.detail(set.detail)} detail${set.humanize ? SEP + FORMAT.humanize(set.humanize) + ' humanized' : ''}`}>
       <NumberSetting name="detail" label="Detail" min={0.25} max={2} step={0.05} hint="How close the hatching and textures are, and how small a thing can be before it is left out." />
       <NumberSetting name="humanize" label="Humanize" min={0} max={1} step={0.01} hint="From precise linework to a loose hand sketch, with wobbly lines and imperfect starts and stops." />
     </FoldingSection>
@@ -130,7 +172,7 @@ export function DrawingSection() {
 export function LightSection() {
   const { set } = useSettings();
   return (
-    <FoldingSection index={6} title="Light" summary={set.shadows ? `Sun ${FORMAT.sunAngle(set.sunAngle)} at ${FORMAT.sunHeight(set.sunHeight)}` : 'No shadows'}>
+    <FoldingSection index={8} title="Light" summary={set.shadows ? `Sun ${FORMAT.sunAngle(set.sunAngle)} at ${FORMAT.sunHeight(set.sunHeight)}` : 'No shadows'}>
       <KeyGrid className="mt-0 mb-4">
         <BoolSetting name="shadows" label="Shadows" />
         <BoolSetting name="shadeWalls" label="Shade sides" />
@@ -148,7 +190,7 @@ export function SheetSection() {
   const several = set.panelCols * set.panelRows > 1;
   const sheets = several ? `${set.panelCols} × ${set.panelRows} ${SHEETS[set.sheet].label}` : SHEETS[set.sheet].label;
   return (
-    <FoldingSection index={7} title="Sheet" summary={[sheets, set.landscape ? 'landscape' : 'portrait', FORMAT.margin(set.margin)].join(SEP)}>
+    <FoldingSection index={9} title="Sheet" summary={[sheets, set.landscape ? 'landscape' : 'portrait', FORMAT.margin(set.margin)].join(SEP)}>
       <div className="mb-4 flex gap-2">
         <Select value={set.sheet} onValueChange={(v) => change('sheet', v as SheetId)}>
           <SelectTrigger aria-label="Sheet size" className="h-9 min-w-0 flex-1 rounded-md bg-card">
@@ -276,7 +318,7 @@ export function PensSection({ onPalette, onPen, onPenCommit }: PensSectionProps)
 
   return (
     <FoldingSection
-      index={8}
+      index={10}
       title="Pens"
       summary={
         <span className="inline-flex items-center gap-2">
@@ -425,7 +467,7 @@ type SeedProps = { onSeed: (seed: number) => void };
 export function SeedSection(props: SeedProps) {
   const { set } = useSettings();
   return (
-    <FoldingSection index={9} title="Seed" summary={String(set.seed)}>
+    <FoldingSection index={11} title="Seed" summary={String(set.seed)}>
       <SeedControls {...props} />
     </FoldingSection>
   );

@@ -1,3 +1,5 @@
+import type { ImageMask } from './image-masks';
+import type { ImagePin } from './image-pins';
 import { PALETTES } from './palettes';
 
 export type Settings = {
@@ -25,6 +27,10 @@ export type Settings = {
   imageHighlight: number;
   /** How far the image may bend the rules that keep the board plausible, 0 to 1. */
   likeness: number;
+  /** Shapes on the picture that ask for a block, change settings there or tint the picture (`src/image-masks.ts`). */
+  imageMasks: ImageMask[];
+  /** Things pinned to the picture that the board is laid out round (`src/image-pins.ts`). */
+  imagePins: ImagePin[];
 
   /** Text on the board's silkscreen; empty uses the image's name. */
   boardName: string;
@@ -146,6 +152,8 @@ export const DEFAULT_SETTINGS: Settings = {
   imagePreserveSpace: false,
   imageHighlight: 1,
   likeness: 0.6,
+  imageMasks: [],
+  imagePins: [],
 
   boardName: '',
   zoom: 2,

@@ -30,6 +30,8 @@ App.tsx ── settings ──► Renderer ── Job ──► boardScene()   r
 6. **Silkscreen** (`silkscreen()` in `src/silk.ts`).
 7. **Tuning** (`src/tune.ts`): three passes of drawing the board, measuring its tone, and moving each cell's pour towards the picture.
 
+**Masks and pins** steer every step. `pictureMap()` (`src/image-map.ts`) gives affine maps between picture pixels, sheet mm and board mm. Tints (`src/image-tint.ts`) change the picture before it is read, and are part of the `LOOK` key. Each mask's settings become a `MaskField` (`src/image-masks.ts`): every changed setting's value on a grid, mixed from the drawing's own value through each mask's feathered outline. Reading uses one on the target's grid for brightness and contrast; zoning, placement, routing, silkscreen, tuning and drawing read one on a board-mm grid; hatching and preserved space read one on the target's grid. Asked-for blocks (masks' and block pins') pull the plan's cells towards them; other pins (`placePins()` in `src/image-pins.ts`) are placed after the mounting holes, each from its own random stream, so one pin doesn't reshuffle the rest of the board. The board carries each pin's outcome (`Board.pins`). The masks' and pins' keys are part of the `LAYOUT` key; masks that change only drawing settings redraw.
+
 `render()` (`src/render.ts`) then draws the board; see [render-pipeline.md](render-pipeline.md).
 
 ## Circuit-art preview
@@ -59,6 +61,9 @@ One intermediate render measures tone with the Classic pens and the pour hidden.
 | `lettering.ts`, `marginalia.ts` | Single-stroke capitals; the margin notes |
 | `image-read.ts`, `image-fit.ts`, `image-tone.ts` | The target; where a picture lies; OKLab, pen mixing and likeness |
 | `image-hatching.ts`, `image-space.ts` | Hatch spacing from the picture's tone; preserved blank space |
+| `image-map.ts` | Affine maps between picture pixels, sheet mm and board mm |
+| `image-masks.ts`, `image-tint.ts` | Masks: outlines, feathered weights, the field of local settings, validation; tinting the picture |
+| `image-pins.ts` | Pins: kinds, where they land on the board, validation |
 | `humanize.ts` | Hand-drawn wobble |
 | `plot.ts`, `panels.ts`, `gcode.ts` | Stroke joining and ordering, SVG, sets of sheets, G-code |
 | `rng.ts`, `geo.ts` | `hash()` and `sequence()`; ring helpers |

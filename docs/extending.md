@@ -15,6 +15,7 @@
 2. Validate it in `src/app/model.ts` (`RANGES` for numbers, `BOOL_KEYS` for switches), add it to `NumberKey`/`BoolKey`, and a readout to `FORMAT` for numbers.
 3. Put it in the right cache in `src/scene.ts`: `LOOK` if it changes how the picture is read, `LAYOUT` if it changes the board's layout or what tuning measures; otherwise it only redraws.
 4. Add a control to a section in `src/components/sections.tsx` with `NumberSetting` or `BoolSetting`.
+5. If masks should change it locally, add it to `MASK_KEYS` (and `MASK_SWITCHES` for a switch) and to the key group of the step that reads it in `src/image-masks.ts`, give it a field in `components/mask-panel.tsx`, and read it through the mask field where it is used.
 
 ## A new zone
 

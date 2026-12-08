@@ -6,7 +6,7 @@ import { Renderer, scoreLook, type RenderResult, type RenderStatus } from './app
 import { SettingsContext, type Change } from './app/settings-context';
 import { usePicture, type PictureState } from './app/use-picture';
 import { AboutDialog } from './components/about-dialog';
-import { BoardSection, DrawingSection, ImageSection, LightSection, PartsSection, PensSection, ResetSettings, SeedSection, SheetSection, ToneSection } from './components/sections';
+import { BoardSection, DrawingSection, ImageSection, LightSection, MasksSection, PartsSection, PensSection, PinsSection, ResetSettings, SeedSection, SheetSection, ToneSection } from './components/sections';
 import { Preview, Stats, Toolbar, type Overlay, type Zoom } from './components/stage';
 import { TitleBlock } from './components/title-block';
 import { fitImage } from './image-fit';
@@ -16,6 +16,8 @@ import { recolor } from './plot';
 import { layout, panelCount, panelName, panelSvg } from './panels';
 import { boardName, type Settings } from './settings';
 import { zip } from './app/zip';
+import { pictureMap, type PictureMap } from './image-map';
+import { useEditing } from './app/use-editing';
 
 // The plot dialog loads only when first opened, then stays mounted so a plot and its connection outlive closing it.
 const PlotDialog = lazy(() => import('./components/plot-dialog').then((m) => ({ default: m.PlotDialog })));
@@ -24,20 +26,24 @@ const PlotDialog = lazy(() => import('./components/plot-dialog').then((m) => ({ 
  * What the picture lies on, in mm: the board (centred on 0, y down as in the picture), or the
  * drawing area when the board runs past it; and the image over the preview, where it lies.
  */
-function placement(set: Settings, picture: PictureState): { rect: [number, number, number, number]; overlay: Overlay | null } {
+function placement(set: Settings, picture: PictureState): { rect: [number, number, number, number]; overlay: Overlay | null; map: PictureMap | null; area: [number, number, number, number] } {
   const cam = new Camera(set);
   const pic = picture.picture;
-  if (!set.boardEdge || !pic) {
+  const area = cam.rect;
+  if (!pic) return { rect: area, overlay: null, map: null, area };
+  // Where masks and pins land: the same map the worker lays the board out with.
+  const map = pictureMap(cam, set, pic, boardSize(cam, set, set.boardEdge ? boardAspect(pic) : undefined));
+  if (!set.boardEdge) {
     const rect = cam.rect;
-    return { rect, overlay: pic && picture.url ? { url: picture.url, placed: fitImage(rect, pic.w, pic.h, set.imageFit, set.imageFocus), rect } : null };
+    return { rect, overlay: picture.url ? { url: picture.url, placed: fitImage(rect, pic.w, pic.h, set.imageFit, set.imageFocus), rect } : null, map, area };
   }
   const [hw, hh] = boardSize(cam, set, boardAspect(pic));
   const rect: [number, number, number, number] = [-hw, -hh, hw, hh];
-  if (!picture.url) return { rect, overlay: null };
+  if (!picture.url) return { rect, overlay: null, map, area };
   // The picture's corners on the board, as Fill or Fit put it, onto the sheet.
   const p = fitImage(rect, pic.w, pic.h, set.imageFit, set.imageFocus);
   const on = (x: number, y: number): [number, number] => [cam.sx(x, -y), cam.sy(x, -y, 0)];
-  return { rect, overlay: { url: picture.url, corners: [on(p.x, p.y), on(p.x + p.w, p.y), on(p.x + p.w, p.y + p.h), on(p.x, p.y + p.h)] } };
+  return { rect, overlay: { url: picture.url, corners: [on(p.x, p.y), on(p.x + p.w, p.y), on(p.x + p.w, p.y + p.h), on(p.x, p.y + p.h)] }, map, area };
 }
 
 export function App() {
@@ -60,6 +66,7 @@ export function App() {
   // Bumped by a reset, so sections that keep their own drafts and undo history start afresh.
   const [resets, setResets] = useState(0);
 
+
   const commit = useCallback((next: Settings) => {
     live.current = next;
     setSet(next);
@@ -71,7 +78,7 @@ export function App() {
   }, []);
 
   // The picture the board is drawn from; a stored one is loaded when its id turns up, then drawn.
-  const picture = usePicture(set.image, () => schedule(0));
+  const picture = usePicture(set.image, result?.tinted, () => schedule(0));
   const currentPicture = picture.current;
 
   /** Score the drawing on show again for new pens or paper; it needn't be drawn again. */
@@ -126,6 +133,7 @@ export function App() {
 
   /** Every setting back to its default, keeping the image. */
   function resetAll(): void {
+    editing.clear();
     commit(defaultsAt(live.current));
     setResets((n) => n + 1);
     schedule(0);
@@ -189,7 +197,9 @@ export function App() {
     };
   }, [currentPicture, schedule]);
 
-  const { rect, overlay: imageOverlay } = placement(set, picture);
+  const { rect, overlay: imageOverlay, map, area } = placement(set, picture);
+
+  const editing = useEditing(set, change, map, area, result?.pins);
 
   return (
     <div className={cn('grid h-screen', full ? 'grid-cols-1' : 'grid-cols-[380px_1fr] max-[900px]:h-auto max-[900px]:grid-cols-1')}>
@@ -198,6 +208,8 @@ export function App() {
           <TitleBlock onPalette={setPens} />
           <ImageSection picture={picture} onFile={(f) => void chooseImage(f)} rect={rect} />
           <ToneSection />
+          <MasksSection map={map} selected={editing.maskId} onSelect={editing.selectMask} />
+          <PinsSection selected={editing.pinId} onSelect={editing.selectPin} onAdd={editing.addPin} outcomes={result?.pins} />
           <BoardSection />
           <PartsSection />
           <DrawingSection />
@@ -233,6 +245,8 @@ export function App() {
           overlay={overlay ? imageOverlay : null}
           squint={squint}
           plan={planned && result ? result.plan : null}
+          masking={editing.masking}
+          pinning={editing.pinning}
         />
         {!full && <Stats result={result} look={scoreLook(set)} onPlot={openPlot} />}
       </main>

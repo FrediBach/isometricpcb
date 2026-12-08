@@ -4,12 +4,13 @@
  * (`board.ts`), zoned into functional blocks to match the target (`zones.ts`), populated
  * (`place.ts`), routed (`route.ts`) and lettered (`silk.ts`). See docs/architecture.md.
  */
-import { cellAt, LOGIC, POUR, POWER, CORE, ASPECT, boardOutline, boardSize, THICKNESS, type Board, type Plan } from './board';
+import { cellAt, LOGIC, POUR, POWER, CORE, ASPECT, ZONES, boardOutline, boardSize, THICKNESS, type Board, type Plan } from './board';
 import { topPaths } from './recipes';
 import { ImageSpace } from './image-space';
 import { fitImage, toImage } from './image-fit';
 import { Camera } from './camera';
 import { readImage, toneAt, type Lay, type Target } from './image-read';
+import type { Grid } from './image-tone';
 import type { Picture } from './picture';
 import { place, type Placement } from './place';
 import { route, type Flow } from './route';
@@ -18,9 +19,30 @@ import { silkscreen } from './silk';
 import { render } from './render';
 import { drawnTone, retune } from './tune';
 import { planBoard } from './zones';
+import { activeMasks, LAYOUT_KEYS, MASK_KEYS, MaskField, masksKey, READ_KEYS, type MaskKey, type ZoneCircle } from './image-masks';
+import { activePins, isBlock, PIN_KINDS, pinsKey, placePins, type PinOutcomes, type PlacedPin } from './image-pins';
+import { apply, pictureMap, type PictureMap } from './image-map';
+import { tintKey, tintPicture } from './image-tint';
+import { hash, sequence } from './rng';
 
-/** Everything a drawing needs: its settings, the camera, the target and the board. */
-export type Scene = { set: Settings; cam: Camera; target: Target; board: Board };
+/**
+ * The settings masks vary over the drawing: on the board's own grid (board mm), and on the
+ * target's grid (sheet mm) for what is read off the picture where it shows.
+ */
+export type SceneMasks = { board?: MaskField; sheet?: MaskField };
+
+/** Everything a drawing needs: its settings, the camera, the target and the board, and the settings masks vary. */
+export type Scene = { set: Settings; cam: Camera; target: Target; board: Board; masks?: SceneMasks; /** The picture with its masks' tints, when any tints it. */ tinted?: Picture };
+
+/** What steers a layout beside the settings: the masks' field over the board, and the pins. */
+export type Steer = { field?: MaskField; pins: PlacedPin[]; blocks: { id: string; zone: number; x: number; y: number }[] };
+
+/** Mask settings drawn on the target's grid rather than the board's. */
+const SHEET_KEYS = ['imageHatching', 'imageHighlight'] as const satisfies readonly MaskKey[];
+/** Mask settings read on the board's grid. */
+const BOARD_KEYS = MASK_KEYS.filter((k) => !(READ_KEYS as readonly MaskKey[]).includes(k) && !(SHEET_KEYS as readonly MaskKey[]).includes(k));
+/** Most cells in the board's mask grid. */
+const FIELD_CELLS = 2.5e5;
 
 /** Settings the target depends on. Colour zoning uses the Classic pens on white paper, so pens never move a part. */
 const LOOK: (keyof Settings)[] = ['imageFit', 'imageFocus', 'imageLight', 'imageContrast', 'imageColour', 'mono', 'sheet', 'landscape', 'margin', 'marginalia', 'panelCols', 'panelRows', 'panelGap', 'boardEdge', 'zoom', 'bearing', 'tilt', 'heightScale'];
@@ -34,24 +56,59 @@ function routingCutoff(set: Settings, circuits: boolean): number | null {
   return !circuits && set.era > 0 && set.routing > 1 && set.imagePreserveSpace ? set.imageHighlight : null;
 }
 
+let tinted: { key: string; picture: Picture } | null = null;
 let read: { key: string; target: Target } | null = null;
 let laid: { key: string; board: Board } | null = null;
+let fields: { key: string; board?: MaskField; sheet?: MaskField } | null = null;
 
 /** Lay out the board for a picture, reusing the last target and layout where the settings allow. */
 export function boardScene(pic: Picture, set: Settings, note: (text: string) => void = () => {}, circuits = false): Scene {
   const cam = new Camera(set);
   const size = boardSize(cam, set, set.boardEdge ? boardAspect(pic) : undefined);
   const layoutSet = circuits ? {...set,pour:true,mono:false} : set;
-  const lookKey = keyOf(pic, layoutSet, LOOK);
+  const map = pictureMap(cam, set, pic, size);
+  // The picture with its masks' tints, read in its place.
+  const tint = tintKey(set.imageMasks);
+  if (!tint) tinted = null;
+  else if (tinted?.key !== pic.id + tint) tinted = { key: pic.id + tint, picture: tintPicture(pic, set.imageMasks) };
+  const source = tinted?.picture ?? pic;
+  const readMasks = masksKey(set.imageMasks, READ_KEYS);
+  const lookKey = keyOf(pic, layoutSet, LOOK) + readMasks + tint;
   if (read?.key !== lookKey) {
     note('Reading the image');
-    read = { key: lookKey, target: readImage(pic, { ...layoutSet, pens: DEFAULT_SETTINGS.pens, customBackground: false }, cam.rect, set.boardEdge ? onBoard(cam, pic, size, set) : undefined) };
+    const lay = set.boardEdge ? onBoard(cam, pic, size, set) : undefined;
+    const varied = readMasks ? (g: Grid) => new MaskField(set.imageMasks, set, g, map.toPicture, pic) : undefined;
+    read = { key: lookKey, target: readImage(source, { ...layoutSet, pens: DEFAULT_SETTINGS.pens, customBackground: false }, cam.rect, lay, varied) };
   }
   const target = read.target;
+  const masks = maskFields(set, pic, map, size, target, lookKey);
+  const pins = placePins(set.imagePins, map);
+  const blocks = activePins(set.imagePins).filter((p) => isBlock(p.kind)).map((p) => {
+    const [x, y] = apply(map.toBoard, p.x * map.w, p.y * map.h);
+    return { id: p.id, zone: ZONES.indexOf(PIN_KINDS[p.kind].zone!), x, y };
+  });
   const reserved = routingCutoff(set, circuits);
-  const layoutKey = keyOf(pic, layoutSet, LAYOUT) + JSON.stringify([circuits, reserved]);
-  if (laid?.key !== layoutKey) laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits) };
-  return { set, cam, target, board: laid.board };
+  const layoutKey = keyOf(pic, layoutSet, LAYOUT) + JSON.stringify([circuits, reserved]) + masksKey(set.imageMasks, [...READ_KEYS, ...LAYOUT_KEYS], true) + tint + pinsKey(set.imagePins);
+  if (laid?.key !== layoutKey) laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits, { field: masks.board, pins, blocks }) };
+  return { set, cam, target, board: laid.board, masks, tinted: tinted?.picture };
+}
+
+/** The masks' fields over the board and over the target, made again only when the masks, the board or the view change. */
+function maskFields(set: Settings, pic: Picture, map: PictureMap, [hw, hh]: [number, number], target: Target, lookKey: string): SceneMasks {
+  const circles: ZoneCircle[] = activePins(set.imagePins).filter((p) => isBlock(p.kind)).map((p) => ({ zone: PIN_KINDS[p.kind].zone!, x: p.x, y: p.y, r: p.r, feather: p.feather }));
+  const boardKey = masksKey(set.imageMasks, BOARD_KEYS, true);
+  const sheetKey = masksKey(set.imageMasks, SHEET_KEYS);
+  const key = JSON.stringify([boardKey, sheetKey, circles, map, lookKey, BOARD_KEYS.map((k) => set[k])]);
+  if (fields?.key === key) return fields;
+  const out: { key: string; board?: MaskField; sheet?: MaskField } = { key };
+  if (boardKey || circles.length) {
+    const cell = Math.max(0.5, Math.sqrt((4 * hw * hh) / FIELD_CELLS));
+    const W = Math.ceil((2 * hw) / cell), H = Math.ceil((2 * hh) / cell);
+    out.board = new MaskField(activeMasks(set.imageMasks), set, { x0: -hw, y0: -hh, cell, W, H }, map.fromBoard, pic, circles);
+  }
+  if (sheetKey) out.sheet = new MaskField(set.imageMasks, set, target, map.toPicture, pic);
+  fields = out;
+  return out;
 }
 
 /** The proportions of a board made from a picture: the picture's own, within what boards come in. */
@@ -78,12 +135,19 @@ export function onBoard(cam: Camera, pic: Pick<Picture, 'w' | 'h'>, [hw, hh]: [n
 }
 
 /** The board itself, from the target. `force` can change the plan before anything is placed (the calibration lab's hook). */
-export function layout(cam: Camera, target: Target, set: Settings, note: (text: string) => void = () => {}, force?: (plan: Plan) => void, size = boardSize(cam, set), circuits = false): Board {
+export function layout(cam: Camera, target: Target, set: Settings, note: (text: string) => void = () => {}, force?: (plan: Plan) => void, size = boardSize(cam, set), circuits = false, steer: Steer = { pins: [], blocks: [] }): Board {
   const [hw, hh] = size;
+  const field = steer.field;
   const r = set.boardEdge ? Math.min(set.cornerRadius, hw * 0.3, hh * 0.3) : 0;
   note('Planning the blocks');
-  const plan = planBoard(hw, hh, cam, target, set, circuits);
+  const plan = planBoard(hw, hh, cam, target, set, circuits, field);
   force?.(plan);
+  // A block pin is made where the cell under it became its block.
+  const outcomes: PinOutcomes = {};
+  for (const b of steer.blocks) {
+    const c = cellAt(plan, b.x, b.y);
+    outcomes[b.id] = c >= 0 && plan.zone[c] === b.zone;
+  }
   const flow = flowOf(cam, target, plan);
   const canonical = circuits
     ? {
@@ -109,11 +173,12 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
         return topPaths(c).map((pts) => ({ pts, width: c.width, net: 0 }));
       })
     );
-    const drawing = render({ set: { ...quiet, pour: false }, cam, target, board: { ...base, ...placed, traces, vias: [], silk: [], text: [], pour: [] } });
+    const drawing = render({ set: { ...quiet, pour: false }, cam, target, board: { ...base, ...placed, traces, vias: [], silk: [], text: [], pour: [] }, masks: { board: field } });
     return drawnTone(drawing.pens, target, quiet);
   };
   const populate = (): Board => {
-    const placed = place(hw, hh, plan, set, set.boardEdge, circuits ? { cam, flow, target, measure } : undefined);
+    const placed = place(hw, hh, plan, set, set.boardEdge, circuits ? { cam, flow, target, measure } : undefined, field, steer.pins, outcomes);
+    reseed(placed.parts, steer.pins, outcomes);
     const cutoff = routingCutoff(set, circuits);
     const space = cutoff === null ? undefined : new ImageSpace(target, cutoff, set.penWidth);
     const keepClear = circuits
@@ -129,9 +194,11 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
       set,
       flow,
       placed.assemblies,
-      keepClear
+      keepClear,
+      field
     );
-    const silk = silkscreen(hw, hh, placed.parts, plan, boardName(set), set.seed, set.zoom, set.designators);
+    const designate = field?.varies('designators') ? (x: number, y: number) => field.on('designators', x, y) : set.designators;
+    const silk = silkscreen(hw, hh, placed.parts, plan, boardName(set), set.seed, set.zoom, designate);
     return { ...base, ...placed, ...routed, pour: [], ...silk };
   };
 
@@ -139,14 +206,17 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
   const board = populate();
   if (circuits) finishPour(board);
   // Draw it, see where it misses the image, and pour copper closer or sparser to match.
-  const passes = force || set.likeness <= 0 || !set.pour ? 0 : TUNE_PASSES;
+  const likeness = field ? field.peak('likeness') : set.likeness;
+  const poured = field ? field.peak('pour') >= 0.5 : set.pour;
+  const passes = force || likeness <= 0 || !poured ? 0 : TUNE_PASSES;
 
   for (let i = 0; i < passes; i++) {
     note(`Matching the image, ${i + 1} of ${passes}`);
-    const drawing = render({ set: quiet, cam, target, board });
-    retune(plan, cam, target, drawnTone(drawing.pens, target, quiet), set);
+    const drawing = render({ set: quiet, cam, target, board, masks: { board: field } });
+    retune(plan, cam, target, drawnTone(drawing.pens, target, quiet), set, field);
     if (circuits) finishPour(board);
   }
+  board.pins = outcomes;
   return board;
 }
 
@@ -189,6 +259,40 @@ function finishPour(board: Board): void {
   // The density integral bounds hatch length at this camera's line spacing.
   const budget = area * 0.42;
   if (sum > budget) for (let k = 0; k < p.pour.length; k++) p.pour[k] *= budget / sum;
+}
+
+/** Salt for a seed pin's own stream of looks. */
+const SEED_PIN = 7307;
+
+/**
+ * Seed pins: the part under each pin, or the nearest within reach of it, takes a seed of its own
+ * for its looks, and new markings from the same seed.
+ */
+function reseed(parts: Board['parts'], pins: readonly PlacedPin[], outcomes: PinOutcomes): void {
+  for (const pin of pins) {
+    if (pin.kind !== 'seed') continue;
+    // The part whose courtyard holds the pin, nearest centre first, else the nearest courtyard within reach.
+    let best = -1, bs = Infinity;
+    parts.forEach((p, i) => {
+      const out = Math.max(0, Math.abs(pin.x - p.x) - p.cx, Math.abs(pin.y - p.y) - p.cy);
+      const score = out > 0 ? SEED_REACH + out : Math.hypot(pin.x - p.x, pin.y - p.y) / 1e3;
+      if (out <= SEED_REACH && score < bs) [best, bs] = [i, score];
+    });
+    outcomes[pin.id] = best >= 0;
+    if (best < 0) continue;
+    const p = parts[best];
+    const seed = pin.seed ?? 1;
+    p.seed = Math.floor(hash(seed, SEED_PIN) * 1e9);
+    if (p.label) p.label = relabel(p.label, sequence(seed * 7919 + SEED_PIN));
+  }
+}
+
+/** How far from a seed pin its part may stand, mm. */
+const SEED_REACH = 1.5;
+
+/** New markings in the manner of the old: letters for letters, digits for digits, the same lines. */
+function relabel(label: string, rnd: () => number): string {
+  return label.replace(/[A-Z]/g, () => String.fromCharCode(65 + Math.floor(rnd() * 26))).replace(/[0-9]/g, () => String(Math.floor(rnd() * 10)));
 }
 
 /** How many times a board is drawn and laid out again to match its image. */

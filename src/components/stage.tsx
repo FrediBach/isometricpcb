@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { DownloadIcon, Maximize2Icon, Minimize2Icon, PenToolIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
@@ -13,6 +13,11 @@ import { DrawingProgress } from './drawing-progress';
 import { PlanLayer, PlanLegend } from './plan-layer';
 import type { PlanView } from '../worker';
 import { PenDot } from './title-block';
+import { MaskEditor, type MaskEditing } from './mask-editor';
+import { PinLayer, type PinEditing } from './pin-layer';
+import { PinLens } from './pin-lens';
+import { apply } from '../image-map';
+import { onEdge } from '../image-pins';
 
 export type Zoom = 'fit' | '0.5' | '1' | '2';
 
@@ -115,6 +120,10 @@ type PreviewProps = {
   squint?: boolean;
   /** The plan the board was laid out on, over the drawing. */
   plan?: PlanView | null;
+  /** The mask being edited, over the drawing. */
+  masking?: MaskEditing | null;
+  /** The pin being edited, over the drawing; a click on the drawing moves it there. */
+  pinning?: PinEditing | null;
 };
 
 /** The image over the preview: flat on the sheet as Fill or Fit put it, or on the board, with its corners on the sheet. */
@@ -123,7 +132,7 @@ export type Overlay = { url: string; placed: Placed; rect: [number, number, numb
 /** How far Squint blurs, mm on the sheet: about what arm's length does to a pen line. */
 const SQUINT_MM = 1.5;
 
-export function Preview({ result, sheet, layout, zoom, pens, mono, status, overlay, squint = false, plan }: PreviewProps) {
+export function Preview({ result, sheet, layout, zoom, pens, mono, status, overlay, squint = false, plan, masking, pinning }: PreviewProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const ink = useRef<HTMLDivElement>(null);
@@ -171,12 +180,15 @@ export function Preview({ result, sheet, layout, zoom, pens, mono, status, overl
     return () => ro.disconnect();
   }, [sheet, zoom]);
 
+  usePinPick(paper, ink, masking ? null : pinning);
+
   const working = status.state === 'working';
   return (
     <div className="relative min-h-0">
       <div ref={viewport} className={cn('perforated absolute inset-0', zoom === 'fit' ? 'grid place-items-center overflow-hidden' : 'grid place-items-start overflow-auto p-6')}>
         <div
           ref={paper}
+          title={result && pinning && !masking ? 'Click to move the selected pin here' : undefined}
           className={cn(
             'sheet relative transition-opacity duration-300',
             several ? 'overflow-visible' : cn('overflow-hidden', SHEET),
@@ -188,12 +200,45 @@ export function Preview({ result, sheet, layout, zoom, pens, mono, status, overl
           <div ref={ink} className="relative size-full" style={squint ? { filter: `blur(calc(var(--mm) * ${SQUINT_MM}))` } : undefined} />
           {plan && <PlanLayer plan={plan} sheet={sheet} />}
           {overlay && <ImageOverlay overlay={overlay} sheet={sheet} />}
+          <Editors masking={masking} pinning={pinning} sheet={sheet} />
         </div>
       </div>
       {plan && <PlanLegend plan={plan} />}
+      {pinning && !masking && <PinLens key={pinning.selected} pinning={pinning} drawing={drawing} pens={pens} mono={mono} />}
       <DrawingProgress status={status} />
     </div>
   );
+}
+
+/** A click on the drawing moves the pin being edited there; clicks on the editors themselves (`data-no-pick`) don't. */
+function usePinPick(paper: RefObject<HTMLDivElement | null>, ink: RefObject<HTMLDivElement | null>, pinning: PinEditing | null | undefined) {
+  const pick = useRef<(sx: number, sy: number) => void>(() => {});
+  useLayoutEffect(() => {
+    pick.current = (sx, sy) => {
+      if (!pinning) return;
+      const { pins, selected, map, onChange } = pinning;
+      const [px, py] = apply(map.toPicture, sx, sy);
+      onChange(pins.map((p) => (p.id === selected ? onEdge({ ...p, x: px / map.w, y: py / map.h }, map) : p)));
+    };
+  });
+  useEffect(() => {
+    const el = paper.current!;
+    const click = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-no-pick]')) return;
+      const m = ink.current!.querySelector('svg')?.getScreenCTM();
+      if (!m) return;
+      const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+      pick.current(p.x, p.y);
+    };
+    el.addEventListener('click', click);
+    return () => el.removeEventListener('click', click);
+  }, [paper, ink]);
+}
+
+/** The mask or the pins being edited, over the drawing: a mask being edited hides the pins. */
+function Editors({ masking, pinning, sheet }: { masking?: MaskEditing | null; pinning?: PinEditing | null; sheet: [number, number] }) {
+  if (masking) return <MaskEditor {...masking} sheet={sheet} />;
+  return pinning ? <PinLayer {...pinning} sheet={sheet} /> : null;
 }
 
 /** A sheet of paper lying on the stage. */

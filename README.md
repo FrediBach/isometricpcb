@@ -48,10 +48,11 @@ See [docs/likeness.md](docs/likeness.md).
 
 1. Drop an image on the well, choose one, or try the sample photograph.
 2. Adjust **Image tone** (brightness, contrast, likeness) and the **Board** (scale, rotation, tilt, technology, density, routing).
-3. Use **Image**, **Squint** and **Plan** in the toolbar to compare the drawing with the picture, see its tone from a step away, and see the blocks it was laid out in.
-4. **Download SVG**, or **Pen Plot** to stream G-code to a GRBL plotter.
+3. Draw **Masks** over the picture to ask for a block, change settings in one place, or tint the picture there; add **Pins** to put a processor, a connector on an edge, a mounting hole or a block exactly where you want it.
+4. Use **Image**, **Squint** and **Plan** in the toolbar to compare the drawing with the picture, see its tone from a step away, and see the blocks it was laid out in.
+5. **Download SVG**, or **Pen Plot** to stream G-code to a GRBL plotter.
 
-Links carry the settings and seed, not the picture.
+Links carry the settings, masks, pins and seed, not the picture.
 
 ## Developing
 

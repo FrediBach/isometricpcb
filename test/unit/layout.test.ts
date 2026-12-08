@@ -7,9 +7,28 @@ import type { Board } from '@/board';
 import { footprint } from '@/footprints';
 import { boardScene } from '@/scene';
 import { DEFAULT_SETTINGS, type Settings } from '@/settings';
+import { newMask } from '@/image-masks';
+import { newPin } from '@/image-pins';
 import { fixturePicture, PICTURES } from '../support/pictures';
 
 const set = (pic: { id: string; name: string }, more: Partial<Settings> = {}): Settings => ({ ...structuredClone(DEFAULT_SETTINGS), image: pic.id, imageName: pic.name, ...more });
+
+/** Masks and pins of every stage: a dense through-hole patch, a power block, parts, connectors, a hole and a seed. */
+const STEERED: Partial<Settings> = {
+  imageMasks: [
+    { ...newMask('ellipse', [], 300, 200), pts: [0.3, 0.4, 0.2, 0.25], values: { density: 1, era: 1 } },
+    { ...newMask('rect', [], 300, 200), id: 'm2', pts: [0.75, 0.65, 0.15, 0.2], zone: 'power', values: { pour: 0 } },
+  ],
+  imagePins: [
+    newPin('processor', [], 0.5, 0.5),
+    { ...newPin('header', [], 0.2, 0.3), id: 'p2' },
+    { ...newPin('usbc', [], 1, 0.5), id: 'p3' },
+    { ...newPin('rj45', [], 0.5, 0), id: 'p4' },
+    { ...newPin('hole', [], 0.1, 0.9), id: 'p5' },
+    { ...newPin('passives', [], 0.3, 0.7), id: 'p6' },
+    { ...newPin('seed', [], 0.6, 0.3, 4242), id: 'p7' },
+  ],
+};
 
 const CASES: [string, () => ReturnType<typeof fixturePicture>, Partial<Settings>][] = [
   ['astronaut', () => fixturePicture('astronaut'), {}],
@@ -19,6 +38,8 @@ const CASES: [string, () => ReturnType<typeof fixturePicture>, Partial<Settings>
   ['disc, through-hole supply branches', PICTURES.disc, { era: 1, zoom: 3, routing: 12 }],
   ['stripes, past the edge', PICTURES.stripes, { boardEdge: false }],
   ['landscape, dense and close', PICTURES.landscape, { density: 1, zoom: 4, routing: 2 }],
+  ['landscape, masks and pins', PICTURES.landscape, STEERED],
+  ['stripes, masks and pins past the edge', PICTURES.stripes, { ...STEERED, boardEdge: false }],
 ];
 
 /** Whether two segments cross at a point inside both. */

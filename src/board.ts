@@ -7,6 +7,7 @@ import type { RoutingReport } from './route';
 import type { Assembly } from './recipes';
 import type { Camera } from './camera';
 import type { Settings } from './settings';
+import type { PinOutcomes } from './image-pins';
 import { rounded } from './solid';
 
 /** The functional blocks a board is planned in, roughly from the lightest on paper to the darkest. */
@@ -108,6 +109,8 @@ export type Board = {
   pour: number[][];
   silk: number[][];
   text: Text[];
+  /** What became of each pin in the layout. */
+  pins?: PinOutcomes;
 };
 
 export const THICKNESS = 1.6;

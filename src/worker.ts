@@ -11,6 +11,7 @@ import { topPaths } from './recipes';
 import { partCounts } from './part-mix';
 import { boardScene } from './scene';
 import { ZONES, type Zone } from './board';
+import type { PinOutcomes } from './image-pins';
 
 /** Strokes and ink (mm) per tally name (`traces`, `tops`) in a drawing. */
 export type Features = Record<string, [strokes: number, ink: number]>;
@@ -27,7 +28,7 @@ export type Job =
 export type Reply =
   | { id: number; kind: 'scored'; likeness: Likeness | null }
   | ({ id: number; kind: 'progress' } & StageProgress)
-  | { id: number; kind: 'done'; svg: string; stats: PlotStats; counts: Counts; features: Features; ms: number; likeness?: Likeness; size: [number, number]; plan: PlanView }
+  | { id: number; kind: 'done'; svg: string; stats: PlotStats; counts: Counts; features: Features; ms: number; likeness?: Likeness; size: [number, number]; plan: PlanView; pins?: PinOutcomes; tinted?: Blob }
   | { id: number; kind: 'error'; text: string; missing?: string };
 
 /** Pictures sent, the last two used, by id. */
@@ -63,6 +64,14 @@ function features(t: Map<string, number[][]>): Features {
   return out;
 }
 
+/** The picture with its masks' tints as a PNG, for the image well and overlay; one kept per tinted picture. */
+const tintedPngs = new WeakMap<Picture, Blob>();
+async function png(p: Picture): Promise<Blob> {
+  const canvas = new OffscreenCanvas(p.w, p.h);
+  canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(p.rgba), p.w, p.h), 0, 0);
+  return canvas.convertToBlob({ type: 'image/png' });
+}
+
 const post = (r: Reply, transfer: Transferable[] = []) => (self as unknown as DedicatedWorkerGlobalScope).postMessage(r, transfer);
 
 /** Progress for one job: every milestone, but counted progress within a step at most every 50 ms. */
@@ -78,7 +87,7 @@ function reporter(id: number) {
   };
 }
 
-self.onmessage = (e: MessageEvent<Job>) => {
+self.onmessage = async (e: MessageEvent<Job>) => {
   const job = e.data;
   if (job.kind === 'score') {
     post({ id: job.id, kind: 'scored', likeness: score(job.set) });
@@ -130,9 +139,14 @@ self.onmessage = (e: MessageEvent<Job>) => {
       : undefined;
 
     const zone = p.zone.slice();
+    let tinted: Blob | undefined;
+    if (scene.tinted) {
+      tinted = tintedPngs.get(scene.tinted) ?? (await png(scene.tinted));
+      tintedPngs.set(scene.tinted, tinted);
+    }
     const ink = features(filed);
     const longestTraceMm = board.traces.reduce((max, trace) => Math.max(max, polylineLength(trace.pts)), 0);
-    post({ id, kind: 'done', svg: planned.svg, stats: planned.stats, counts: drawing.counts, features: ink, ms: performance.now() - t0, likeness: score(set) ?? undefined, size: [board.hw * 2, board.hh * 2], plan: { W: p.W, H: p.H, zone, corners, shares, sizes: partCounts(board.parts), traceMm: ink.traces?.[1] ?? 0, longestTraceMm, circuits } }, [zone.buffer]);
+    post({ id, kind: 'done', svg: planned.svg, stats: planned.stats, counts: drawing.counts, features: ink, ms: performance.now() - t0, likeness: score(set) ?? undefined, size: [board.hw * 2, board.hh * 2], plan: { W: p.W, H: p.H, zone, corners, shares, sizes: partCounts(board.parts), traceMm: ink.traces?.[1] ?? 0, longestTraceMm, circuits }, pins: board.pins, tinted }, [zone.buffer]);
   } catch (err) {
     post({ id, kind: 'error', text: err instanceof Error ? err.message : String(err) });
   }

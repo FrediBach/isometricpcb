@@ -19,6 +19,7 @@ import { ringArea, pointInRing } from './geo';
 import { COPPER, LINEWORK, SHADOWS, SILK, layerPen, sunBearing, type LayerId } from './settings';
 import type { Scene } from './scene';
 import { circle, newSolid, prism, segments, type Build, type Solid } from './solid';
+import { PART_KEYS } from './image-masks';
 
 export type Counts = { parts: number; pads: number; traces: number; vias: number };
 export type Drawing = { pens: number[][][]; counts: Counts };
@@ -42,9 +43,16 @@ type Masks = { board: Uint8Array; inner: Uint8Array; copper: Uint8Array; clear: 
 /** `tally`, when given, collects every stroke by the feature that drew it (see `Paper.tally`). */
 export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<string, number[][]> | null = null): Drawing {
   const { set, cam, target, board } = scene;
+  // Settings masks vary: over the board, and over the sheet for what is read off the picture.
+  const local = scene.masks?.board;
+  const sheetMasks = scene.masks?.sheet;
+  /** Whether a switch is on at a board position, as the masks have it there. */
+  const switchAt = (key: 'pour' | 'silkscreen', x: number, y: number) => (local?.varies(key) ? local.on(key, x, y) : set[key]);
+  const anywhere = (key: 'pour' | 'silkscreen') => (local?.varies(key) ? local.peak(key) >= 0.5 : set[key]);
   const paper = cam.panels.length === 1 ? new Paper(cam) : new Paper(cam, Math.min(PAPER_PIXELS * cam.panels.length, PAPER_PIXELS_MAX));
   paper.tally = tally;
-  const hatching = set.imageHatching > 0 ? new ImageHatching(target, set.imageHatching, cam.nib) : undefined;
+  const hatchField = sheetMasks?.field('imageHatching');
+  const hatching = hatchField || set.imageHatching > 0 ? new ImageHatching(target, hatchField ?? set.imageHatching, cam.nib) : undefined;
   const A = (sunBearing(set) * Math.PI) / 180;
   const B: Build = { cam, set, sun: [Math.sin(A), Math.cos(A)], hatching };
   const M: Masks = { board: paper.mask(), inner: paper.mask(), copper: paper.mask(), clear: paper.mask(), shadow: paper.mask(), foot: paper.mask() };
@@ -92,7 +100,9 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
   const [rx0, ry0, rx1, ry1] = cam.rect;
   board.parts.forEach((p, i) => {
     onStage({ stage: 'parts', done: i, total: board.parts.length });
-    const H = p.h * set.heightScale + 25;
+    // Each part is drawn with the settings where it stands.
+    const own = local ? local.settingsAt(p.x, p.y, PART_KEYS) : set;
+    const H = p.h * own.heightScale + 25;
     const sx0 = Math.min(cam.sx(p.x - p.cx, p.y - p.cy), cam.sx(p.x + p.cx, p.y - p.cy), cam.sx(p.x - p.cx, p.y + p.cy), cam.sx(p.x + p.cx, p.y + p.cy));
     const sx1 = Math.max(cam.sx(p.x - p.cx, p.y - p.cy), cam.sx(p.x + p.cx, p.y - p.cy), cam.sx(p.x - p.cx, p.y + p.cy), cam.sx(p.x + p.cx, p.y + p.cy));
     const sy = cam.sy(p.x, p.y, 0);
@@ -100,7 +110,7 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
     if (sx1 < rx0 || sx0 > rx1 || sy + reach < ry0 || sy - reach - H * cam.ca * cam.s > ry1) return;
     if (!shows(cam, LOD.part, Math.max(p.cx, p.cy) * 2)) return;
     paper.fillMask(M.foot, [box(p.x, p.y, p.cx, p.cy)]);
-    solids.push(model(B, p));
+    solids.push(model(own === set ? B : { ...B, set: own }, p));
     counts.parts++;
   });
   counts.pads = board.pads.length;
@@ -148,8 +158,12 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
   onStage({ stage: 'lines', note: 'Copper and silkscreen' });
   const onBoard = (x: number, y: number) => paper.on(M.board, x, y);
   if (set.shadows) withPen('shadows', () => castShadows(paper, M, hatching));
-  if (set.pour) withPen('pour', () => {
-    paper.hatchGround(COPPER, 33, cam.gap(POUR_MM), (x, y) => !paper.on(M.clear, x, y) && !paper.on(M.shadow, x, y) && onBoard(x, y), new PourTone(cam, plan));
+  const pourAt = local?.varies('pour') ? (sx: number, sy: number) => {
+    const [x, y] = cam.ground(sx, sy);
+    return local.on('pour', x, y);
+  } : () => true;
+  if (anywhere('pour')) withPen('pour', () => {
+    paper.hatchGround(COPPER, 33, cam.gap(POUR_MM), (x, y) => !paper.on(M.clear, x, y) && !paper.on(M.shadow, x, y) && onBoard(x, y) && pourAt(x, y), new PourTone(cam, plan));
   });
   withPen('traces', () => {
     board.traces.forEach((t, i) => {
@@ -172,18 +186,20 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
       paper.line3(COPPER, flat(circle(x, y, 1.5, 24)), paper.seen, true);
     }
   });
-  if (set.silkscreen) withPen('silkscreen', () => {
+  if (anywhere('silkscreen')) withPen('silkscreen', () => {
     const test: Test = (x, y, d) => !paper.on(M.clear, x, y) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
     for (const l of board.silk) {
+      if (!switchAt('silkscreen', l[0], l[1])) continue;
       const big = Math.max(...l.filter((_, i) => i % 2 === 0)) - Math.min(...l.filter((_, i) => i % 2 === 0)) + Math.max(...l.filter((_, i) => i % 2 === 1)) - Math.min(...l.filter((_, i) => i % 2 === 1));
       if (!shows(cam, LOD.outline, big / 2)) continue;
       paper.line3(SILK, flat(l), test);
     }
   });
-  if (set.silkscreen) withPen('designators', () => {
+  if (anywhere('silkscreen')) withPen('designators', () => {
     const test: Test = (x, y, d) => !paper.on(M.copper, x, y) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
     paper.fine(() => {
       for (const t of board.text) {
+        if (!switchAt('silkscreen', t.x, t.y)) continue;
         if (!shows(cam, LOD.designator, t.h)) continue;
         for (const l of lettered(B, t)) paper.line3(SILK, l, test);
       }
@@ -210,7 +226,8 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
   for (const s of solids) if (s.layer !== 'board') drawSolid(s);
   paper.layer = '';
 
-  const space = set.imagePreserveSpace ? new ImageSpace(target, set.imageHighlight, set.penWidth) : undefined;
+  const cutoffs = sheetMasks?.field('imageHighlight');
+  const space = cutoffs || set.imagePreserveSpace ? new ImageSpace(target, cutoffs ?? set.imageHighlight, set.penWidth) : undefined;
   space?.trim(paper.pens, tally);
   for (const s of solids) if (s.layer === 'board') drawSolid(s);
   if (board.edge) withPen('board', () => {
@@ -226,11 +243,14 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
     });
   });
 
-  if (set.humanize > 0) {
+  const loose = local?.varies('humanize') ? local : undefined;
+  if (set.humanize > 0 || loose) {
     for (const pen of paper.pens) for (const line of pen) {
       const a = cam.ground(line[0], line[1]);
       const b = cam.ground(line[line.length - 2], line[line.length - 1]);
-      humanize(line, set.humanize, [Math.round(a[0] * 10), Math.round(a[1] * 10), Math.round(b[0] * 10), Math.round(b[1] * 10)], set.seed, cam.rect);
+      // Masks loosen or tighten each stroke by where its middle lies on the board.
+      const amount = loose ? loose.at('humanize', (a[0] + b[0]) / 2, (a[1] + b[1]) / 2) : set.humanize;
+      if (amount > 0) humanize(line, amount, [Math.round(a[0] * 10), Math.round(a[1] * 10), Math.round(b[0] * 10), Math.round(b[1] * 10)], set.seed, cam.rect);
     }
   }
   const size: [number, number] = [board.hw * 2, board.hh * 2];

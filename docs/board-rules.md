@@ -36,6 +36,9 @@ Patches smaller than their zone's least area are merged into the zone they borde
 - **Passives** in arrays of the size a board of that scale would use (0402 from 5:1, 0603 from 2.2:1, else 0805), resistors and capacitors in rows, with the odd LED, ferrite bead, transistor and test point. Through-hole sites can also carry a photoresistor with its sensing face up. Some test points on routing and pour blocks stand on an insulated base with a metal loop for a probe clip.
 - How full each block is follows its cell's fill (the picture's tone within the zone's range) and the Density setting.
 - **Technology** favours top-port MEMS microphones and slide switches towards the surface-mount end. Through-hole boards use DIP chips, TO-92 transistors, axial resistors, ceramic discs, boxed film capacitors, radial electrolytics and TO-220s.
+- **Pins** are placed after the holes and fiducials, before anything the picture asks for. A part pin takes the free spot nearest its pin within 6 mm, in any quarter turn; an edge pin puts its connector on the nearest edge, facing out, and slides along it a grid step at a time to find room; a mounting-hole pin needs the board's edge and stays 4 mm in from it. A pin that finds no room is left out and reported. Each pin draws from its own stream (salt `PIN_SALT`), and the courtyard rules hold for pinned parts as for any other.
+- **Seed pins** give the part under the pin, or the nearest within 1.5 mm, a seed of its own: its heat sink's fins and its markings change, letters for letters and digits for digits.
+- **Masks** change settings locally: Technology, Density, part weights, Routing and the layers at each site; Likeness in each cell. Blocks a mask or block pin asks for pull their cells towards that zone (pins twice as hard), and a patch mostly asked for is never merged away as too small.
 - **Designators** are numbered per prefix in reading order: R, C, FB, D, U, Q, L, Y, J, SW, MK, BT, TP, RV, RN, DS, BZ.
 
 ## Routing

@@ -33,7 +33,7 @@ The UUNA TEK 3.0 runs GRBL 1.1 on a DrawCore board. The pen hangs on a Z axis wi
 
 `app/model.ts`:
 
-- `persist()` writes the settings to `localStorage` (`isometricpcb:settings`) and to the URL hash: `#seed/key=value&…`, every setting that differs from `DEFAULT_SETTINGS`. The picture's id and name and the plot speed stay out: a link carries the drawing's settings, not the picture, which stays in the browser it was chosen in.
+- `persist()` writes the settings to `localStorage` (`isometricpcb:settings`) and to the URL hash: `#seed/key=value&…`, every setting that differs from `DEFAULT_SETTINGS`. Masks and pins go in as JSON, numbers to four places; `validate()` reads them back through `validMasks()` and `validPins()`, which drop anything malformed. The picture's id and name and the plot speed stay out: a link carries the drawing's settings, not the picture, which stays in the browser it was chosen in.
 - `loadSettings()` merges defaults ← saved ← hash, then `validate()` keeps known values only and numbers in range. A hash resets every shared setting to its default first, so the receiver's own saved settings don't leak into a shared drawing; it keeps the receiver's picture.
 - Pasting a link into an open tab fires `hashchange`, and `App` reloads to read it.
 
@@ -47,17 +47,29 @@ The Sheet section's **Sheets across** and **Sheets down** (1–4 each) split the
 
 1. **Image**: the image well (`components/image-well.tsx`) in the board's proportions (or the drawing area's, without the board's edge), Fill or Fit. In Fill, when the board couldn't take the picture's proportions, dragging or the arrow keys move the crop. A help button explains how a picture becomes a board.
 2. **Image tone**: Brightness, Contrast, Colour, Likeness, Hatching from image, Preserve empty space and its Highlight cutoff.
-3. **Board**: Scale (a log dial from 1:1 to 8:1), Rotation, Tilt, Whole board, Corner radius, Technology, Density, Block size, Routing, Buses follow image lines.
-4. **Parts and copper**: relative weights for small, medium and large footprints, part height, and the layers (Ground pour, Silkscreen, Designators, Heat sinks, Mounting holes, Leads and pins, Dark package tops).
-5. **Drawing detail**: Detail, Humanize.
-6. **Light**: Shadows, Shade sides, Sun direction, Sun height.
-7. **Sheet**: size and orientation, sets of sheets, background, margin, frame and margin notes, creator credit.
-8. **Pens**: palettes (`palettes.ts`), the five pens with locks, Harmonise (`harmony.ts`), Undo and Copy, pen width, one black pen, custom layer pens.
-9. **Seed**: the number and Shuffle.
+3. **Masks** (`components/mask-panel.tsx`): ellipses, rectangles and polygons over the picture, each asking for a block, changing settings inside it, or tinting the picture before it is read. See [Masks and pins](#masks-and-pins).
+4. **Pins** (`components/pin-panel.tsx`): blocks, parts, edge connectors, mounting holes and part seeds pinned to the picture, each marked *no room* when the layout couldn't honour it.
+5. **Board**: Scale (a log dial from 1:1 to 8:1), Rotation, Tilt, Whole board, Corner radius, Technology, Density, Block size, Routing, Buses follow image lines.
+6. **Parts and copper**: relative weights for small, medium and large footprints, part height, and the layers (Ground pour, Silkscreen, Designators, Heat sinks, Mounting holes, Leads and pins, Dark package tops).
+7. **Drawing detail**: Detail, Humanize.
+8. **Light**: Shadows, Shade sides, Sun direction, Sun height.
+9. **Sheet**: size and orientation, sets of sheets, background, margin, frame and margin notes, creator credit.
+10. **Pens**: palettes (`palettes.ts`), the five pens with locks, Harmonise (`harmony.ts`), Undo and Copy, pen width, one black pen, custom layer pens.
+11. **Seed**: the number and Shuffle.
 
 Below them, Reset to defaults keeps the picture.
 
 The title block (`components/title-block.tsx`) records the board's name (editable in place: it is lettered on the silkscreen and in the margin), the sheet, the scale and the pens with a palette menu.
+
+## Masks and pins
+
+Both live in the settings (`imageMasks`, `imagePins`), in fractions of the picture's width and height, so they stay put on the picture whatever the view. `placement()` in `App.tsx` builds the same `PictureMap` (`image-map.ts`) the worker lays the board out with: affine maps between picture pixels, sheet mm and board mm, the board's edge, and the part of the picture that shows. `app/use-editing.ts` keeps which mask or pin is being edited, never both at once.
+
+- **A mask being edited** (`components/mask-editor.tsx`) is drawn over the preview with handles: drag the body to move it, its handles to size it, the stem's knob to turn it (in 15° steps with Shift); a polygon's corners move one by one, the dot in a side pulls out a new corner, and a double-click on a corner removes it. Its tint shows on the image well and the Image view once the drawing is done, from the tinted picture the worker sends back (`RenderResult.tinted`).
+- **The pins** (`components/pin-layer.tsx`) show as markers while one is selected: blocks as their circle, edge connectors on the board's edge pointing in. Dragging a marker moves it; a click on the drawing moves the selected pin there (edge pins snap to the nearest edge). A lens in the corner (`components/pin-lens.tsx`) shows the drawing round the selected pin, enlarged.
+- After each drawing the worker returns `pins`: for each pin that is on, whether the layout honoured it. The panel and the markers mark the rest *no room*.
+
+Masks and pins never reach the camera or the sheet: changing one lays the board out again, or only redraws it when it changes drawing settings alone.
 
 ## Preview views
 

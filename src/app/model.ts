@@ -1,6 +1,8 @@
 import { PALETTES } from '../palettes';
 import { DEFAULT_SETTINGS, LAYERS, PEN_COUNT, SHEETS, type Settings } from '../settings';
 import { PANEL_GAP_MAX, PANELS_MAX } from '../panels';
+import { validMasks } from '../image-masks';
+import { validPins } from '../image-pins';
 
 /** Whether this tab uses the circuit-art review layout. */
 export const circuitPreview = () => new URLSearchParams(location.search).get('circuits') === '1';
@@ -57,6 +59,8 @@ export function validate(raw: Settings): Settings {
   s.pens = Array.isArray(s.pens) && s.pens.length === PEN_COUNT && s.pens.every((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)) ? ([...s.pens] as Settings['pens']) : [...PALETTES[0].pens];
   s.layerPens = Object.fromEntries(Object.entries(s.layerPens ?? {}).filter(([key, value]) => Object.hasOwn(LAYERS, key) && Number.isInteger(value) && value >= 0 && value < PEN_COUNT));
   if (typeof s.background !== 'string' || !/^#[0-9a-f]{6}$/i.test(s.background)) s.background = d.background;
+  s.imageMasks = validMasks(s.imageMasks);
+  s.imagePins = validPins(s.imagePins);
   return s;
 }
 
@@ -111,6 +115,8 @@ function encodeValue(k: keyof Settings, v: Settings[keyof Settings]): string {
   if (k === 'imageFocus') return (v as number[]).map((n) => Number(n.toFixed(4))).join(',');
   if (k === 'background') return (v as string).replace('#', '');
   if (k === 'layerPens') return Object.entries(v as object).map(([l, p]) => `${l}:${p}`).join(',');
+  // Masks and pins as JSON, numbers to four places.
+  if (k === 'imageMasks' || k === 'imagePins') return (v as unknown[]).length ? esc(JSON.stringify(v, (_, x) => (typeof x === 'number' ? Number(x.toFixed(4)) : x))) : '';
   if (typeof v === 'boolean') return v ? '1' : '0';
   if (typeof v === 'number') return String(Number(v.toFixed(4)));
   return esc(String(v));
@@ -144,6 +150,13 @@ function fromQuery(query: string): Partial<Settings> {
     if (k === 'pens') out.pens = text.split(',').map((c) => `#${c}`);
     else if (k === 'background') out.background = `#${text}`;
     else if (k === 'imageFocus') out.imageFocus = text.split(',').map(Number);
+    else if (k === 'imageMasks' || k === 'imagePins') {
+      try {
+        out[k] = text ? JSON.parse(text) : [];
+      } catch {
+        /* a link cut short: validate() keeps the defaults */
+      }
+    }
     else if (k === 'layerPens') {
       const map: Record<string, number> = {};
       for (const item of text.split(',')) {

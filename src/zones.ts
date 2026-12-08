@@ -11,6 +11,7 @@ import type { Target } from './image-read';
 import { blur } from './image-tone';
 import { materials } from './materials';
 import type { Settings } from './settings';
+import type { MaskField } from './image-masks';
 
 /** Side of a plan cell, board mm: a multiple of the 1.27 mm grid, about 2.5 mm on paper. */
 export function cellSize(zoom: number, blockSize = 1): number {
@@ -49,8 +50,14 @@ function structureCost(l: number, busy: number, coh: number, tone: number): numb
   }
 }
 
-/** Lay out the board's plan over its half sizes `hw`, `hh` to match the image. */
-export function planBoard(hw: number, hh: number, cam: Camera, target: Target, set: Pick<Settings, 'zoom' | 'likeness' | 'blockSize'>, circuits = false): Plan {
+/** How much a block asked for by a mask outweighs the picture, per unit of the mask's strength; a pin's twice as much. */
+const ASK = 40;
+
+/**
+ * Lay out the board's plan over its half sizes `hw`, `hh` to match the image. `masks` can ask
+ * for blocks and set Likeness for parts of the board.
+ */
+export function planBoard(hw: number, hh: number, cam: Camera, target: Target, set: Pick<Settings, 'zoom' | 'likeness' | 'blockSize'>, circuits = false, masks?: MaskField): Plan {
   const cell = cellSize(set.zoom, circuits ? set.blockSize * (1-0.75*set.likeness) ** 2 : set.blockSize);
   const W = Math.max(1, Math.ceil((hw * 2) / cell)), H = Math.max(1, Math.ceil((hh * 2) / cell));
   const x0 = -(W * cell) / 2, y0 = -(H * cell) / 2;
@@ -104,6 +111,31 @@ export function planBoard(hw: number, hh: number, cam: Camera, target: Target, s
       data[k * L + l] = weight[k] > 0 ? weight[k] * ((off / 0.07) ** 2 + structureCost(l, busy[k], coh[k], smooth[k])) + PRIOR[l] : l === 0 ? 0 : 1;
     }
   }
+  // Blocks asked for: later masks mix over earlier ones, and pins over masks.
+  const asked = new Int8Array(n).fill(-1);
+  if (masks?.zones.length) {
+    const share = new Float32Array(L);
+    for (let k = 0; k < n; k++) {
+      const x = x0 + ((k % W) + 0.5) * cell, y = y0 + (Math.floor(k / W) + 0.5) * cell;
+      share.fill(0);
+      let pull = 0;
+      for (const layer of masks.zones) {
+        const w = masks.zoneAt(layer, x, y);
+        if (w <= 0) continue;
+        for (let l = 0; l < L; l++) share[l] *= 1 - w;
+        share[layer.zone] += w;
+        pull = pull * (1 - w) + w * (layer.firm ? 2 : 1);
+      }
+      let total = 0, top = 0;
+      for (let l = 0; l < L; l++) {
+        total += share[l];
+        if (share[l] > share[top]) top = l;
+      }
+      if (total <= 0) continue;
+      for (let l = 0; l < L; l++) data[k * L + l] += ASK * pull * (total - share[l]);
+      if (share[top] >= 0.5) asked[k] = top;
+    }
+  }
   const zone = new Uint8Array(n);
   for (let k = 0; k < n; k++) {
     let best = 0;
@@ -111,13 +143,16 @@ export function planBoard(hw: number, hh: number, cam: Camera, target: Target, s
     zone[k] = best;
   }
   // Neighbours prefer the same zone: the less likeness, the more the board keeps to blocks.
-  const lambda = 0.5 * (1.15 - set.likeness) * Math.sqrt(set.blockSize);
+  const likeness = new Float64Array(n).fill(set.likeness);
+  if (masks?.varies('likeness')) for (let k = 0; k < n; k++) likeness[k] = masks.at('likeness', x0 + ((k % W) + 0.5) * cell, y0 + (Math.floor(k / W) + 0.5) * cell);
+  const lambdas = Float64Array.from(likeness, (v) => 0.5 * (1.15 - v) * Math.sqrt(set.blockSize));
   const cost = new Float32Array(L);
   for (let pass = 0; pass < 8; pass++) {
     let changed = 0;
     for (let k = 0; k < n; k++) {
       const i = k % W, j = (k - i) / W;
       for (let l = 0; l < L; l++) cost[l] = data[k * L + l];
+      const lambda = lambdas[k];
       for (let dj = -1; dj <= 1; dj++)
         for (let di = -1; di <= 1; di++) {
           if (!di && !dj) continue;
@@ -136,7 +171,7 @@ export function planBoard(hw: number, hh: number, cam: Camera, target: Target, s
     }
     if (!changed) break;
   }
-  mergeSmall(zone, W, H, cell, set.likeness);
+  mergeSmall(zone, W, H, cell, likeness, asked);
 
   const fill = new Float32Array(n);
   for (let k = 0; k < n; k++) {
@@ -158,11 +193,13 @@ export function pourFor(zone: number, fill: number): number {
   return 0;
 }
 
-/** Merge patches smaller than their zone needs into the zone they border most, smallest first. */
-function mergeSmall(zone: Uint8Array, W: number, H: number, cell: number, likeness: number): void {
+/**
+ * Merge patches smaller than their zone needs into the zone they border most, smallest first.
+ * Likeness, per cell, lets the image keep smaller patches; a patch mostly asked for as it is
+ * (`asked`, by masks and pins) stays whatever its size.
+ */
+function mergeSmall(zone: Uint8Array, W: number, H: number, cell: number, likeness: Float64Array, asked: Int8Array): void {
   const n = W * H;
-  // Likeness lets the image keep smaller patches.
-  const scale = 1.25 - likeness * 0.75;
   for (let pass = 0; pass < 3; pass++) {
     const seen = new Int32Array(n).fill(-1);
     const patches: { cells: number[]; zone: number }[] = [];
@@ -184,9 +221,19 @@ function mergeSmall(zone: Uint8Array, W: number, H: number, cell: number, likene
       }
       patches.push({ cells, zone: zone[k] });
     }
+    const scale = (cells: number[]) => {
+      let sum = 0, mine = 0, same = true;
+      for (const c of cells) {
+        sum += likeness[c];
+        same &&= likeness[c] === likeness[cells[0]];
+        if (asked[c] === zone[c]) mine++;
+      }
+      // An even likeness is used as it is, so a board without masks merges as it always has.
+      return mine * 2 > cells.length ? 0 : 1.25 - (same ? likeness[cells[0]] : sum / cells.length) * 0.75;
+    };
     const small = patches
       .map((p, id) => ({ ...p, id }))
-      .filter((p) => p.cells.length * cell * cell < LEAST[ZONES[p.zone]] * scale)
+      .filter((p) => p.cells.length * cell * cell < LEAST[ZONES[p.zone]] * scale(p.cells))
       .sort((a, b) => a.cells.length - b.cells.length);
     if (!small.length) return;
     for (const p of small) {

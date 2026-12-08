@@ -6,6 +6,7 @@
  * between facing sides of chips and connectors, pins fanned out to vias, and long buses down
  * the routing blocks, following the image's lines as Contours asks. See docs/board-rules.md.
  */
+import type { MaskField } from './image-masks';
 import { POUR, TRACES, BARE, cellAt, type Pad, type Part, type Plan, type Trace, type Via } from './board';
 import { topPaths, type Assembly } from './recipes';
 import { CAP } from './footprints';
@@ -203,14 +204,17 @@ function dirOf(v?: [number, number]): number {
 }
 
 /** Wire up the placed parts and lay buses down the routing blocks. */
-export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes: { x: number; y: number; ring: number }[], plan: Plan, set: Settings, flow?: Flow, assemblies: Assembly[] = [], keepClear?: (x: number, y: number) => boolean): Routed {
+export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes: { x: number; y: number; ring: number }[], plan: Plan, set: Settings, flow?: Flow, assemblies: Assembly[] = [], keepClear?: (x: number, y: number) => boolean, masks?: MaskField): Routed {
   const p = Math.max(0.3, Math.round(Math.min(1, 1.5 / set.zoom) * 20) / 20);
   const grid = new Grid(hw, hh, p);
   const rnd = sequence(set.seed * 104729 + 3);
   const traces: Trace[] = [];
   const vias: Via[] = [];
   const amount = Math.min(4, set.routing);
-  if (amount <= 0) return { traces, vias };
+  // Masks can set Routing for parts of the board: it decides what is wired there, and the buses.
+  const local = masks?.varies('routing') ? masks : undefined;
+  const amountAt = (x: number, y: number) => (local ? Math.min(4, local.at('routing', x, y)) : amount);
+  if ((local ? local.peak('routing') : amount) <= 0) return { traces, vias };
 
   // Clear of the board's edge and its holes.
   const edge = 0.6;
@@ -390,7 +394,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   };
 
   const isChip = (part: Part) => !PASSIVE_PARTS.has(part.kind);
-  const keep = (salt: number, k: number, share: number) => hash(k, set.seed, salt) < share * amount;
+  const keep = (salt: number, k: number, share: number, x: number, y: number) => hash(k, set.seed, salt) < share * amountAt(x, y);
 
   // Place the copper reserved with each assembly before discretionary routing.
   const bound = new Uint8Array(pads.length);
@@ -532,7 +536,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   // Decoupling: each capacitor's supply end to the nearest supply pin of a chip, its other end to a via.
   parts.forEach((part, pi) => {
     const cap = (part.kind === 'chip' && part.size[3] === CAP) || part.kind === 'disc' || part.kind === 'film' || part.kind === 'can' || part.kind === 'radial' || part.kind === 'tantalum';
-    if (bound[part.pads[0]] || bound[part.pads[1]] || !cap || part.pads.length < 2 || !keep(6101, pi, 0.95)) return;
+    if (bound[part.pads[0]] || bound[part.pads[1]] || !cap || part.pads.length < 2 || !keep(6101, pi, 0.95, part.x, part.y)) return;
     const [pp, gp] = part.pads;
     let best = -1, bd = 9;
     parts.forEach((q) => {
@@ -568,7 +572,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     const ux = (Bp.x - A.x) / d, uy = (Bp.y - A.y) / d;
     const facingPins = (part: Part, sx: number, sy: number) => part.pads.filter((k) => !used[k] && pads[k].role === 'sig' && pads[k].out && pads[k].out![0] * sx + pads[k].out![1] * sy > 0.6);
     const pa = facingPins(A, ux, uy), pb = facingPins(Bp, -ux, -uy);
-    const n = Math.min(pa.length, pb.length, Math.round((2 + rnd() * 8) * amount));
+    const n = Math.min(pa.length, pb.length, Math.round((2 + rnd() * 8) * amountAt((A.x + Bp.x) / 2, (A.y + Bp.y) / 2)));
     if (n < 1) continue;
     // Pins in order across the line between the parts, from the middle of each row.
     const across = (k: number) => -pads[k].x * uy + pads[k].y * ux;
@@ -588,7 +592,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
 
   // Resistors and other passives: one end to a nearby chip pin, the other to the next part or a via.
   parts.forEach((part, pi) => {
-    if (isChip(part) || part.pads.length < 2 || part.kind === 'tp' || !keep(6203, pi, 0.8)) return;
+    if (isChip(part) || part.pads.length < 2 || part.kind === 'tp' || !keep(6203, pi, 0.8, part.x, part.y)) return;
     const [a, b] = part.pads;
     if (!used[a]) {
       let best = -1, bd = 7;
@@ -609,11 +613,11 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   pads.forEach((pad, k) => {
     if (used[k] || !isChip(parts[pad.part])) return;
     const always = pad.role === 'gnd' || pad.role === 'pwr';
-    if (always ? keep(6301, k, 0.9) : keep(6307, k, 0.45)) fanout(k, always && parts[pad.part].kind !== 'gull' && parts[pad.part].kind !== 'qfn' ? POWER_TRACE : SIGNAL);
+    if (always ? keep(6301, k, 0.9, pad.x, pad.y) : keep(6307, k, 0.45, pad.x, pad.y)) fanout(k, always && parts[pad.part].kind !== 'gull' && parts[pad.part].kind !== 'qfn' ? POWER_TRACE : SIGNAL);
   });
 
   // Long buses down the routing blocks, between rows of vias at either end, along the image's lines.
-  buses(grid, plan, set, flow, via, lay, vias);
+  buses(grid, plan, set, flow, via, lay, vias, masks);
 
   // Stitching vias through the ground pour.
   const stitch = Math.max(2.54, 5 / Math.sqrt(Math.max(0.2, amount)));
@@ -634,7 +638,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
 }
 
 /** Buses of parallel traces down each routing block, from a row of vias to another. */
-function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, via: (x: number, y: number, net: number, reach?: number) => number, lay: (path: number[], net: number, width: number, r: number) => void, vias: Via[]): void {
+function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, via: (x: number, y: number, net: number, reach?: number) => number, lay: (path: number[], net: number, width: number, r: number) => void, vias: Via[], masks?: MaskField): void {
   const { W, H } = plan;
   const seen = new Uint8Array(W * H);
   for (let k0 = 0; k0 < W * H; k0++) {
@@ -681,7 +685,11 @@ function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, vi
       cxy += (xs[k] - sx) * (ys[k] - sy);
     }
     let angle = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
-    if (flow && Math.hypot(fx, fy) / m > 0.15 * (1.2 - set.contours)) angle = Math.atan2(fy, fx) / 2;
+    // Routing and Contours where the block lies, as masks may set them.
+    const contours = masks ? masks.at('contours', sx, sy) : set.contours;
+    const routing = masks ? masks.at('routing', sx, sy) : set.routing;
+    if (routing <= 0) continue;
+    if (flow && Math.hypot(fx, fy) / m > 0.15 * (1.2 - contours)) angle = Math.atan2(fy, fx) / 2;
     // Buses run along the grid's eight directions.
     angle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
     const ux = Math.cos(angle), uy = Math.sin(angle);
@@ -694,7 +702,7 @@ function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, vi
     // Buses side by side across the block, each of a few to a dozen lines, and broken along it
     // into runs between rows of vias: the darker the block, the more lines and the closer.
     const pitch = grid.p * (ux && uy ? 1.414 : 1) * (fill > 0.55 ? 1 : 2);
-    const lines = Math.max(2, Math.min(14, Math.round((3 + 9 * fill) * Math.min(1.4, set.routing))));
+    const lines = Math.max(2, Math.min(14, Math.round((3 + 9 * fill) * Math.min(1.4, routing))));
     const gap = 4.5 - 3 * fill;
     const span = lines * pitch + gap;
     const count = Math.max(1, Math.floor((b1 - b0 + plan.cell * 0.6) / span));

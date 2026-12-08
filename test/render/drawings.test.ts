@@ -16,6 +16,8 @@ import type { Picture } from '@/picture';
 import { render } from '@/render';
 import { boardScene } from '@/scene';
 import { DEFAULT_SETTINGS, PEN_NAMES, type Settings } from '@/settings';
+import { newMask } from '@/image-masks';
+import { newPin } from '@/image-pins';
 import { pinClock } from '../support/clock';
 import { fixturePicture, PICTURES } from '../support/pictures';
 
@@ -33,6 +35,18 @@ const CASES: Case[] = [
   { id: 'circuit-wallpaper', circuits: true, what: 'Crossing diagonal buses at print size', picture: () => fixturePicture('lines-wallpaper'), more: { zoom: 1, bearing: 0, tilt: 70, imageFit: 'fit', boardName: 'PCB' } },
   { id: 'gradient-fill', what: 'A gradient on a board running past the sheet, square on', picture: PICTURES.gradient, more: { boardEdge: false, bearing: 0 } },
   { id: 'disc-vintage', what: 'Through-hole parts: DIP chips, axial resistors, radial capacitors', picture: PICTURES.disc, more: { era: 1, zoom: 3 } },
+  {
+    id: 'landscape-steered',
+    what: 'Masks and pins: a tinted, densely hatched patch without silkscreen, a power block, a processor, a USB socket and a hole',
+    picture: PICTURES.landscape,
+    more: {
+      imageMasks: [
+        { ...newMask('ellipse', [], 300, 200), pts: [0.3, 0.45, 0.18, 0.25], tint: { colour: '#202020', mode: 'Multiply', amount: 0.6 }, values: { silkscreen: 0, imageHatching: 1, density: 1 } },
+        { ...newMask('polygon', [], 300, 200), id: 'm2', zone: 'power', values: { leads: 0, heightScale: 1.6 } },
+      ],
+      imagePins: [newPin('processor', [], 0.6, 0.4), { ...newPin('usbc', [], 1, 0.6), id: 'p2' }, { ...newPin('hole', [], 0.1, 0.1), id: 'p3' }],
+    },
+  },
   { id: 'cross-panels', what: 'Bright lines as buses, over two sheets, humanized', picture: PICTURES.cross, more: { panelCols: 2, humanize: 0.5, contours: 1 } },
 ];
 

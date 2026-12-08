@@ -18,6 +18,8 @@ import type { Assembly } from './recipes';
 import type { Camera } from './camera';
 import { toneAt, type Target } from './image-read';
 import type { Flow } from './route';
+import type { MaskField } from './image-masks';
+import { PIN_KINDS, type PinKindId, type PinOutcomes, type PlacedPin } from './image-pins';
 
 const GRID = 1.27;
 /** Occupancy cells, mm. */
@@ -90,17 +92,80 @@ export function addPart(
   return part;
 }
 
-/** Lay out the parts of a board over its plan. */
-export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean, guidance?: { cam: Camera; flow: Flow; target: Target; measure?: (placed: Placement) => Float32Array }): Placement {
+/** Processors from the largest down, with the side of the square each needs. */
+const PROCESSORS: (Spec & { span: number })[] = [
+  { kind: 'bga', size: [27, 20, 2.4], span: 29 },
+  { kind: 'gull', size: [...GULLS['LQFP-144']], span: 23 },
+  { kind: 'bga', size: [17, 13, 1.9], span: 19 },
+  { kind: 'gull', size: [...GULLS['LQFP-100']], span: 17 },
+  { kind: 'gull', size: [...GULLS['LQFP-64']], span: 13 },
+  { kind: 'bga', size: [10, 8, 1.4], span: 12 },
+  { kind: 'gull', size: [...GULLS['LQFP-48']], span: 10 },
+  { kind: 'qfn', size: [7, 0.9, 0.5, 12], span: 8.5 },
+];
+
+/** Parts a pin puts down on their own, by kind. */
+const PINNED: Partial<Record<PinKindId, Spec>> = {
+  radio: { kind: 'radio-module', size: [] },
+  toroid: { kind: 'toroid', size: [] },
+  coin: { kind: 'coin', size: [] },
+  button: { kind: 'switch', size: [6, 5, 3.5] },
+  slideSwitch: { kind: 'slide-switch', size: [] },
+  dipSwitch: { kind: 'dip-switch', size: [8] },
+  trimmer: { kind: 'trimmer', size: [] },
+  encoder: { kind: 'encoder', size: [] },
+  display: { kind: 'seven-segment', size: [] },
+  sounder: { kind: 'sounder', size: [] },
+  coax: { kind: 'coax', size: [] },
+  header: { kind: 'header', size: [8, 2] },
+  testLoop: { kind: 'loop-tp', size: [] },
+};
+
+/** Connectors an edge pin puts on the board's edge, by kind. */
+const EDGE_PARTS: Partial<Record<PinKindId, Spec>> = {
+  usbc: { kind: 'usbc', size: [] },
+  usba: { kind: 'usba', size: [] },
+  rj45: { kind: 'rj45', size: [] },
+  jack: { kind: 'jack', size: [] },
+  terminal: { kind: 'terminal', size: [3] },
+  sdslot: { kind: 'sdslot', size: [] },
+  jst: { kind: 'jst', size: [4] },
+  ffc: { kind: 'ffc', size: [] },
+  edgeHeader: { kind: 'header', size: [8, 1] },
+};
+
+/** Connectors that sit back from the edge by half a millimetre rather than standing out over it. */
+const FLUSH = new Set(['sdslot', 'terminal', 'jst', 'ffc']);
+/** How many grid steps either way an edge pin's connector may slide along the edge to find room. */
+const EDGE_TRIES = 8;
+
+/** How far from its pin a pinned part may stand, mm, beyond its own half size. */
+const PIN_REACH = 6;
+/** Salt for each pin's own stream of choices, so a pin changes nothing else the board chose. */
+const PIN_SALT = 6151;
+
+/**
+ * Lay out the parts of a board over its plan. `masks` can set Technology, Density, Likeness, the
+ * part mix and heat sinks for parts of the board. `pins` are placed first, each at the free spot
+ * nearest it, and `outcomes` records which found room.
+ */
+export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean, guidance?: { cam: Camera; flow: Flow; target: Target; measure?: (placed: Placement) => Float32Array }, masks?: MaskField, pins: readonly PlacedPin[] = [], outcomes: PinOutcomes = {}): Placement {
   const occ = new Occupancy(hw, hh);
-  const rnd = sequence(set.seed * 7919 + 17);
+  let rnd = sequence(set.seed * 7919 + 17);
   const parts: Part[] = [];
   const pads: Pad[] = [];
   const holes: Board['holes'] = [];
   const fiducials: [number, number][] = [];
-  const accepts = partMix(set);
-  const density = set.density;
-  const era = set.era;
+  const accepts = partMix(set, masks);
+  // Technology and Density where the part being placed stands: `here()` sets them for each site.
+  let density = set.density;
+  let era = set.era;
+  const here = (x: number, y: number) => {
+    if (!masks) return;
+    density = masks.at('density', x, y);
+    era = masks.at('era', x, y);
+  };
+  const sinksAt = (x: number, y: number) => (masks ? masks.on('heatsinks', x, y) : set.heatsinks);
 
   const zoneAt = (x: number, y: number) => {
     const c = cellAt(plan, x, y);
@@ -123,19 +188,19 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     return all ? hit / all : 0;
   };
   // Likeness lets parts spill less over the edges of their blocks.
-  const need = 0.6 + 0.3 * set.likeness;
+  const needAt = (x: number, y: number) => 0.6 + 0.3 * (masks ? masks.at('likeness', x, y) : set.likeness);
 
-  /** Put a part down if it fits: on the board, clear of others and enough on its zones. */
-  const put = (s: Spec, x: number, y: number, rot: Part['rot'], allowed: number[] | null, opts: { edge?: boolean; need?: number } = {}): Part | null => {
+  /** Put a part down if it fits: on the board, clear of others and enough on its zones. A pinned part (`pinned`) goes wherever there is room. */
+  const put = (s: Spec, x: number, y: number, rot: Part['rot'], allowed: number[] | null, opts: { edge?: boolean; need?: number; pinned?: boolean } = {}): Part | null => {
     const f = footprint(s.kind, s.size);
     const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
     const x0 = x - cx, y0 = y - cy, x1 = x + cx, y1 = y + cy;
-    if (accepts && !accepts(cx, cy, x, y)) return null;
+    if (!opts.pinned && accepts && !accepts(cx, cy, x, y)) return null;
     const margin = opts.edge ? -3 : EDGE;
     if (x0 < -hw + margin || x1 > hw - margin || y0 < -hh + margin || y1 > hh - margin) return null;
     if (!occ.free(x0, y0, x1, y1)) return null;
-    if (allowed && share(x0, y0, x1, y1, allowed) < (opts.need ?? need)) return null;
-    if (guidance) {
+    if (allowed && share(x0, y0, x1, y1, allowed) < (opts.need ?? needAt(x, y))) return null;
+    if (guidance && !opts.pinned) {
       const { cam, target } = guidance;
       for (const z of [0, f.h * set.heightScale])
         for (const dx of [-cx + 0.2, 0, cx - 0.2])
@@ -169,6 +234,55 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   };
   const transistor = (): Spec => era > 0 && rnd() < era ? { kind: 'to92', size: [] } : { kind: 'sot', size: [3] };
 
+  /** Spiral out from a point on the grid until `at` succeeds, within `reach` mm. */
+  const near = (x: number, y: number, reach: number, at: (x: number, y: number) => boolean) => {
+    const x0 = snap(x), y0 = snap(y);
+    const rings = Math.ceil(reach / GRID);
+    for (let r = 0; r <= rings; r++)
+      for (let dj = -r; dj <= r; dj++)
+        for (let di = -r; di <= r; di++) {
+          if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+          if (at(x0 + di * GRID, y0 + dj * GRID)) return true;
+        }
+    return false;
+  };
+
+  /** Put a part beside another, against one of its sides, turned to run along it. */
+  const beside = (host: Part, s: Spec, allowed: number[] | null, sides = [0, 1, 2, 3], gap = 0.5, slide = 0): Part | null => {
+    const f = footprint(s.kind, s.size);
+    for (const side of sides) {
+      const [nx, ny] = [[1, 0], [0, 1], [-1, 0], [0, -1]][side];
+      // Along a side, the part's length runs with the side.
+      const rot = (side % 2 ? 0 : 1) as Part['rot'];
+      const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
+      const dist = (nx ? host.cx + cx : host.cy + cy) + gap;
+      const span = (nx ? host.cy : host.cx) - (nx ? cy : cx);
+      for (const t of [slide, -slide, span * 0.5, -span * 0.5, span, -span, 0]) {
+        const x = host.x + nx * dist + (nx ? 0 : t), y = host.y + ny * dist + (ny ? 0 : t);
+        const p = put(s, x, y, rot, allowed, { need: 0.3 });
+        if (p) return p;
+      }
+    }
+    return null;
+  };
+
+  /** A processor's company: a capacitor by each side, its crystal with two load capacitors, and often a reset button. `zones` null puts them anywhere there is room. */
+  const dress = (h: Part, old: boolean, zones: number[] | null) => {
+    // Decoupling: a capacitor by each side's power pins, more round a bigger chip.
+    const per = Math.max(1, Math.round(Math.max(h.cx, h.cy) / 5));
+    for (let side = 0; side < 4; side++)
+      for (let k = 0; k < per; k++) beside(h, passive(CAP, '0402'), zones, [side], 0.4, ((k + 0.5) / per - 0.5) * 2 * Math.max(h.cx, h.cy) * 0.8);
+    // The crystal and its two load capacitors close by.
+    const xtal: Spec = old ? { kind: 'crystal', size: [11.4, 4.7, 3.6, 0] } : rnd() < 0.5 ? { kind: 'crystal', size: [3.2, 2.5, 0.8, 1] } : { kind: 'crystal', size: [11.4, 4.7, 3.6, 0] };
+    const y = beside(h, xtal, zones, [Math.floor(rnd() * 4), 0, 1, 2, 3], 1.5);
+    if (y) {
+      beside(y, passive(CAP), zones && [CORE, LOGIC, PASSIVES, POWER], [0, 2, 1, 3], 0.4);
+      beside(y, passive(CAP), zones && [CORE, LOGIC, PASSIVES, POWER], [2, 0, 3, 1], 0.4);
+    }
+    // A reset button and a few pull-ups on most processor boards.
+    if (rnd() < 0.5) beside(h, { kind: 'switch', size: [6, 5, 3.5] }, zones && [CORE, LOGIC, PASSIVES], [Math.floor(rnd() * 4)], 3);
+  };
+
   // Mounting holes in the corners, kept clear round their pads, and fiducials beside three of them.
   if (edge && set.mountingHoles && Math.min(hw, hh) > 18) {
     const inset = Math.min(4, Math.min(hw, hh) * 0.12);
@@ -186,7 +300,134 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     }
   }
 
-  if (set.smallParts === 0 && set.mediumParts === 0 && set.largeParts === 0)
+  /** A part for a pin, at the free spot nearest it within reach, turned either way. */
+  const nearPin = (pin: PlacedPin, s: Spec, rots: Part['rot'][] = [0, 1]): Part | null => {
+    let host: Part | null = null;
+    near(pin.x, pin.y, PIN_REACH, (x, y) => rots.some((r) => !!(host = put(s, x, y, r, null, { pinned: true }))));
+    return host;
+  };
+
+  /** A pinned part and what goes with it. */
+  const pinPart = (pin: PlacedPin): boolean => {
+    const old = era > 0 && rnd() < era;
+    const single = PINNED[pin.kind];
+    if (single) return !!nearPin(pin, single);
+    switch (pin.kind) {
+      case 'processor':
+        // The largest that has room near the pin.
+        for (const proc of PROCESSORS) {
+          const s: Spec = old ? { kind: 'dip', size: [proc.span > 15 ? 40 : 28] } : { ...proc, size: [...proc.size] };
+          s.label = label(2);
+          s.sink = sinksAt(pin.x, pin.y) && !old && proc.span >= 17;
+          const h = nearPin(pin, s, [0]);
+          if (h) {
+            dress(h, old, null);
+            return true;
+          }
+        }
+        return false;
+      case 'logicChip': {
+        const h = nearPin(pin, old ? { kind: 'dip', size: [14], label: label(1) } : { kind: 'gull', size: [...GULLS['SOIC-14']], label: label(1) });
+        if (h) beside(h, passive(CAP), null, h.rot ? [1, 3] : [0, 2], 0.5);
+        return !!h;
+      }
+      case 'switcher': {
+        const h = nearPin(pin, { kind: 'inductor', size: [6.6, 3.3] }, [0]);
+        if (!h) return false;
+        beside(h, rnd() < 0.5 ? { kind: 'gull', size: [...GULLS['SOIC-8']], label: label(1) } : { kind: 'sot223', size: [], label: label(1) }, null, [Math.floor(rnd() * 4), 0, 1, 2, 3], 1);
+        beside(h, { kind: 'diode', size: [4.3, 2.6, 2.1] }, null, [0, 1, 2, 3], 0.8);
+        beside(h, old || era > 0.5 ? { kind: 'radial', size: [6.3, 12.1, 2.5] } : { kind: 'can', size: [6.3, 5.4] }, null, [0, 1, 2, 3], 0.8);
+        for (let i = 0; i < 2; i++) beside(h, passive(CAP, '1206'), null, [0, 1, 2, 3], 0.5);
+        return true;
+      }
+      case 'linear': {
+        const h = nearPin(pin, { kind: 'to220', size: [], label: label(1), sink: sinksAt(pin.x, pin.y) }, [0, 1, 2, 3]);
+        if (h) for (let i = 0; i < 2; i++) beside(h, passive(CAP, '1206'), null, [0, 1, 2, 3], 0.5);
+        return !!h;
+      }
+      case 'electrolytic':
+        return !!nearPin(pin, old || era > 0.5 ? { kind: 'radial', size: [8, 14.8, 5] } : { kind: 'can', size: [8, 7.6] });
+      case 'crystal': {
+        const h = nearPin(pin, old ? { kind: 'crystal', size: [11.4, 4.7, 3.6, 0] } : { kind: 'crystal', size: [3.2, 2.5, 0.8, 1] });
+        if (h) {
+          beside(h, passive(CAP), null, [0, 2, 1, 3], 0.4);
+          beside(h, passive(CAP), null, [2, 0, 3, 1], 0.4);
+        }
+        return !!h;
+      }
+      case 'led': {
+        const h = nearPin(pin, passive(LED));
+        if (h) beside(h, passive(RES), null, h.rot ? [1, 3] : [0, 2], 0.5);
+        return !!h;
+      }
+      case 'mic': {
+        const h = nearPin(pin, { kind: 'mic', size: [] });
+        if (h) beside(h, passive(CAP), null, h.rot ? [1, 3] : [0, 2], 0.5);
+        return !!h;
+      }
+      default:
+        return false;
+    }
+  };
+
+  /** A connector on the board's edge nearest its pin, opening outwards, sliding along the edge to find room. */
+  const pinEdge = (pin: PlacedPin): boolean => {
+    const s = EDGE_PARTS[pin.kind];
+    if (!edge || !pin.out || !s) return false;
+    const [nx, ny] = pin.out;
+    const rot = (nx === 1 ? 0 : ny === 1 ? 1 : nx === -1 ? 2 : 3) as Part['rot'];
+    const [ax, ay] = [-ny, nx];
+    const reach = nx ? hw : hh;
+    const f0 = footprint(s.kind, s.size);
+    const t0 = snap(pin.x * ax + pin.y * ay);
+    for (let k = 0; k <= 2 * EDGE_TRIES; k++) {
+      const c = t0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * GRID;
+      if (s.kind === 'header') {
+        // A pin header runs along the edge, a little in from it.
+        const inward = reach - EDGE - f0.hw - 0.6;
+        if (put(s, snap(nx * inward + ax * c), snap(ny * inward + ay * c), (rot % 2 ? 0 : 1) as Part['rot'], null, { pinned: true })) return true;
+        continue;
+      }
+      const inward = reach + (FLUSH.has(s.kind) ? -0.5 : 1) - f0.hl;
+      const placed = put(s, nx * inward + ax * c, ny * inward + ay * c, rot, null, { edge: true, pinned: true });
+      if (placed) {
+        placed.face = [nx, ny];
+        return true;
+      }
+    }
+    return false;
+  };
+
+  /** A mounting hole at the free spot nearest its pin, at least 4 mm in from the edge. */
+  const pinHole = (pin: PlacedPin): boolean => {
+    if (!edge) return false;
+    return near(pin.x, pin.y, PIN_REACH, (x, y) => {
+      if (Math.abs(x) > hw - 4 || Math.abs(y) > hh - 4 || !occ.free(x - 3.6, y - 3.6, x + 3.6, y + 3.6)) return false;
+      holes.push({ x, y, r: 1.6, ring: 3 });
+      occ.take(x - 3.6, y - 3.6, x + 3.6, y + 3.6);
+      return true;
+    });
+  };
+
+  // Pins first, so what was asked for has the room it needs, each at the free spot nearest it.
+  if (pins.length) {
+    const main = rnd;
+    for (const pin of pins) {
+      const stage = PIN_KINDS[pin.kind].stage;
+      if (stage !== 'part' && stage !== 'edge' && stage !== 'hole') continue;
+      // Each pin draws its choices from a stream of its own.
+      rnd = sequence(set.seed * 7919 + Math.floor(hash(Math.round(pin.x * 100), Math.round(pin.y * 100), PIN_SALT) * 1e6));
+      here(pin.x, pin.y);
+      outcomes[pin.id] = stage === 'edge' ? pinEdge(pin) : stage === 'hole' ? pinHole(pin) : pinPart(pin);
+    }
+    rnd = main;
+    era = set.era;
+    density = set.density;
+  }
+
+  // With every size of part weighted out everywhere, the board carries only what was pinned.
+  const weightPeak = (k: 'smallParts' | 'mediumParts' | 'largeParts') => (masks ? masks.peak(k) : set[k]);
+  if (weightPeak('smallParts') === 0 && weightPeak('mediumParts') === 0 && weightPeak('largeParts') === 0)
     return { parts, pads, holes, fiducials, assemblies: [] };
 
   const assemblies = guidance
@@ -217,6 +458,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       let t = -e.half + 8 + rnd() * 6;
       while (t < e.half - 8) {
         const bx = e.normal[0] * (e.reach - 5) + e.along[0] * t, by = e.normal[1] * (e.reach - 5) + e.along[1] * t;
+        here(bx, by);
         const z = zoneAt(bx, by);
         const f = fillAt(bx, by);
         // Where the block behind is busy, but not where the image is darkest: a connector's shell is light.
@@ -293,51 +535,10 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     return out.sort((a, b) => b.cells.length - a.cells.length);
   };
 
-  /** Spiral out from a point on the grid until `at` succeeds, within `reach` mm. */
-  const near = (x: number, y: number, reach: number, at: (x: number, y: number) => boolean) => {
-    const x0 = snap(x), y0 = snap(y);
-    const rings = Math.ceil(reach / GRID);
-    for (let r = 0; r <= rings; r++)
-      for (let dj = -r; dj <= r; dj++)
-        for (let di = -r; di <= r; di++) {
-          if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
-          if (at(x0 + di * GRID, y0 + dj * GRID)) return true;
-        }
-    return false;
-  };
-
-  /** Put a part beside another, against one of its sides, turned to run along it. */
-  const beside = (host: Part, s: Spec, allowed: number[], sides = [0, 1, 2, 3], gap = 0.5, slide = 0): Part | null => {
-    const f = footprint(s.kind, s.size);
-    for (const side of sides) {
-      const [nx, ny] = [[1, 0], [0, 1], [-1, 0], [0, -1]][side];
-      // Along a side, the part's length runs with the side.
-      const rot = (side % 2 ? 0 : 1) as Part['rot'];
-      const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
-      const dist = (nx ? host.cx + cx : host.cy + cy) + gap;
-      const span = (nx ? host.cy : host.cx) - (nx ? cy : cx);
-      for (const t of [slide, -slide, span * 0.5, -span * 0.5, span, -span, 0]) {
-        const x = host.x + nx * dist + (nx ? 0 : t), y = host.y + ny * dist + (ny ? 0 : t);
-        const p = put(s, x, y, rot, allowed, { need: 0.3 });
-        if (p) return p;
-      }
-    }
-    return null;
-  };
-
   // Processors: the biggest package each patch has room for, ringed by decoupling, with a crystal.
-  const PROCESSORS: (Spec & { span: number })[] = [
-    { kind: 'bga', size: [27, 20, 2.4], span: 29 },
-    { kind: 'gull', size: [...GULLS['LQFP-144']], span: 23 },
-    { kind: 'bga', size: [17, 13, 1.9], span: 19 },
-    { kind: 'gull', size: [...GULLS['LQFP-100']], span: 17 },
-    { kind: 'gull', size: [...GULLS['LQFP-64']], span: 13 },
-    { kind: 'bga', size: [10, 8, 1.4], span: 12 },
-    { kind: 'gull', size: [...GULLS['LQFP-48']], span: 10 },
-    { kind: 'qfn', size: [7, 0.9, 0.5, 12], span: 8.5 },
-  ];
   const coreZones = [CORE, POWER, LOGIC];
   for (const patch of patches(CORE)) {
+    here(patch.x, patch.y);
     let placedHere = 0;
     const area = patch.cells.length * plan.cell * plan.cell;
     for (const proc of PROCESSORS) {
@@ -345,25 +546,12 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       const old = era > 0 && rnd() < era * 0.8;
       const s: Spec = old ? { kind: 'dip', size: [proc.span > 15 ? 40 : 28] } : { ...proc, size: [...proc.size] };
       s.label = label(2);
-      s.sink = set.heatsinks && !old && proc.span >= 17 && patch.dark > 0.45 - density * 0.1;
+      s.sink = sinksAt(patch.x, patch.y) && !old && proc.span >= 17 && patch.dark > 0.45 - density * 0.1;
       let host: Part | null = null;
       near(patch.x, patch.y, Math.sqrt(area) * 0.6, (x, y) => !!(host = put(s, x, y, (old ? (rnd() < 0.5 ? 0 : 1) : 0) as Part['rot'], [CORE], { need: 0.75 })));
       if (!host) continue;
       placedHere++;
-      const h = host as Part;
-      // Decoupling: a capacitor by each side's power pins, more round a bigger chip.
-      const per = Math.max(1, Math.round(Math.max(h.cx, h.cy) / 5));
-      for (let side = 0; side < 4; side++)
-        for (let k = 0; k < per; k++) beside(h, passive(CAP, '0402'), coreZones, [side], 0.4, ((k + 0.5) / per - 0.5) * 2 * Math.max(h.cx, h.cy) * 0.8);
-      // The crystal and its two load capacitors close by.
-      const xtal: Spec = old ? { kind: 'crystal', size: [11.4, 4.7, 3.6, 0] } : rnd() < 0.5 ? { kind: 'crystal', size: [3.2, 2.5, 0.8, 1] } : { kind: 'crystal', size: [11.4, 4.7, 3.6, 0] };
-      const y = beside(h, xtal, coreZones, [Math.floor(rnd() * 4), 0, 1, 2, 3], 1.5);
-      if (y) {
-        beside(y, passive(CAP), [CORE, LOGIC, PASSIVES, POWER], [0, 2, 1, 3], 0.4);
-        beside(y, passive(CAP), [CORE, LOGIC, PASSIVES, POWER], [2, 0, 3, 1], 0.4);
-      }
-      // A reset button and a few pull-ups on most processor boards.
-      if (rnd() < 0.5) beside(h, { kind: 'switch', size: [6, 5, 3.5] }, [CORE, LOGIC, PASSIVES], [Math.floor(rnd() * 4)], 3);
+      dress(host, old, coreZones);
       if (proc.span > 15) break;
     }
   }
@@ -384,6 +572,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       }
       if (best < 0) break;
       const x = plan.x0 + ((best % plan.W) + 0.5) * plan.cell, y = plan.y0 + (Math.floor(best / plan.W) + 0.5) * plan.cell;
+      here(x, y);
       const f = plan.fill[best];
       const big = f > 0.5;
       const old = era > 0 && rnd() < era;
@@ -400,7 +589,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       } else if (kind < 0.75) {
         // A linear regulator, standing with a heat sink on older or hotter boards.
         const tall = old || (big && rnd() < 0.5);
-        const s: Spec = tall ? { kind: 'to220', size: [], label: label(1), sink: set.heatsinks && f > 0.6 } : { kind: 'dpak', size: [], label: label(1), sink: false };
+        const s: Spec = tall ? { kind: 'to220', size: [], label: label(1), sink: sinksAt(x, y) && f > 0.6 } : { kind: 'dpak', size: [], label: label(1), sink: false };
         near(x, y, 6, (px, py) => !!(host = put(s, px, py, Math.floor(rnd() * 4) as Part['rot'], [POWER, CORE], { need: 0.5 })));
         if (!host) continue;
       }
@@ -425,6 +614,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     for (let y = -hh + pitchY / 2; y < hh; y += pitchY)
       for (let x = -hw + pitchX / 2; x < hw; x += pitchX) {
         if (!inZones(mask, zoneAt(x, y))) continue;
+        here(x, y);
         const f = fillAt(x, y);
         // Fuller where the image is darker, and the Density setting on top.
         const keep = 0.12 + 1.0 * f + 0.35 * density;

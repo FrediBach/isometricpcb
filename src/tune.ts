@@ -9,6 +9,7 @@ import { TARGET_CELL, type Target } from './image-read';
 import { blur, coverage, inked, oklab } from './image-tone';
 import type { Camera } from './camera';
 import type { Settings } from './settings';
+import type { MaskField } from './image-masks';
 
 /** Blur the drawing is measured at, mm on paper: about what likeness scores at across the room. */
 const SQUINT = 2.5;
@@ -35,10 +36,10 @@ const POUR_TONE = 0.45;
  * it came out too light, sparser where too dark. Parts stay where they are, so the board
  * converges without jumping. Returns the mean miss before the move, in tone.
  */
-export function retune(plan: Plan, cam: Camera, t: Target, drawn: Float32Array, set: Settings): number {
+export function retune(plan: Plan, cam: Camera, t: Target, drawn: Float32Array, set: Settings, masks?: MaskField): number {
   const want = Float32Array.from(t.tone, (v, i) => (t.weight[i] > 0 ? v : 1));
   blur(want, t.W, t.H, SQUINT / t.cell);
-  const gain = 0.4 + 0.6 * set.likeness;
+  const local = masks?.varies('likeness') ? masks : undefined;
   let miss = 0, count = 0;
   for (let k = 0; k < plan.W * plan.H; k++) {
     if (plan.weight[k] <= 0) continue;
@@ -48,6 +49,7 @@ export function retune(plan: Plan, cam: Camera, t: Target, drawn: Float32Array, 
     if (i < 0 || j < 0 || i >= t.W || j >= t.H) continue;
     const g = j * t.W + i;
     const off = drawn[g] - want[g];
+    const gain = 0.4 + 0.6 * (local ? local.at('likeness', x, y) : set.likeness);
     miss += Math.abs(off);
     count++;
     plan.pour[k] = Math.max(0, Math.min(2, plan.pour[k] + (gain * off) / POUR_TONE));

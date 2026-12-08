@@ -14,8 +14,8 @@ export type Silk = { silk: number[][]; text: Text[] };
 type Box = [number, number, number, number];
 const overlaps = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
-/** Outlines, designators and lettering for the placed parts. */
-export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, name: string, seed: number, zoom: number, designators: boolean): Silk {
+/** Outlines, designators and lettering for the placed parts. `designators` can say, by where a part stands, whether it gets one. */
+export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, name: string, seed: number, zoom: number, designators: boolean | ((x: number, y: number) => boolean)): Silk {
   const silk: number[][] = [];
   const text: Text[] = [];
   const rect = (x0: number, y0: number, x1: number, y1: number) => silk.push([x0, y0, x1, y0, x1, y1, x0, y1, x0, y0]);
@@ -105,7 +105,7 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
   if (designators) {
     const h = Math.max(0.7, Math.min(1.4, 2.2 / zoom));
     for (const p of parts) {
-      if (p.kind === 'tp' && h > 1) continue;
+      if ((p.kind === 'tp' && h > 1) || (typeof designators === 'function' && !designators(p.x, p.y))) continue;
       const w = measure(p.ref, h, 0.3);
       const options: [number, number][] = [[p.x, p.y + p.cy + 0.35], [p.x, p.y - p.cy - 0.35 - h], [p.x + p.cx + 0.35 + w / 2, p.y - h / 2], [p.x - p.cx - 0.35 - w / 2, p.y - h / 2]];
       for (const [tx, ty] of options) {

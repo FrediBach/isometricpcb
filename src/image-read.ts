@@ -5,6 +5,7 @@
 import { fitImage, toImage } from './image-fit';
 import type { Picture } from './picture';
 import { blur, hexToLinear, lightnessAt, oklab, paperOf, toLinear, type Grid, type Look } from './image-tone';
+import type { MaskField } from './image-masks';
 import { LINEWORK, type Settings } from './settings';
 
 /** What the drawing should look like, and the range of lightness the drawing can reach. */
@@ -96,8 +97,12 @@ export type Lay = { at: (sx: number, sy: number) => [number, number] | null; ppm
  * of tone. By default the picture lies flat on the sheet as Fill or Fit put it; `lay` can put it
  * elsewhere, such as on the board in perspective.
  */
-export function readImage(pic: Picture, set: ReadSettings, rect: readonly number[], lay?: Lay): Target {
+export function readImage(pic: Picture, set: ReadSettings, rect: readonly number[], lay?: Lay, varied?: (grid: Grid) => MaskField): Target {
   const { x0, y0, cell, W, H } = targetGrid(rect);
+  // Masks can set brightness and contrast for parts of the picture.
+  const masks = varied?.({ x0, y0, cell, W, H });
+  const lights = masks?.field('imageLight');
+  const contrasts = masks?.field('imageContrast');
   const n = W * H;
   const placed = fitImage(rect, pic.w, pic.h, set.imageFit, set.imageFocus);
   const where = lay ?? { at: (sx: number, sy: number) => toImage(placed, sx, sy), ppm: placed.ppm };
@@ -205,7 +210,7 @@ export function readImage(pic: Picture, set: ReadSettings, rect: readonly number
       B[i] = tint[2];
       continue;
     }
-    tone[i] = soft(median + ((L[i] - lo) / spread - median) * set.imageContrast) ** gamma;
+    tone[i] = soft(median + ((L[i] - lo) / spread - median) * (contrasts ? contrasts[i] : set.imageContrast)) ** (lights ? 2 ** -lights[i] : gamma);
     L[i] = dark + (paper - dark) * tone[i];
     A[i] *= chroma;
     B[i] *= chroma;
