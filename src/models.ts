@@ -243,6 +243,18 @@ function legs(B: Build, f: Frame, pads: LocalPad[], z: number, out: Solid): void
   for (const p of pads) out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, p.a, p.b, z), ...P3(f, p.a, p.b, 0)] });
 }
 
+/** Close the top of a shell around a recessed opening, with a floor and inner walls for hidden lines. */
+function recessedLid(rim: number[], opening: number[], z: number, floor: number, layer: LayerId, out: Solid): void {
+  const lip = at(opening, z), bottom = at(opening, floor), top = at(rim, z);
+  out.faces.push([top, lip], [bottom]);
+  lines(out, layer, LINEWORK, [top, lip, bottom], true);
+  for (let i = 0; i < opening.length; i += 2) {
+    const j = (i + 2) % opening.length;
+    const ax = opening[i], ay = opening[i + 1], bx = opening[j], by = opening[j + 1];
+    out.faces.push([[ax, ay, z, bx, by, z, bx, by, floor, ax, ay, floor]]);
+  }
+}
+
 /** A body standing on wire leads casts its sides as well as its lid onto the board. */
 function leadedBody(B: Build, f: Frame, pads: LocalPad[], body: number[], z0: number, z1: number, out: Solid): void {
   prism(B, body, z0, z1, { pen: LINEWORK, cast: false }, out);
@@ -447,6 +459,59 @@ export function model(B: Build, p: Part): Solid {
       const body = rounded(p.x, p.y, f.ux, f.uy, 3.6, 1.4, 0.45);
       leadedBody(B, f, foot.pads, body, 0.6 * k, foot.h * k, out);
       marking(B, f, '100N', 3.6, 1.4, foot.h * k, out);
+      break;
+    }
+    case 'tantalum': {
+      const z = foot.h * k, body = chamfered(p.x, p.y, f.ux, f.uy, 2.85, 1.6, 0.35);
+      prism(B, body, 0.12 * k, z, { pen: LINEWORK, cast: false }, out);
+      out.casts.push({ ring: body, h: z });
+      const stripe = box(f, -1.95, 0, 0.35, 1.55);
+      if (shows(B.cam, LOD.terminal, 0.7)) {
+        lines(out, 'parts', LINEWORK, [at(stripe, z)], true);
+        darkTop(B, body, z, out, [stripe]);
+      } else darkTop(B, body, z, out);
+      if (B.set.leads) for (const pad of foot.pads)
+        prism(B, box(f, pad.a, 0, 0.48, 1.05), 0, 0.6 * k, { pen: LINEWORK, layer: 'leads' }, out);
+      break;
+    }
+    case 'coax': {
+      const layer = 'connectors', z = foot.h * k, floor = 1.2 * k;
+      prism(B, box(f, 0, 0, 1.75, 1.75), 0, 0.65 * k, { pen: LINEWORK, layer }, out);
+      cylinder(B, p.x, p.y, 1.6, 0.65 * k, z, { pen: LINEWORK, layer, top: false }, out);
+      const rim = circle(p.x, p.y, 1.6, segments(B, 1.6));
+      const socket = circle(p.x, p.y, 1.13, segments(B, 1.13));
+      recessedLid(rim, socket, z, floor, layer, out);
+      if (shows(B.cam, LOD.pinOne, 0.6))
+        cylinder(B, p.x, p.y, 0.3, floor, 1.95 * k, { pen: LINEWORK, layer }, out);
+      if (B.set.leads) for (const pad of foot.pads)
+        prism(B, box(f, pad.a, pad.b, pad.ha * 0.8, pad.hb * 0.8), 0, 0.25 * k, { pen: LINEWORK, layer: 'leads' }, out);
+      break;
+    }
+    case 'opto-slot': {
+      const z = foot.h * k;
+      prism(B, box(f, 0, 0, 2.35, 1.5), 0.65 * k, 1.75 * k, { pen: LINEWORK }, out);
+      for (const side of [-1, 1]) {
+        const tower = box(f, 0, side * 3, 2.55, 1.5);
+        leadedBody(B, f, foot.pads.filter((pad) => pad.b * side > 0), tower, 0.65 * k, z, out);
+        darkTop(B, tower, z, out);
+        if (shows(B.cam, LOD.terminal, 0.8)) {
+          const b = side * 1.5;
+          lines(out, 'parts', LINEWORK, [[...P3(f, -0.4, b, 3.4 * k), ...P3(f, 0.4, b, 3.4 * k), ...P3(f, 0.4, b, 5.1 * k), ...P3(f, -0.4, b, 5.1 * k)]], true);
+        }
+      }
+      break;
+    }
+    case 'sounder': {
+      const z = foot.h * k, floor = 5.65 * k;
+      cylinder(B, p.x, p.y, 5.5, 0, 1.0 * k, { pen: LINEWORK }, out);
+      cylinder(B, p.x, p.y, 5.2, 1.0 * k, z, { pen: LINEWORK, top: false, cast: false }, out);
+      const rim = circle(p.x, p.y, 5.2, segments(B, 5.2));
+      out.casts.push({ ring: rim, h: z });
+      const port = circle(p.x, p.y, 1.65, segments(B, 1.65));
+      recessedLid(rim, port, z, floor, 'parts', out);
+      darkTop(B, port, floor, out);
+      if (shows(B.cam, LOD.marking, 1.6))
+        lines(out, 'parts', LINEWORK, [[...P3(f, -4.3, 0, z), ...P3(f, -2.7, 0, z)], [...P3(f, -3.5, -0.8, z), ...P3(f, -3.5, 0.8, z)]]);
       break;
     }
     case 'photoresistor': {

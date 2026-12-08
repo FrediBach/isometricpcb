@@ -406,12 +406,13 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       }
       // Bulk capacitors beside it, or a bank of them on their own.
       const D = big ? (rnd() < 0.5 ? 10 : 8) : rnd() < 0.5 ? 6.3 : 5;
-      const can: Spec = old || era > 0.5 ? { kind: 'radial', size: [D, D * 1.6 + 2, D > 6 ? 5 : 2.5] } : { kind: 'can', size: [D, D > 6 ? D * 0.95 : 5.4] };
+      const bulk: Spec = old || era > 0.5 ? { kind: 'radial', size: [D, D * 1.6 + 2, D > 6 ? 5 : 2.5] }
+        : host && D === 5 ? { kind: 'tantalum', size: [] } : { kind: 'can', size: [D, D > 6 ? D * 0.95 : 5.4] };
       const count = host ? 1 + Math.floor(rnd() * 2) : 2 + Math.floor(rnd() * 3);
       let prev: Part | null = host;
       for (let i = 0; i < count; i++) {
-        if (prev) prev = beside(prev, can, [POWER, CORE, LOGIC], [0, 1, 2, 3], 0.8) ?? prev;
-        else near(x, y, 6, (px, py) => !!(prev = put(can, px, py, 0, [POWER], { need: 0.5 })));
+        if (prev) prev = beside(prev, bulk, [POWER, CORE, LOGIC], [0, 1, 2, 3], 0.8) ?? prev;
+        else near(x, y, 6, (px, py) => !!(prev = put(bulk, px, py, 0, [POWER], { need: 0.5 })));
       }
       if (host) for (let i = 0; i < 2; i++) beside(host, passive(CAP, '1206'), [POWER, LOGIC, PASSIVES, CORE], [0, 1, 2, 3], 0.5);
     }
@@ -434,6 +435,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         make(snap(x), snap(y), (hash(block, set.seed, salt + 1) < 0.5 ? 0 : 1) as Part['rot'], f);
       }
   };
+  let hasSounder = false;
   rows([LOGIC, CORE], 11.43, 10.16, 5101, (x, y, rot, f) => {
     const pick = rnd();
     if (pick < 0.06 * (1 - era)) {
@@ -446,6 +448,13 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     }
     if (pick < 0.12 + 0.1 * era && put({ kind: 'seven-segment', size: [] }, x, y, rot, [LOGIC, CORE])) return;
     const old = era > 0 && rnd() < era;
+    if (old && pick >= 0.22 && pick < 0.35) {
+      const kind = pick < 0.29 ? 'opto-slot' : 'sounder';
+      if ((kind !== 'sounder' || !hasSounder) && put({ kind, size: [] }, x, y, rot, [LOGIC, CORE])) {
+        if (kind === 'sounder') hasSounder = true;
+        return;
+      }
+    }
     const s: Spec = old
       ? { kind: 'dip', size: [8 + 2 * Math.floor(rnd() * 5)], label: label(1) }
       : f < 0.25 && rnd() < 0.6
@@ -482,6 +491,8 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     else if (r < 0.2) s = { kind: 'gull', size: [...GULLS['SOIC-8']], label: label(1) };
     else if (r < 0.2 + 0.08 * era) s = { kind: 'photoresistor', size: [] };
     else if (f > 0.5 && r >= 0.28 && r < 0.28 + 0.08 * (1 - era)) s = { kind: 'drum-inductor', size: [] };
+    else if (r >= 0.36 && r < 0.36 + 0.07 * (1 - era)) s = { kind: 'coax', size: [] };
+    else if (r >= 0.43 && r < 0.43 + 0.09 * (1 - era)) s = { kind: 'tantalum', size: [] };
     else s = passive(r < 0.6 ? CAP : RES);
     const p = put(s, x, y, rot, [POUR, PASSIVES, LOGIC]);
     if (p && (s.kind === 'gull' || s.kind === 'mic' || s.kind === 'drum-inductor')) beside(p, passive(CAP), [POUR, PASSIVES, LOGIC], rot ? [1, 3] : [0, 2], 0.5);

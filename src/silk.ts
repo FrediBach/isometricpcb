@@ -27,11 +27,16 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
       case 'chip':
       case 'crystal':
       case 'inductor':
+      case 'tantalum':
         // Two lines along the long sides; the ends are pads.
         if (long === 'x') {
           silk.push([x - hx * 0.45, y - hy, x + hx * 0.45, y - hy], [x - hx * 0.45, y + hy, x + hx * 0.45, y + hy]);
         } else {
           silk.push([x - hx, y - hy * 0.45, x - hx, y + hy * 0.45], [x + hx, y - hy * 0.45, x + hx, y + hy * 0.45]);
+        }
+        if (p.kind === 'tantalum') {
+          const [ux, uy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot];
+          plus(silk, x - ux * (hx + 0.6), y - uy * (hy + 0.6), 0.4);
         }
         break;
       case 'tp':
@@ -51,6 +56,7 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
         break;
       }
       case 'radial':
+      case 'sounder':
       case 'photoresistor':
       case 'drum-inductor':
       case 'toroid':

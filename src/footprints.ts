@@ -2,7 +2,7 @@
  * Footprints: what each kind of part takes up on the board. Pads, courtyard and height come
  * from the real packages' drawings (JEDEC and makers' datasheets), rounded. Everything is in the
  * part's own frame: `a` along its length, `b` across it, before it is turned onto the board.
- * Connectors open towards +a, so they are turned to face out over the board's edge.
+ * Edge connectors open towards +a, so they are turned to face out over the board's edge.
  */
 import { axes, type Pad, type Part } from './board';
 
@@ -203,6 +203,25 @@ function shape(kind: string, size: readonly number[]): Foot {
       return { prefix: 'Q', hl: 2.7, hw: 2.7, h: 6.1, pads: row(3, 1.27, 0, 0.48, 'sig', [0, -1]) };
     case 'film':
       return { prefix: 'C', hl: 3.9, hw: 1.7, h: 6.5, pads: two(3.9, 1.7, 0.7, 0.7, 2.5, ['pwr', 'gnd'], true) };
+    case 'tantalum':
+      return { prefix: 'C', hl: 3.5, hw: 1.9, h: 2.8, pads: [
+        { a: -2.7, b: 0, ha: 0.8, hb: 1.2, role: 'pwr', out: [-1, 0] },
+        { a: 2.7, b: 0, ha: 0.8, hb: 1.2, role: 'gnd', out: [1, 0] },
+      ] };
+    case 'coax':
+      return { prefix: 'J', hl: 2.1, hw: 2.1, h: 2.15, pads: [
+        { a: -1.85, b: 0, ha: 0.65, hb: 0.45, role: 'sig', out: [-1, 0] },
+        { a: 0, b: -1.85, ha: 1.05, hb: 0.6, role: 'gnd', out: [0, -1] },
+        { a: 0, b: 1.85, ha: 1.05, hb: 0.6, role: 'gnd', out: [0, 1] },
+      ] };
+    case 'opto-slot': {
+      const pads = [...row(2, 2.54, -2.54, 0.7, 'sig', [0, -1]), ...row(2, 2.54, 2.54, 0.7, 'sig', [0, 1])];
+      pads[1].role = 'gnd';
+      pads[3].role = 'gnd';
+      return { prefix: 'U', hl: 2.85, hw: 4.9, h: 6.5, pads };
+    }
+    case 'sounder':
+      return { prefix: 'BZ', hl: 5.8, hw: 5.8, h: 7, pads: two(5.8, 5.8, 0.8, 0.8, 2.5, ['pwr', 'gnd'], true) };
     case 'photoresistor':
       return { prefix: 'R', hl: 2.8, hw: 2.8, h: 3.3, pads: two(2.8, 2.8, 0.65, 0.65, 1.7, ['sig', 'sig'], true) };
     case 'seven-segment': {

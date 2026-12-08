@@ -22,7 +22,8 @@ export const SIGNAL = 0.2;
 export const POWER_TRACE = 0.5;
 /** A supply branch that can leave a drilled pad on the signal routing grid, in board mm. */
 const SUPPLY_BRANCH = 0.35;
-const THROUGH_HOLE = new Set(['axial', 'disc', 'film', 'photoresistor', 'seven-segment', 'radial', 'dip', 'header', 'to92', 'to220', 'sip', 'dip-switch', 'toroid', 'trimmer']);
+const THROUGH_HOLE = new Set(['axial', 'disc', 'film', 'photoresistor', 'seven-segment', 'opto-slot', 'sounder', 'radial', 'dip', 'header', 'to92', 'to220', 'sip', 'dip-switch', 'toroid', 'trimmer']);
+const PASSIVE_PARTS = new Set(['chip', 'axial', 'disc', 'film', 'photoresistor', 'tantalum', 'tp']);
 const VIA: [number, number] = [0.6, 0.3];
 
 /** Where image lines run across the board: a unit direction and how clearly, per plan cell. */
@@ -388,7 +389,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     return true;
   };
 
-  const isChip = (part: Part) => part.kind !== 'chip' && part.kind !== 'axial' && part.kind !== 'disc' && part.kind !== 'film' && part.kind !== 'photoresistor' && part.kind !== 'tp';
+  const isChip = (part: Part) => !PASSIVE_PARTS.has(part.kind);
   const keep = (salt: number, k: number, share: number) => hash(k, set.seed, salt) < share * amount;
 
   // Place the copper reserved with each assembly before discretionary routing.
@@ -530,7 +531,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
 
   // Decoupling: each capacitor's supply end to the nearest supply pin of a chip, its other end to a via.
   parts.forEach((part, pi) => {
-    const cap = (part.kind === 'chip' && part.size[3] === CAP) || part.kind === 'disc' || part.kind === 'film' || part.kind === 'can' || part.kind === 'radial';
+    const cap = (part.kind === 'chip' && part.size[3] === CAP) || part.kind === 'disc' || part.kind === 'film' || part.kind === 'can' || part.kind === 'radial' || part.kind === 'tantalum';
     if (bound[part.pads[0]] || bound[part.pads[1]] || !cap || part.pads.length < 2 || !keep(6101, pi, 0.95)) return;
     const [pp, gp] = part.pads;
     let best = -1, bd = 9;
