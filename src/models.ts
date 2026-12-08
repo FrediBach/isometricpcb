@@ -8,7 +8,7 @@ import { footprint, LED, RES, to92Ring, type LocalPad } from './footprints';
 import { letter, measure } from './lettering';
 import { LOD, shows } from './lod';
 import { hash } from './rng';
-import { LINEWORK, TOPS, type LayerId } from './settings';
+import { COPPER, LINEWORK, TOPS, type LayerId } from './settings';
 import { at, chamfered, circle, cylinder, hatchFace, newSolid, prism, rect, rounded, segments, shadeRound, type Build, type Solid } from './solid';
 
 /** Spacing of the hatching on dark package tops, mm on paper. */
@@ -243,15 +243,20 @@ function legs(B: Build, f: Frame, pads: LocalPad[], z: number, out: Solid): void
   for (const p of pads) out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, p.a, p.b, z), ...P3(f, p.a, p.b, 0)] });
 }
 
-/** Close the top of a shell around a recessed opening, with a floor and inner walls for hidden lines. */
-function recessedLid(rim: number[], opening: number[], z: number, floor: number, layer: LayerId, out: Solid): void {
-  const lip = at(opening, z), bottom = at(opening, floor), top = at(rim, z);
-  out.faces.push([top, lip], [bottom]);
-  lines(out, layer, LINEWORK, [top, lip, bottom], true);
-  for (let i = 0; i < opening.length; i += 2) {
-    const j = (i + 2) % opening.length;
-    const ax = opening[i], ay = opening[i + 1], bx = opening[j], by = opening[j + 1];
-    out.faces.push([[ax, ay, z, bx, by, z, bx, by, floor, ax, ay, floor]]);
+/** Close a lid around its openings, with a floor and inner walls beneath each one. */
+function recessedLid(rim: number[], openings: number[][], z: number, floor: number, layer: LayerId, out: Solid): void {
+  const top = at(rim, z);
+  out.faces.push([top, ...openings.map((ring) => at(ring, z))]);
+  lines(out, layer, LINEWORK, [top], true);
+  for (const ring of openings) {
+    const bottom = at(ring, floor);
+    out.faces.push([bottom]);
+    lines(out, layer, LINEWORK, [at(ring, z), bottom], true);
+    for (let i = 0; i < ring.length; i += 2) {
+      const j = (i + 2) % ring.length;
+      const ax = ring[i], ay = ring[i + 1], bx = ring[j], by = ring[j + 1];
+      out.faces.push([[ax, ay, z, bx, by, z, bx, by, floor, ax, ay, floor]]);
+    }
   }
 }
 
@@ -480,7 +485,7 @@ export function model(B: Build, p: Part): Solid {
       cylinder(B, p.x, p.y, 1.6, 0.65 * k, z, { pen: LINEWORK, layer, top: false }, out);
       const rim = circle(p.x, p.y, 1.6, segments(B, 1.6));
       const socket = circle(p.x, p.y, 1.13, segments(B, 1.13));
-      recessedLid(rim, socket, z, floor, layer, out);
+      recessedLid(rim, [socket], z, floor, layer, out);
       if (shows(B.cam, LOD.pinOne, 0.6))
         cylinder(B, p.x, p.y, 0.3, floor, 1.95 * k, { pen: LINEWORK, layer }, out);
       if (B.set.leads) for (const pad of foot.pads)
@@ -508,10 +513,72 @@ export function model(B: Build, p: Part): Solid {
       const rim = circle(p.x, p.y, 5.2, segments(B, 5.2));
       out.casts.push({ ring: rim, h: z });
       const port = circle(p.x, p.y, 1.65, segments(B, 1.65));
-      recessedLid(rim, port, z, floor, 'parts', out);
+      recessedLid(rim, [port], z, floor, 'parts', out);
       darkTop(B, port, floor, out);
       if (shows(B.cam, LOD.marking, 1.6))
         lines(out, 'parts', LINEWORK, [[...P3(f, -4.3, 0, z), ...P3(f, -2.7, 0, z)], [...P3(f, -3.5, -0.8, z), ...P3(f, -3.5, 0.8, z)]]);
+      break;
+    }
+    case 'radio-module': {
+      const boardZ = 0.8 * k, lidZ = foot.h * k;
+      prism(B, box(f, 0, 0, 6, 3.9), 0, boardZ, { pen: LINEWORK }, out);
+      const shield = chamfered(X(f, -1.95, 0), Y(f, -1.95, 0), f.ux, f.uy, 3.65, 3.2, 0.45);
+      prism(B, shield, boardZ, lidZ, { pen: LINEWORK }, out);
+      if (shows(B.cam, LOD.terminal, 0.8)) {
+        const track = [[1.7, -2.9], [5.35, -2.9], [5.35, -1.45], [2.65, -1.45], [2.65, 0], [5.35, 0], [5.35, 1.45], [2.65, 1.45], [2.65, 2.9], [5.35, 2.9]];
+        lines(out, 'parts', COPPER, [track.flatMap(([a, b]) => P3(f, a, b, boardZ))]);
+      }
+      if (B.set.leads && shows(B.cam, LOD.lead, 1.5)) for (const pad of foot.pads)
+        lines(out, 'leads', LINEWORK, [at(box(f, pad.a, pad.b * 0.94, pad.ha, 0.23), boardZ)], true);
+      break;
+    }
+    case 'reflective-sensor': {
+      const z = foot.h * k, body = chamfered(p.x, p.y, f.ux, f.uy, 2.9, 1.55, 0.3);
+      prism(B, body, 0, z, { pen: LINEWORK, top: false }, out);
+      const emitter = circle(X(f, -1.4, 0), Y(f, -1.4, 0), 0.85, segments(B, 0.85));
+      const receiver = box(f, 1.35, 0, 0.85, 0.95);
+      const windows = [emitter, receiver];
+      recessedLid(body, windows, z, 1.6 * k, 'parts', out);
+      for (const ring of windows) darkTop(B, ring, 1.6 * k, out);
+      break;
+    }
+    case 'encoder': {
+      const can = chamfered(p.x, p.y, f.ux, f.uy, 4.9, 4.15, 0.65);
+      leadedBody(B, f, foot.pads, can, 0.75 * k, 4.4 * k, out);
+      cylinder(B, p.x, p.y, 3.15, 4.4 * k, 6.2 * k, { pen: LINEWORK }, out);
+      // A chord across the circular shaft keys the knob to the spindle.
+      const shaft: number[] = [], n = segments(B, 2);
+      for (let i = 0; i <= n; i++) {
+        const t = Math.PI * (0.25 + 1.5 * i / n);
+        shaft.push(X(f, 2 * Math.cos(t), 2 * Math.sin(t)), Y(f, 2 * Math.cos(t), 2 * Math.sin(t)));
+      }
+      prism(B, shaft, 6.2 * k, foot.h * k, { pen: LINEWORK, cast: false }, out);
+      out.casts.push({ ring: shaft, h: foot.h * k });
+      break;
+    }
+    case 'loop-tp': {
+      cylinder(B, p.x, p.y, 1.35, 0, 2.25 * k, { pen: LINEWORK }, out);
+      // The stamped eye stands in the a-z plane. Keep its centre open to both the board and the light.
+      const n = segments(B, 1.7);
+      const ring = (b: number, r: number) => {
+        const pts: number[] = [];
+        for (let i = 0; i < n; i++) {
+          const t = 2 * Math.PI * i / n;
+          pts.push(...P3(f, r * Math.cos(t), b, (3.5 + r * Math.sin(t)) * k));
+        }
+        return pts;
+      };
+      const front = [ring(-0.22, 1.7), ring(-0.22, 1.05)], back = [ring(0.22, 1.7), ring(0.22, 1.05)];
+      out.faces.push(front, back);
+      lines(out, 'parts', LINEWORK, [...front, ...back], true);
+      for (let rim = 0; rim < 2; rim++) {
+        const a = front[rim], b = back[rim];
+        for (let i = 0; i < a.length; i += 3) {
+          const j = (i + 3) % a.length;
+          out.faces.push([[...a.slice(i, i + 3), ...a.slice(j, j + 3), ...b.slice(j, j + 3), ...b.slice(i, i + 3)]]);
+        }
+      }
+      if (B.set.shadows) (out.shade ??= []).push(front, back);
       break;
     }
     case 'photoresistor': {

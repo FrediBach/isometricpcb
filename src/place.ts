@@ -435,7 +435,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         make(snap(x), snap(y), (hash(block, set.seed, salt + 1) < 0.5 ? 0 : 1) as Part['rot'], f);
       }
   };
-  let hasSounder = false;
+  const fittedOnce = new Set<string>();
   rows([LOGIC, CORE], 11.43, 10.16, 5101, (x, y, rot, f) => {
     const pick = rnd();
     if (pick < 0.06 * (1 - era)) {
@@ -448,12 +448,12 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     }
     if (pick < 0.12 + 0.1 * era && put({ kind: 'seven-segment', size: [] }, x, y, rot, [LOGIC, CORE])) return;
     const old = era > 0 && rnd() < era;
-    if (old && pick >= 0.22 && pick < 0.35) {
-      const kind = pick < 0.29 ? 'opto-slot' : 'sounder';
-      if ((kind !== 'sounder' || !hasSounder) && put({ kind, size: [] }, x, y, rot, [LOGIC, CORE])) {
-        if (kind === 'sounder') hasSounder = true;
-        return;
-      }
+    let accessory: string | undefined;
+    if (old && pick >= 0.22 && pick < 0.35) accessory = pick < 0.29 ? 'opto-slot' : 'sounder';
+    if (pick >= 0.35 && pick < 0.46) accessory = old ? 'encoder' : 'radio-module';
+    if (accessory && !fittedOnce.has(accessory) && put({ kind: accessory, size: [] }, x, y, rot, [LOGIC, CORE])) {
+      if (accessory !== 'opto-slot') fittedOnce.add(accessory);
+      return;
     }
     const s: Spec = old
       ? { kind: 'dip', size: [8 + 2 * Math.floor(rnd() * 5)], label: label(1) }
@@ -493,14 +493,17 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     else if (f > 0.5 && r >= 0.28 && r < 0.28 + 0.08 * (1 - era)) s = { kind: 'drum-inductor', size: [] };
     else if (r >= 0.36 && r < 0.36 + 0.07 * (1 - era)) s = { kind: 'coax', size: [] };
     else if (r >= 0.43 && r < 0.43 + 0.09 * (1 - era)) s = { kind: 'tantalum', size: [] };
+    else if (r >= 0.52 && r < 0.52 + 0.07 * (1 - era)) s = { kind: 'reflective-sensor', size: [] };
     else s = passive(r < 0.6 ? CAP : RES);
     const p = put(s, x, y, rot, [POUR, PASSIVES, LOGIC]);
     if (p && (s.kind === 'gull' || s.kind === 'mic' || s.kind === 'drum-inductor')) beside(p, passive(CAP), [POUR, PASSIVES, LOGIC], rot ? [1, 3] : [0, 2], 0.5);
   });
   // A few lone test points and passives on the routing and pour.
-  rows([TRACES, POUR], 9, 9, 5309, (x, y, _rot, f) => {
+  rows([TRACES, POUR], 9, 9, 5309, (x, y, rot, f) => {
     if (rnd() < 0.55 + f * 0.3) return;
-    put(rnd() < 0.5 ? { kind: 'tp', size: [1.5] } : passive(rnd() < 0.5 ? RES : CAP), x, y, 0, [TRACES, POUR, PASSIVES]);
+    const r = rnd();
+    if (r < 0.25 * era && put({ kind: 'loop-tp', size: [] }, x, y, rot, [TRACES, POUR, PASSIVES])) return;
+    put(r < 0.5 ? { kind: 'tp', size: [1.5] } : passive(rnd() < 0.5 ? RES : CAP), x, y, 0, [TRACES, POUR, PASSIVES]);
   });
 
   // Designators in reading order, each letter counted on its own.

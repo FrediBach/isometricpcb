@@ -56,6 +56,7 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
         break;
       }
       case 'radial':
+      case 'loop-tp':
       case 'sounder':
       case 'photoresistor':
       case 'drum-inductor':
@@ -87,7 +88,7 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
       default: {
         rect(x - hx, y - hy, x + hx, y + hy);
         // Pin one: a dot outside the corner nearest the first pad.
-        if (['gull', 'qfn', 'bga', 'sot', 'dip', 'header', 'sot223', 'sip', 'trimmer', 'dip-switch', 'seven-segment'].includes(p.kind)) {
+        if (['gull', 'qfn', 'bga', 'sot', 'dip', 'header', 'sot223', 'sip', 'trimmer', 'dip-switch', 'seven-segment', 'radio-module', 'reflective-sensor'].includes(p.kind)) {
           const [ux, uy, vx, vy] = [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]][p.rot];
           const la = p.rot % 2 ? hy : hx, lb = p.rot % 2 ? hx : hy;
           const cx = x - ux * (la + 0.6) - vx * (lb - 0.2), cy = y - uy * (la + 0.6) - vy * (lb - 0.2);

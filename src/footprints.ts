@@ -222,6 +222,30 @@ function shape(kind: string, size: readonly number[]): Foot {
     }
     case 'sounder':
       return { prefix: 'BZ', hl: 5.8, hw: 5.8, h: 7, pads: two(5.8, 5.8, 0.8, 0.8, 2.5, ['pwr', 'gnd'], true) };
+    case 'radio-module': {
+      // Both rows stop before the printed antenna at the +a end of the module.
+      const pads: LocalPad[] = [];
+      for (const side of [-1, 1])
+        for (let i = 0; i < 5; i++)
+          pads.push({ a: -4.8 + i * 1.5, b: side * 3.9, ha: 0.4, hb: 0.65, role: i === 0 ? 'gnd' : i === 1 && side < 0 ? 'pwr' : 'sig', out: [0, side] });
+      return { prefix: 'U', hl: 6.3, hw: 4.3, h: 2.4, pads };
+    }
+    case 'reflective-sensor': {
+      const pads: LocalPad[] = [];
+      for (const side of [-1, 1])
+        for (const a of [-1.55, 1.55])
+          pads.push({ a, b: side * 1.6, ha: 0.5, hb: 0.55, role: side < 0 ? 'gnd' : 'sig', out: [0, side] });
+      return { prefix: 'U', hl: 3.2, hw: 1.9, h: 2, pads };
+    }
+    case 'encoder': {
+      const pads = row(3, 2.54, -3.8, 0.7, 'sig', [0, -1]);
+      pads[1].role = 'gnd';
+      for (const side of [-1, 1])
+        pads.push({ a: side * 4.6, b: 1, ha: 0.9, hb: 0.9, round: true, role: 'gnd', out: [side, 0] });
+      return { prefix: 'SW', hl: 5.3, hw: 4.6, h: 12.5, pads };
+    }
+    case 'loop-tp':
+      return { prefix: 'TP', hl: 1.9, hw: 1.55, h: 5.2, pads: [{ a: 0, b: 0, ha: 0.95, hb: 0.95, round: true, role: 'sig', out: [0, -1] }] };
     case 'photoresistor':
       return { prefix: 'R', hl: 2.8, hw: 2.8, h: 3.3, pads: two(2.8, 2.8, 0.65, 0.65, 1.7, ['sig', 'sig'], true) };
     case 'seven-segment': {
