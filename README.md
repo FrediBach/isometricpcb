@@ -8,6 +8,8 @@ The board doesn't work, but it is laid out by the rules real boards follow (see 
 
 It is a static Vite + React 19 + TypeScript app with no backend. All drawing happens in a Web Worker, and nothing is fetched: the picture stays in the browser.
 
+The connected-circuit preview is available at `/?circuits=1`. Its Plan view shows the pad-to-pad routes. Switch off Ground pour to see which parts and tracks carry the picture. [Review fixtures and measurements](docs/circuit-art-review.md)
+
 ## What it draws
 
 **The board.** FR-4, 1.6 mm thick, with round corners, its edge shaded, mounting holes you can see through and fiducials beside them. It takes the picture's proportions (within 1:2 and 2.2:1). Turn off Whole board and it runs past the drawing on every side.
@@ -19,6 +21,7 @@ It is a static Vite + React 19 + TypeScript app with no backend. All drawing hap
 | Passives | Chip resistors, capacitors, ferrite beads and LEDs in 0402, 0603, 0805 and 1206, with their metal ends; dark resistor bodies hatched |
 | Chips | SOIC-8/14/16, TSSOP-14/20, SSOP-28, LQFP-32 to LQFP-144 with single gull-wing leads, QFN, BGA, SOT-23 (3, 5 and 6 leads), SOT-223, DPAK; moulded bodies with a parting line, a pin-one dimple and a made-up part number and date code on the larger ones |
 | Power | Shielded inductors, aluminium cans on their bases with scored vents and the minus side marked, SMA diodes with their cathode band, TO-220 regulators standing up with a finned heat sink, finned heat sinks on hot processors |
+| Circuit-art preview | Slotted trimmer with its resistor pair and test point, SIP resistor networks, DIP switch banks, open-centre toroidal filters and coin-cell backup supplies |
 | Timing and control | HC-49 and 3225 crystals, tactile switches with their buttons |
 | Connectors | USB-C, USB-A, RJ45 with its latch and LED windows, barrel jacks, JST, screw terminals, SD card slots, pin headers in one or two rows with their pins standing up; each opening faces out over the edge |
 | Through-hole (Technology) | DIP chips with their notch and legs, axial resistors with colour bands, radial electrolytics with their sleeve stripe, ceramic discs, test points, a coin cell holder |

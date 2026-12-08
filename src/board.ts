@@ -3,6 +3,8 @@
  * copper and silkscreen between them. Board millimetres, x along the board, y across it
  * (up), z up from the top face; the board's centre is the origin.
  */
+import type { RoutingReport } from './route';
+import type { Assembly } from './recipes';
 import type { Camera } from './camera';
 import type { Settings } from './settings';
 import { rounded } from './solid';
@@ -96,6 +98,8 @@ export type Board = {
   plan: Plan;
   parts: Part[];
   pads: Pad[];
+  assemblies?: Assembly[];
+  routingReport?: RoutingReport;
   traces: Trace[];
   vias: Via[];
   holes: Hole[];

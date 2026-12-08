@@ -382,6 +382,57 @@ export function model(B: Build, p: Part): Solid {
       }
       break;
     }
+    case 'trimmer': {
+      prism(B, box(f, 0, 0, 3.5, 2.6), 0, 2.5 * k, { pen: LINEWORK }, out);
+      cylinder(B, p.x, p.y, 2.4, 2.5 * k, foot.h * k, { pen: LINEWORK }, out);
+      if (shows(B.cam, LOD.terminal, 3.4)) out.lines.push({ pen: TOPS, layer: 'tops', pts: [...P3(f, -1.7, 0, foot.h * k), ...P3(f, 1.7, 0, foot.h * k)] });
+      break;
+    }
+    case 'sip':
+      prism(B, box(f, 0, 0, foot.hl - 0.3, 0.85), 0.8 * k, foot.h * k, { pen: LINEWORK }, out);
+      if (B.set.leads && shows(B.cam, LOD.pin, 2.54))
+        for (const pad of foot.pads) out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, pad.a, 0, 0), ...P3(f, pad.a, 0, 0.8 * k)] });
+      break;
+    case 'dip-switch': {
+      prism(B, box(f, 0, 0, foot.hl - 0.2, 3.1), 0, 2.8 * k, { pen: LINEWORK }, out);
+      if (shows(B.cam, LOD.pin, 2.54))
+        for (let i = 0; i < s[0]; i++) prism(B, box(f, foot.pads[i].a, i % 2 ? 0.9 : -0.9, 0.65, 0.95), 2.8 * k, foot.h * k, { pen: LINEWORK }, out);
+      break;
+    }
+    case 'toroid': {
+      const n = segments(B, 4.5),
+        z = foot.h * k;
+      const outer = circle(p.x, p.y, 4.5, n),
+        inner = circle(p.x, p.y, 2.1, n);
+      out.faces.push([at(outer, z), at(inner, z)]);
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        out.casts.push({
+          ring: [outer[2 * i], outer[2 * i + 1], outer[2 * j], outer[2 * j + 1], inner[2 * j], inner[2 * j + 1], inner[2 * i], inner[2 * i + 1]],
+          h: z,
+        });
+      }
+      for (const ring of [outer, inner]) {
+        out.lines.push({ pen: LINEWORK, pts: at(ring, z), closed: true }, { pen: LINEWORK, pts: at(ring, 0), closed: true });
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n;
+          out.faces.push([
+            [ring[i * 2], ring[i * 2 + 1], 0, ring[j * 2], ring[j * 2 + 1], 0, ring[j * 2], ring[j * 2 + 1], z, ring[i * 2], ring[i * 2 + 1], z],
+          ]);
+        }
+      }
+      if (shows(B.cam, LOD.terminal, 2.4))
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4;
+          out.lines.push({
+            pen: TOPS,
+            layer: 'tops',
+            pts: [...P3(f, 2.1 * Math.cos(a), 2.1 * Math.sin(a), z), ...P3(f, 4.5 * Math.cos(a + 0.18), 4.5 * Math.sin(a + 0.18), z)],
+          });
+        }
+      break;
+    }
+
     case 'header': {
       const [cols, rows] = s;
       const hl = (cols * 2.54) / 2, hw = (rows * 2.54) / 2;

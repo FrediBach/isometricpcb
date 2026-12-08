@@ -4,7 +4,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import type { PictureState } from '../app/use-picture';
-import { FORMAT, isDefault, MONO_INK, type BoolKey } from '../app/model';
+import { circuitPreview, FORMAT, isDefault, MONO_INK, type BoolKey } from '../app/model';
 import { useSettings } from '../app/settings-context';
 import { useNativeChange } from '../app/use-native-change';
 import { harmonise, paletteSource, type Locks } from '../harmony';
@@ -55,7 +55,7 @@ export function ToneSection() {
       <NumberSetting name="imageLight" label="Brightness" min={-1} max={1} step={0.05} />
       <NumberSetting name="imageContrast" label="Contrast" min={0.5} max={2} step={0.05} />
       <NumberSetting name="imageColour" label="Colour" min={0} max={1} step={0.01} hint="How much the image’s colours count against its light and dark." />
-      <NumberSetting name="likeness" label="Likeness" min={0} max={1} step={0.01} hint="Closer to the image, or more like an ordinary board: how small the blocks may get, and how hard the ground pour is tuned to the picture." />
+      <NumberSetting name="likeness" label="Likeness" min={0} max={1} step={0.01} hint={circuitPreview() ? "Higher likeness follows smaller image strokes and fits more connected groups into underdrawn areas." : "Closer to the image, or more like an ordinary board: how small the blocks may get, and how hard the ground pour is tuned to the picture."} />
       <NumberSetting name="imageHatching" label="Hatching from image" min={0} max={1} step={0.01} hint="Closer hatch lines on package tops, shaded sides and shadows where the image is dark, wider where it is light." />
       <BoolSetting name="imagePreserveSpace" label="Preserve empty space" />
       {set.imagePreserveSpace && <NumberSetting name="imageHighlight" label="Highlight cutoff" min={0} max={1} step={0.01} hint="Transparent areas stay blank. Lower the cutoff to clear light parts of the picture too." />}
@@ -79,7 +79,7 @@ export function BoardSection() {
       <NumberSetting name="era" label="Technology" min={0} max={1} step={0.01} hint="From surface-mount parts to through-hole parts in the manner of older boards: DIP chips, axial resistors, radial capacitors, regulators on heat sinks." />
       <NumberSetting name="density" label="Density" min={-1} max={1} step={0.01} hint="Pack parts more sparsely or more densely than the image alone asks for." />
       <NumberSetting name="blockSize" label="Block size" min={0.5} max={2} step={0.01} hint="Small blocks keep a patchwork of the image; large ones merge it into a few functional areas." />
-      <NumberSetting name="routing" label="Routing" min={0} max={2} step={0.01} hint="How much is wired up. 100% routes about as much as a real board shows on top." />
+      <NumberSetting name="routing" label="Routing" min={0} max={2} step={0.01} hint={circuitPreview() ? "Sets the number of lanes in a pin bank and how many spare pins get a connection." : "How much is wired up. 100% routes about as much as a real board shows on top."} />
       <NumberSetting name="contours" label="Buses follow image lines" min={0} max={1} step={0.01} hint="Run the buses in routing blocks along the image’s lines rather than the block’s longer side." />
     </FoldingSection>
   );

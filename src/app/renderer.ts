@@ -1,3 +1,4 @@
+import { circuitPreview } from './model';
 import type { Picture } from '../picture';
 import type { Likeness } from '../image-tone';
 import { recolor, type PlotStats } from '../plot';
@@ -129,7 +130,7 @@ export class Renderer {
     this.busy = true;
     this.submitted = set;
     this.onStatus(working({ stage: 'layout' }));
-    const job: Job = { kind: 'draw', id: ++this.jobId, set };
+    const job: Job = { kind: 'draw', id: ++this.jobId, set, circuits: circuitPreview() };
     const transfer: Transferable[] = [];
     if (!this.sent.includes(pic.id)) {
       // A copy, so the picture stays usable here once its pixels have moved to the worker.

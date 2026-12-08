@@ -10,7 +10,8 @@ import type { Picture } from '@/picture';
 import { render } from '@/render';
 import { boardScene, type Scene } from '@/scene';
 import { DEFAULT_SETTINGS, type Settings } from '@/settings';
-import { TARGET_CELL } from '@/image-read';
+import { topPaths } from '@/recipes';
+import { remapTarget, TARGET_CELL } from '@/image-read';
 import { blur, coverage, inked, likeness, oklab } from '@/image-tone';
 import { paint } from './png';
 
@@ -21,18 +22,23 @@ export function pictureFile(file: string, name: string): Picture {
   return { id, name, w, h, rgba: new Uint8ClampedArray(data) };
 }
 
-export type Result = { scene: Scene; svg: string; ms: number; likeness: number; ssim: number; counts: Record<string, number>; ink: Record<string, number>; sheet: Buffer; closeups: Buffer[]; plan: Buffer; squint: Buffer };
+export type Result = { scene: Scene; svg: string; ms: number; stats: ReturnType<typeof planDrawing>['stats']; likeness: number; ssim: number; counts: Record<string, number>; ink: Record<string, number>; sheet: Buffer; closeups: Buffer[]; plan: Buffer; squint: Buffer };
 
 /** Draw a picture with some settings changed from the defaults. */
-export function drawPicture(pic: Picture, more: Partial<Settings>, closeups: [number, number, number][] = []): Result {
+export function pictureScene(pic: Picture, more: Partial<Settings>, circuits = false): Scene {
   const set: Settings = { ...structuredClone(DEFAULT_SETTINGS), image: pic.id, imageName: pic.name, ...more };
+  return boardScene(pic, set, undefined, circuits);
+}
+
+/** Render one review view of a board already laid out. */
+export function drawView(scene: Scene, closeups: [number, number, number][]): Result {
+  const { set } = scene;
   const t0 = performance.now();
-  const scene = boardScene(pic, set);
   const tally = new Map<string, number[][]>();
   const drawing = render(scene, undefined, tally);
   const planned = planDrawing(drawing.pens, set, scene.cam.layout);
   const ms = performance.now() - t0;
-  const t = scene.target;
+  const t = remapTarget(scene.target, set);
   const cov = coverage(drawing.pens, { x0: t.x0, y0: t.y0, cell: TARGET_CELL, W: t.W, H: t.H }, set.penWidth, set.mono);
   const like = likeness(cov, t, set, t.paper - t.dark).likeness;
   const ink: Record<string, number> = {};
@@ -42,9 +48,10 @@ export function drawPicture(pic: Picture, more: Partial<Settings>, closeups: [nu
     ink[name] = Math.round(mm);
   }
   const [W, H] = scene.cam.sheet;
-  const sheet = paint(drawing.pens, set.pens, set.penWidth, 4, [0, 0, W, H]);
-  const close = closeups.map(([cx, cy, size]) => paint(drawing.pens, set.pens, set.penWidth, 14, [cx - size / 2, cy - size / 3, cx + size / 2, cy + size / 3]));
-  return { scene, svg: planned.svg, ms, likeness: like.score, ssim: like.ssim, counts: { ...drawing.counts }, ink, sheet, closeups: close, plan: planPng(scene), squint: squintPng(scene, cov) };
+  const colours = set.mono ? set.pens.map(() => '#000000') : set.pens;
+  const sheet = paint(drawing.pens, colours, set.penWidth, 4, [0, 0, W, H]);
+  const close = closeups.map(([cx, cy, size]) => paint(drawing.pens, colours, set.penWidth, 14, [cx - size / 2, cy - size / 3, cx + size / 2, cy + size / 3]));
+  return { scene, stats: planned.stats, svg: planned.svg, ms, likeness: like.score, ssim: like.ssim, counts: { ...drawing.counts }, ink, sheet, closeups: close, plan: planPng(scene), squint: squintPng({ ...scene, target: t }, cov) };
 }
 
 /** Zone colours for the plan view, bare to power. */
@@ -73,6 +80,17 @@ function planPng(scene: Scene): Buffer {
       const b = (y * W * 2 + W + x) * 4;
       png.data.set([Math.round(255 - (255 - c[0]) * f), Math.round(255 - (255 - c[1]) * f), Math.round(255 - (255 - c[2]) * f), 255], b);
     }
+  for(const g of board.assemblies ?? []) for(const c of g.connections) for(const pts of topPaths(c)) {
+    for(let i=2;i<pts.length;i+=2) {
+      const ax=cam.sx(pts[i-2],pts[i-1])*ppm,ay=cam.sy(pts[i-2],pts[i-1],0)*ppm;
+      const bx=cam.sx(pts[i],pts[i+1])*ppm,by=cam.sy(pts[i],pts[i+1],0)*ppm;
+      const steps=Math.max(1,Math.ceil(Math.hypot(bx-ax,by-ay)));
+      for(let j=0;j<=steps;j++) {
+        const x=Math.floor(ax+(bx-ax)*j/steps),y=Math.floor(ay+(by-ay)*j/steps);
+        if(x>=0 && x<W && y>=0 && y<H) png.data.set([30,37,40,255],(y*png.width+W+x)*4);
+      }
+    }
+  }
   return PNG.sync.write(png);
 }
 

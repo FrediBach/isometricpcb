@@ -24,11 +24,13 @@ pinClock();
 const OUT = path.resolve(import.meta.dirname, '../out');
 mkdirSync(OUT, { recursive: true });
 
-type Case = { id: string; what: string; picture: () => Picture; more: Partial<Settings> };
+type Case = { circuits?: boolean; id: string; what: string; picture: () => Picture; more: Partial<Settings> };
 
 const CASES: Case[] = [
   { id: 'astronaut', what: 'The app as it opens, with the photograph the labs use', picture: () => fixturePicture('astronaut'), more: {} },
   { id: 'logo-preserve', what: 'A transparent logo with its empty space kept blank', picture: () => fixturePicture('logo'), more: { imagePreserveSpace: true } },
+  { id: 'circuit-art', circuits: true, what: 'Block lettering carried by components and copper', picture: () => fixturePicture('typographic-art'), more: { zoom: 4.55, bearing: 0, tilt: 70, imageFit: 'fit', boardName: 'PCB', pour: false } },
+  { id: 'circuit-wallpaper', circuits: true, what: 'Crossing diagonal buses at print size', picture: () => fixturePicture('lines-wallpaper'), more: { zoom: 1, bearing: 0, tilt: 70, imageFit: 'fit', boardName: 'PCB' } },
   { id: 'gradient-fill', what: 'A gradient on a board running past the sheet, square on', picture: PICTURES.gradient, more: { boardEdge: false, bearing: 0 } },
   { id: 'disc-vintage', what: 'Through-hole parts: DIP chips, axial resistors, radial capacitors', picture: PICTURES.disc, more: { era: 1, zoom: 3 } },
   { id: 'cross-panels', what: 'Bright lines as buses, over two sheets, humanized', picture: PICTURES.cross, more: { panelCols: 2, humanize: 0.5, contours: 1 } },
@@ -39,7 +41,7 @@ type Sheet = { svg: string; pens: number[][][]; sheet: [number, number]; likenes
 function draw(c: Case): Sheet {
   const pic = c.picture();
   const set: Settings = { ...structuredClone(DEFAULT_SETTINGS), image: pic.id, imageName: pic.name, ...c.more };
-  const scene = boardScene(pic, set);
+  const scene = boardScene(pic, set, undefined, c.circuits);
   const tally = new Map<string, number[][]>();
   const drawing = render(scene, undefined, tally);
   const { svg } = planDrawing(drawing.pens, set, scene.cam.layout);

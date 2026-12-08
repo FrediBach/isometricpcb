@@ -9,7 +9,7 @@ import type { Picture } from '@/picture';
 import { hash, patch } from '@/rng';
 
 /** A checked-in photograph or transparent logo with a stable content id. */
-export function fixturePicture(name: 'astronaut' | 'logo'): Picture {
+export function fixturePicture(name: 'astronaut' | 'logo' | 'typographic-art' | 'lines-wallpaper'): Picture {
   const { width: w, height: h, data } = PNG.sync.read(readFileSync(new URL(`../../lab/images/${name}.png`, import.meta.url)));
   const id = createHash('sha256').update(`${w}x${h}:`).update(data).digest('hex').slice(0, 16);
   return { id, name, w, h, rgba: new Uint8ClampedArray(data) };

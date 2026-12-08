@@ -166,6 +166,19 @@ function shape(kind: string, size: readonly number[]): Foot {
       const pads: LocalPad[] = [-1, 1].flatMap((sa) => [-1, 1].map((sb) => ({ a: sa * (S / 2 + 0.6), b: sb * (S / 2 - 1.2), ha: 0.6, hb: 0.5, role: (sb < 0 ? 'sig' : 'gnd') as Pad['role'] })));
       return { prefix: 'SW', hl: S / 2 + 1.3, hw: S / 2 + 0.3, h: H, pads };
     }
+    case 'sip': {
+      const n = size[0];
+      return { prefix: 'RN', hl: n * 1.27, hw: 1.3, h: 4.2, pads: row(n, 2.54, 0, 0.75) };
+    }
+    case 'dip-switch': {
+      const n = size[0];
+      return { prefix: 'SW', hl: n * 1.27, hw: 4.6, h: 3.8, pads: [...row(n, 2.54, -3.81, 0.8, 'sig', [0, -1]), ...row(n, 2.54, 3.81, 0.8, 'sig', [0, 1])] };
+    }
+    case 'trimmer':
+      return { prefix: 'RV', hl: 3.8, hw: 3.3, h: 4.5, pads: row(3, 2.54, -2.54, 0.7, 'sig', [0, -1]) };
+    case 'toroid':
+      return { prefix: 'L', hl: 5.6, hw: 4.9, h: 4.2, pads: two(5.4, 4.5, 0.8, 0.8, 4.8, ['sig', 'pwr'], true) };
+
     case 'header': {
       const [cols, rows] = size;
       const pads = Array.from({ length: rows }, (_, r) => row(cols, 2.54, (r - (rows - 1) / 2) * 2.54, 0.8)).flat();

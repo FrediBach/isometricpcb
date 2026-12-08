@@ -8,9 +8,15 @@
  * See docs/board-rules.md.
  */
 import { CORE, LOGIC, PASSIVES, POUR, POWER, TRACES, axes, cellAt, type Board, type Pad, type Part, type Plan } from './board';
-import { CHIPS, GULLS, footprint, BEAD, CAP, LED, RES, type ChipSize, type Gull } from './footprints';
+import { CHIPS, GULLS, footprint, BEAD, CAP, LED, RES, type ChipSize, type Foot, type Gull } from './footprints';
 import { hash, sequence } from './rng';
 import type { Settings } from './settings';
+
+import { assemble } from './circuits';
+import type { Assembly } from './recipes';
+import type { Camera } from './camera';
+import { toneAt, type Target } from './image-read';
+import type { Flow } from './route';
 
 const GRID = 1.27;
 /** Occupancy cells, mm. */
@@ -52,10 +58,39 @@ const snap = (v: number) => Math.round(v / GRID) * GRID;
 const zoneMask = (zones: number[]) => zones.reduce((m, z) => m | (1 << z), 0);
 const inZones = (mask: number, zone: number) => zone >= 0 && ((mask >> zone) & 1) === 1;
 
-export type Placement = { parts: Part[]; pads: Pad[]; holes: Board['holes']; fiducials: [number, number][] };
+export type Placement = { assemblies: Assembly[]; parts: Part[]; pads: Pad[]; holes: Board['holes']; fiducials: [number, number][] };
+
+/** Bind a footprint and its pad exits to board indices after its placement has been accepted. */
+export function addPart(
+  parts: Part[],
+  pads: Pad[],
+  s: Spec,
+  x: number,
+  y: number,
+  rot: Part['rot'],
+  boardSeed: number,
+  fill: number,
+  f: Foot = footprint(s.kind, s.size)
+): Part {
+  const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
+  const i = parts.length;
+  const seed = Math.floor(hash(Math.round(x * 100), Math.round(y * 100), boardSeed, 4021) * 1e9);
+  const part: Part = { kind: s.kind, ref: '', x, y, rot, cx, cy, h: f.h, seed, size: s.size, label: s.label, sink: s.sink, pads: [], fill };
+  const [ux, uy, vx, vy] = axes(rot);
+  for (const p of f.pads) {
+    const px = x + ux * p.a + vx * p.b,
+      py = y + uy * p.a + vy * p.b;
+    const [hx, hy] = rot % 2 ? [p.hb, p.ha] : [p.ha, p.hb];
+    const out = p.out ? ([ux * p.out[0] + vx * p.out[1], uy * p.out[0] + vy * p.out[1]] as [number, number]) : undefined;
+    part.pads.push(pads.length);
+    pads.push({ x: px, y: py, hx, hy, round: p.round, net: 0, part: i, role: p.role, out });
+  }
+  parts.push(part);
+  return part;
+}
 
 /** Lay out the parts of a board over its plan. */
-export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean): Placement {
+export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean, guidance?: { cam: Camera; flow: Flow; target: Target; measure?: (placed: Placement) => Float32Array }): Placement {
   const occ = new Occupancy(hw, hh);
   const rnd = sequence(set.seed * 7919 + 17);
   const parts: Part[] = [];
@@ -97,20 +132,18 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     if (x0 < -hw + margin || x1 > hw - margin || y0 < -hh + margin || y1 > hh - margin) return null;
     if (!occ.free(x0, y0, x1, y1)) return null;
     if (allowed && share(x0, y0, x1, y1, allowed) < (opts.need ?? need)) return null;
-    occ.take(x0, y0, x1, y1);
-    const i = parts.length;
-    const seed = Math.floor(hash(Math.round(x * 100), Math.round(y * 100), set.seed, 4021) * 1e9);
-    const part: Part = { kind: s.kind, ref: '', x, y, rot, cx, cy, h: f.h, seed, size: s.size, label: s.label, sink: s.sink, pads: [], fill: fillAt(x, y) };
-    const [ux, uy, vx, vy] = axes(rot);
-    for (const p of f.pads) {
-      const px = x + ux * p.a + vx * p.b, py = y + uy * p.a + vy * p.b;
-      const [hx, hy] = rot % 2 ? [p.hb, p.ha] : [p.ha, p.hb];
-      const out = p.out ? ([ux * p.out[0] + vx * p.out[1], uy * p.out[0] + vy * p.out[1]] as [number, number]) : undefined;
-      part.pads.push(pads.length);
-      pads.push({ x: px, y: py, hx, hy, round: p.round, net: 0, part: i, role: p.role, out });
+    if (guidance) {
+      const { cam, target } = guidance;
+      for (const z of [0, f.h * set.heightScale])
+        for (const dx of [-cx + 0.2, 0, cx - 0.2])
+          for (const dy of [-cy + 0.2, 0, cy - 0.2]) {
+            const tone = toneAt(target, cam.sx(x + dx, y + dy), cam.sy(x + dx, y + dy, z));
+            if (tone === null || tone > 0.98) return null;
+          }
     }
-    parts.push(part);
-    return part;
+
+    occ.take(x0, y0, x1, y1);
+    return addPart(parts,pads,s,x,y,rot,set.seed,fillAt(x,y),f);
   };
 
   const label = (lines: number) => {
@@ -145,6 +178,22 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       }
     }
   }
+
+  const assemblies = guidance
+    ? assemble(
+        plan,
+        guidance.cam,
+        set,
+        guidance.flow,
+        guidance.target,
+        (x0, y0, x1, y1) => x0 >= -hw + EDGE && y0 >= -hh + EDGE && x1 <= hw - EDGE && y1 <= hh - EDGE && occ.free(x0, y0, x1, y1),
+        (x0, y0, x1, y1) => occ.take(x0, y0, x1, y1),
+        (s) => addPart(parts, pads, s, s.x, s.y, s.rot, set.seed, fillAt(s.x, s.y)),
+        parts,
+        pads,
+        guidance.measure ? (groups) => guidance.measure!({ parts, pads, holes, fiducials, assemblies: groups }) : undefined
+      )
+    : [];
 
   // Connectors along the edges where the block behind them is busy.
   if (edge) {
@@ -427,5 +476,5 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     counts.set(prefix, n);
     parts[i].ref = `${prefix}${n}`;
   }
-  return { parts, pads, holes, fiducials };
+  return { parts, pads, holes, fiducials, assemblies };
 }

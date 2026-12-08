@@ -2,6 +2,9 @@ import { PALETTES } from '../palettes';
 import { DEFAULT_SETTINGS, LAYERS, PEN_COUNT, SHEETS, type Settings } from '../settings';
 import { PANEL_GAP_MAX, PANELS_MAX } from '../panels';
 
+/** Whether this tab uses the circuit-art review layout. */
+export const circuitPreview = () => new URLSearchParams(location.search).get('circuits') === '1';
+
 const STORE = 'isometricpcb:settings';
 
 /** The zoom slider's range: from a board drawn at its real size to eight times it. */

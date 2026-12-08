@@ -20,6 +20,8 @@ const opt = (name, def) => {
   return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : def;
 };
 const name = opt('name', 'latest');
+const sampleOnly = argv.includes('--samples');
+const circuits = argv.includes('--circuits');
 const outDir = path.join(here, 'out', name);
 mkdirSync(outDir, { recursive: true });
 const parse = (v) => (v === 'true' ? true : v === 'false' ? false : Number.isFinite(Number(v)) && v !== '' ? Number(v) : v);
@@ -31,16 +33,55 @@ const images = (opt('images', '') || readdirSync(dir).filter((f) => f.endsWith('
 const server = await createServer({ root, configFile: false, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false }, resolve: { alias: { '@': path.join(root, 'src') } } });
 const runner = createServerModuleRunner(server.environments.ssr, { hmr: false });
 const lab = await runner.import(path.join(here, 'lab.ts'));
-for (const image of images) {
+if (sampleOnly) {
+  const {samples,drawSample} = await runner.import(path.join(here,'samples.ts'));
+  const tones=[];
+  for(const recipe of samples()) for(const zoom of [1,4.55]) {
+    const sample=drawSample(recipe,zoom);
+    const file=path.join(outDir,recipe.name.replaceAll(' ','-')+'-'+zoom);
+    writeFileSync(file+'.svg',sample.svg);
+    writeFileSync(file+'.png',sample.sheet);
+    tones.push({recipe:recipe.name,zoom,tone:sample.tone});
+  }
+  writeFileSync(path.join(outDir,'sample-tones.json'),JSON.stringify(tones,null,2));
+}
+for (const image of sampleOnly ? [] : images) {
   const pic = lab.pictureFile(path.join(dir, `${image}.png`), image);
-  const r = lab.drawPicture(pic, more, closeups);
-  writeFileSync(path.join(outDir, `${image}.svg`), r.svg);
-  writeFileSync(path.join(outDir, `${image}.png`), r.sheet);
-  writeFileSync(path.join(outDir, `${image}-plan.png`), r.plan);
-  writeFileSync(path.join(outDir, `${image}-squint.png`), r.squint);
-  r.closeups.forEach((b, i) => writeFileSync(path.join(outDir, `${image}-close-${i + 1}.png`), b));
-  const ink = Object.entries(r.ink).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ');
-  console.log(`${image}: ${Math.round(r.ms)} ms, likeness ${(r.likeness * 100).toFixed(1)}, ssim ${r.ssim.toFixed(3)}, ${JSON.stringify(r.counts)}, board ${(r.scene.board.hw * 2).toFixed(0)}×${(r.scene.board.hh * 2).toFixed(0)} mm\n  ink: ${ink}`);
+  const preset = image === 'typographic-art' || image === 'lines-wallpaper'
+    ? { sheet: 'a3', landscape: true, bearing: 0, tilt: 70, zoom: image === 'typographic-art' ? 4.55 : 1, penWidth: 0.35, imageFit: 'fit', boardName: 'PCB' } : image === 'logo' ? { imagePreserveSpace: true } : {};
+  const start = performance.now();
+  const scene = lab.pictureScene(pic, { ...preset, ...more }, circuits);
+  const layoutMs = performance.now() - start;
+  if (circuits) {
+    const board=scene.board;
+    const terminal=k=>{
+      const p=board.parts[board.pads[k].part];
+      return p.ref+'.'+(p.pads.indexOf(k)+1);
+    };
+    const assemblies=board.assemblies.map(g=>({
+      kind:g.kind,parts:g.parts.map(k=>board.parts[k].ref),ports:g.ports.map(terminal),
+      nets:g.connections.map(c=>({signal:c.signal,from:terminal(c.from),to:terminal(c.to),net:board.pads[c.from].net,bridge:c.bridge}))
+    }));
+    const unresolved=board.routingReport?.unresolved.map(pair=>pair.map(terminal)) ?? [];
+    writeFileSync(path.join(outDir,image+'-connections.json'),JSON.stringify({assemblies,unresolved},null,2));
+  }
+  const crops = closeups.length ? closeups : [[145, 145, 64], [240, 145, 64]];
+  const views = [['', {}], ['-no-pour', { pour: false }], ['-structure', {
+    pour: false, shadows: false, shadeWalls: false, topHatch: false, silkscreen: false, marginalia: false, frame: false,
+  }]];
+  for (const [suffix, settings] of views) {
+    const r = lab.drawView({ ...scene, set: { ...scene.set, ...settings } }, crops);
+    const file = path.join(outDir, image + suffix);
+    writeFileSync(file + '.svg', r.svg);
+    writeFileSync(file + '.png', r.sheet);
+    if (!suffix) writeFileSync(file + '-plan.png', r.plan);
+    writeFileSync(file + '-squint.png', r.squint);
+    r.closeups.forEach((b, i) => writeFileSync(file + '-close-' + (i + 1) + '.png', b));
+    const { lifts, ink, seconds } = r.stats;
+    writeFileSync(file + '.json', JSON.stringify({ layoutMs, groups: scene.board.assemblies?.map(g => ({ kind: g.kind, connections: g.connections.length })), renderMs: r.ms, likeness: r.likeness, counts: r.counts, featureMm: r.ink, lifts, ink, seconds }, null, 2));
+    const features = Object.entries(r.ink).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ');
+    console.log(`${image}${suffix}: ${Math.round(r.ms)} ms, likeness ${(r.likeness * 100).toFixed(1)}, ssim ${r.ssim.toFixed(3)}, ${JSON.stringify(r.counts)}, board ${(r.scene.board.hw * 2).toFixed(0)}×${(r.scene.board.hh * 2).toFixed(0)} mm\n  ink: ${features}`);
+  }
 }
 await runner.close();
 await server.close();

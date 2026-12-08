@@ -29,6 +29,7 @@ export function PlanLayer({ plan, sheet }: { plan: PlanView; sheet: [number, num
   return (
     <svg aria-hidden className="pointer-events-none absolute inset-0 size-full mix-blend-multiply" viewBox={`0 0 ${sheet[0]} ${sheet[1]}`}>
       <image href={url} width={1} height={1} preserveAspectRatio="none" style={{ imageRendering: 'pixelated' }} transform={`matrix(${m.join(' ')})`} />
+      {plan.circuits && <path d={plan.circuits.paths} fill="none" stroke="currentColor" strokeWidth={0.55} />}
     </svg>
   );
 }
@@ -47,6 +48,7 @@ export function PlanLegend({ plan }: { plan: PlanView }) {
           </li>
         ))}
       </ul>
+      {plan.circuits && <p className="mt-2 border-t pt-2 text-xs">{plan.circuits.groups} connected groups · {plan.circuits.connections} pad connections · {plan.circuits.changes} via pairs</p>}
     </div>
   );
 }

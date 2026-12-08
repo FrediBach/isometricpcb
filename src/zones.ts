@@ -50,8 +50,8 @@ function structureCost(l: number, busy: number, coh: number, tone: number): numb
 }
 
 /** Lay out the board's plan over its half sizes `hw`, `hh` to match the image. */
-export function planBoard(hw: number, hh: number, cam: Camera, target: Target, set: Pick<Settings, 'zoom' | 'likeness' | 'blockSize'>): Plan {
-  const cell = cellSize(set.zoom, set.blockSize);
+export function planBoard(hw: number, hh: number, cam: Camera, target: Target, set: Pick<Settings, 'zoom' | 'likeness' | 'blockSize'>, circuits = false): Plan {
+  const cell = cellSize(set.zoom, circuits ? set.blockSize * (1-0.75*set.likeness) ** 2 : set.blockSize);
   const W = Math.max(1, Math.ceil((hw * 2) / cell)), H = Math.max(1, Math.ceil((hh * 2) / cell));
   const x0 = -(W * cell) / 2, y0 = -(H * cell) / 2;
   const n = W * H;
@@ -92,7 +92,7 @@ export function planBoard(hw: number, hh: number, cam: Camera, target: Target, s
   // Edges are thin: a cell a third crossed by them is already busy.
   for (let k = 0; k < n; k++) busy[k] = Math.min(1, busy[k] * 3);
 
-  const mats = materials(set.zoom);
+  const mats = materials(set.zoom, circuits);
   const L = ZONES.length;
   const data = new Float32Array(n * L);
   for (let k = 0; k < n; k++) {

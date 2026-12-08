@@ -7,6 +7,7 @@
  * the routing blocks, following the image's lines as Contours asks. See docs/board-rules.md.
  */
 import { POUR, TRACES, BARE, cellAt, type Pad, type Part, type Plan, type Trace, type Via } from './board';
+import { topPaths, type Assembly } from './recipes';
 import { CAP } from './footprints';
 import { hash, sequence } from './rng';
 import type { Settings } from './settings';
@@ -24,7 +25,8 @@ const VIA: [number, number] = [0.6, 0.3];
 /** Where image lines run across the board: a unit direction and how clearly, per plan cell. */
 export type Flow = { dx: Float32Array; dy: Float32Array; strength: Float32Array };
 
-export type Routed = { traces: Trace[]; vias: Via[] };
+export type RoutingReport = { completed: [number,number][]; unresolved: [number,number][] };
+export type Routed = { traces: Trace[]; vias: Via[]; routingReport?: RoutingReport };
 
 /** The routing grid: which net owns each cell, or -1 where nothing may go. */
 class Grid {
@@ -195,7 +197,7 @@ function dirOf(v?: [number, number]): number {
 }
 
 /** Wire up the placed parts and lay buses down the routing blocks. */
-export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes: { x: number; y: number; ring: number }[], plan: Plan, set: Settings, flow?: Flow): Routed {
+export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes: { x: number; y: number; ring: number }[], plan: Plan, set: Settings, flow?: Flow, assemblies: Assembly[] = [], keepClear?: (x: number, y: number) => boolean): Routed {
   const p = Math.max(0.3, Math.round(Math.min(1, 1.5 / set.zoom) * 20) / 20);
   const grid = new Grid(hw, hh, p);
   const rnd = sequence(set.seed * 104729 + 3);
@@ -235,12 +237,41 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       padCells[k].push(cj * grid.W + ci);
     }
   });
+  // Open the pad's outward edge through the clearance rim of its own courtyard.
+  // The body stays blocked. Copper is committed only when the subsequent search succeeds.
+  if (keepClear)
+    for (const pad of pads) {
+      const part = parts[pad.part];
+      let out = pad.out;
+      if (!out && ['chip', 'crystal', 'diode', 'can', 'coin'].includes(part.kind)) {
+        const dx = pad.x - part.x,
+          dy = pad.y - part.y;
+        if (Math.abs(dx) + Math.abs(dy) > 0.1) out = Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)];
+      }
+      if (!out) continue;
+      const [dx, dy] = out;
+      const extent = dx ? part.cx : part.cy;
+      const reach = extent - (dx * (pad.x - part.x) + dy * (pad.y - part.y));
+      for (let d = 0; d <= reach + p / 2; d += p / 3) {
+        const i = grid.i(pad.x + dx * d),
+          j = grid.j(pad.y + dy * d);
+        if (i < 0 || i >= grid.W || j < 0 || j >= grid.H) continue;
+        const x = grid.x(i),
+          y = grid.y(j),
+          c = j * grid.W + i;
+        if (Math.abs(x) >= hw - edge || Math.abs(y) >= hh - edge || Math.abs(x - part.x) > part.cx || Math.abs(y - part.y) > part.cy) continue;
+        if (grid.owner[c] === -1 && !keepClear(x, y)) grid.owner[c] = 0;
+      }
+    }
+
   // Routing blocks are cheap to cross and bare board dear, so traces gather where the image is busy.
   for (let j = 0; j < grid.H; j++)
     for (let i = 0; i < grid.W; i++) {
       const c = cellAt(plan, grid.x(i), grid.y(j));
       const z = c < 0 ? BARE : plan.zone[c];
-      grid.cost[j * grid.W + i] = z === TRACES ? 0.75 : z === BARE ? 1.6 - 0.4 * (c < 0 ? 0 : plan.fill[c]) : z === POUR ? 1.3 : 1;
+      const k=j*grid.W+i;
+      if(keepClear && !grid.owner[k] && keepClear(grid.x(i),grid.y(j))) grid.owner[k]=-1;
+      grid.cost[k] = z === TRACES ? 0.75 : z === BARE ? 1.6 - 0.4 * (c < 0 ? 0 : plan.fill[c]) : z === POUR ? 1.3 : 1;
     }
 
   const used = new Uint8Array(pads.length);
@@ -271,6 +302,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   };
   const reachOf = (dist: number) => Math.ceil((3 + dist * 0.35) / p);
 
+  const routingReport:RoutingReport | undefined = keepClear ? {completed:[],unresolved:[]} : undefined;
   /** Wire pad a to pad b. */
   const connect = (a: number, b: number, width = SIGNAL): boolean => {
     const A = pads[a], Bp = pads[b];
@@ -280,7 +312,8 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     if (start === undefined) return false;
     const r = width >= 0.45 ? 1 : 0;
     const path = grid.search(start, dirOf(A.out), net, to, [Bp.x, Bp.y], r, reachOf(Math.hypot(A.x - Bp.x, A.y - Bp.y)));
-    if (!path) return false;
+    if (!path) { routingReport?.unresolved.push([a,b]);return false; }
+    routingReport?.completed.push([a,b]);
     lay(path, net, width, r, [A.x, A.y], [Bp.x, Bp.y]);
     grid.join(net, to);
     used[a] = used[b] = 1;
@@ -345,16 +378,79 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   const isChip = (part: Part) => part.kind !== 'chip' && part.kind !== 'axial' && part.kind !== 'disc' && part.kind !== 'tp';
   const keep = (salt: number, k: number, share: number) => hash(k, set.seed, salt) < share * amount;
 
+  // Place the copper reserved with each assembly before discretionary routing.
+  const bound = new Uint8Array(pads.length);
+  for (const group of assemblies)
+    for (const c of group.connections) {
+      grid.join(pads[c.from].net, pads[c.to].net);
+      bound[c.from] = bound[c.to] = used[c.from] = used[c.to] = 1;
+      for (let i = 2; i < c.pts.length; i += 2) {
+        const x = c.pts[i - 2],
+          y = c.pts[i - 1],
+          dx = c.pts[i] - x,
+          dy = c.pts[i + 1] - y;
+        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (p * 0.45)));
+        const r = c.width / 2 + 0.22;
+        for (let j = 0; j <= steps; j++) {
+          const px = x + (dx * j) / steps,
+            py = y + (dy * j) / steps;
+          grid.block(px - r, py - r, px + r, py + r);
+        }
+      }
+      routingReport?.completed.push([c.from, c.to]);
+      const net = pads[c.from].net;
+      if (c.bridge) {
+        const [ax, ay, bx, by] = c.bridge;
+        for (const [x, y] of [
+          [ax, ay],
+          [bx, by],
+        ])
+          vias.push({ x, y, d: VIA[0], drill: VIA[1], net });
+      }
+      for (const pts of topPaths(c)) traces.push({ pts, width: c.width, net });
+    }
+
+  for (let i = 0; i < bound.length; i++) if (bound[i]) for (const c of padCells[i]) grid.owner[c] = -1;
+
+  // Join spare ports of neighbouring assemblies before discretionary fan-outs occupy their exits.
+  if (assemblies.length) {
+    const bins = new Map<string, { pad: number; group: number }[]>();
+    const reach = 8;
+    assemblies.forEach((g, group) => {
+      for (const k of g.ports) {
+        const a = pads[k],
+          i = Math.floor(a.x / reach),
+          j = Math.floor(a.y / reach);
+        let best = -1,
+          dist = reach;
+        for (let u = i - 1; u <= i + 1; u++)
+          for (let v = j - 1; v <= j + 1; v++)
+            for (const q of bins.get(u + ',' + v) ?? []) {
+              const b = pads[q.pad],
+                d = Math.hypot(a.x - b.x, a.y - b.y);
+              if (q.group === group || used[q.pad] || a.role !== b.role || d >= dist) continue;
+              best = q.pad;
+              dist = d;
+            }
+        if (best >= 0 && connect(k, best)) continue;
+        const key = i + ',' + j;
+        const bin = bins.get(key) ?? [];
+        bin.push({ pad: k, group });
+        bins.set(key, bin);
+      }
+    });
+  }
+
   // Decoupling: each capacitor's supply end to the nearest supply pin of a chip, its other end to a via.
   parts.forEach((part, pi) => {
     const cap = (part.kind === 'chip' && part.size[3] === CAP) || part.kind === 'disc' || part.kind === 'can' || part.kind === 'radial';
-    if (!cap || part.pads.length < 2 || !keep(6101, pi, 0.95)) return;
+    if (bound[part.pads[0]] || bound[part.pads[1]] || !cap || part.pads.length < 2 || !keep(6101, pi, 0.95)) return;
     const [pp, gp] = part.pads;
     let best = -1, bd = 9;
     parts.forEach((q) => {
       if (!isChip(q)) return;
       for (const k of q.pads) {
-        if (pads[k].role !== 'pwr') continue;
+        if (bound[k] || pads[k].role !== 'pwr') continue;
         const d = Math.hypot(pads[k].x - pads[pp].x, pads[k].y - pads[pp].y);
         if (d < bd) [best, bd] = [k, d];
       }
@@ -439,7 +535,12 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       const g = cellOf(x, y);
       if (g >= 0 && grid.open(g, 2, gnd)) via(x, y, gnd, 0);
     }
-  return { traces, vias };
+  if (assemblies.length) {
+    for (const pad of pads) pad.net = grid.root(pad.net);
+    for (const trace of traces) trace.net = grid.root(trace.net);
+    for (const v of vias) v.net = grid.root(v.net);
+  }
+  return { traces, vias, routingReport };
 }
 
 /** Buses of parallel traces down each routing block, from a row of vias to another. */

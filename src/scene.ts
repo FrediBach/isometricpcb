@@ -4,12 +4,13 @@
  * (`board.ts`), zoned into functional blocks to match the target (`zones.ts`), populated
  * (`place.ts`), routed (`route.ts`) and lettered (`silk.ts`). See docs/architecture.md.
  */
-import { ASPECT, boardOutline, boardSize, THICKNESS, type Board, type Plan } from './board';
+import { cellAt, LOGIC, POUR, POWER, CORE, ASPECT, boardOutline, boardSize, THICKNESS, type Board, type Plan } from './board';
+import { topPaths } from './recipes';
 import { fitImage, toImage } from './image-fit';
 import { Camera } from './camera';
-import { readImage, type Lay, type Target } from './image-read';
+import { readImage, toneAt, type Lay, type Target } from './image-read';
 import type { Picture } from './picture';
-import { place } from './place';
+import { place, type Placement } from './place';
 import { route, type Flow } from './route';
 import { boardName, DEFAULT_SETTINGS, type Settings } from './settings';
 import { silkscreen } from './silk';
@@ -31,17 +32,18 @@ let read: { key: string; target: Target } | null = null;
 let laid: { key: string; board: Board } | null = null;
 
 /** Lay out the board for a picture, reusing the last target and layout where the settings allow. */
-export function boardScene(pic: Picture, set: Settings, note: (text: string) => void = () => {}): Scene {
+export function boardScene(pic: Picture, set: Settings, note: (text: string) => void = () => {}, circuits = false): Scene {
   const cam = new Camera(set);
   const size = boardSize(cam, set, set.boardEdge ? boardAspect(pic) : undefined);
-  const lookKey = keyOf(pic, set, LOOK);
+  const layoutSet = circuits ? {...set,pour:true,mono:false} : set;
+  const lookKey = keyOf(pic, layoutSet, LOOK);
   if (read?.key !== lookKey) {
     note('Reading the image');
-    read = { key: lookKey, target: readImage(pic, { ...set, pens: DEFAULT_SETTINGS.pens, customBackground: false }, cam.rect, set.boardEdge ? onBoard(cam, pic, size, set) : undefined) };
+    read = { key: lookKey, target: readImage(pic, { ...layoutSet, pens: DEFAULT_SETTINGS.pens, customBackground: false }, cam.rect, set.boardEdge ? onBoard(cam, pic, size, set) : undefined) };
   }
   const target = read.target;
-  const layoutKey = keyOf(pic, set, LAYOUT);
-  if (laid?.key !== layoutKey) laid = { key: layoutKey, board: layout(cam, target, set, note, undefined, size) };
+  const layoutKey = keyOf(pic, layoutSet, LAYOUT) + circuits;
+  if (laid?.key !== layoutKey) laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits) };
   return { set, cam, target, board: laid.board };
 }
 
@@ -69,30 +71,112 @@ export function onBoard(cam: Camera, pic: Pick<Picture, 'w' | 'h'>, [hw, hh]: [n
 }
 
 /** The board itself, from the target. `force` can change the plan before anything is placed (the calibration lab's hook). */
-export function layout(cam: Camera, target: Target, set: Settings, note: (text: string) => void = () => {}, force?: (plan: Plan) => void, size = boardSize(cam, set)): Board {
+export function layout(cam: Camera, target: Target, set: Settings, note: (text: string) => void = () => {}, force?: (plan: Plan) => void, size = boardSize(cam, set), circuits = false): Board {
   const [hw, hh] = size;
   const r = set.boardEdge ? Math.min(set.cornerRadius, hw * 0.3, hh * 0.3) : 0;
   note('Planning the blocks');
-  const plan = planBoard(hw, hh, cam, target, set);
+  const plan = planBoard(hw, hh, cam, target, set, circuits);
   force?.(plan);
   const flow = flowOf(cam, target, plan);
-  const populate = (): Board => {
-    const placed = place(hw, hh, plan, set, set.boardEdge);
-    const routed = route(hw, hh, placed.parts, placed.pads, placed.holes, plan, set, flow);
-    const silk = silkscreen(hw, hh, placed.parts, plan, boardName(set), set.seed, set.zoom, set.designators);
-    return { hw, hh, r, thickness: THICKNESS, edge: set.boardEdge, outline: boardOutline(hw, hh, r), plan, ...placed, ...routed, pour: [], ...silk };
+  const canonical = circuits
+    ? {
+        pens: DEFAULT_SETTINGS.pens,
+        mono: false,
+        customLayerPens: false,
+        customBackground: false,
+        shadows: true,
+        topHatch: true,
+        shadeWalls: true,
+        leads: true,
+        silkscreen: true,
+        sunAngle: DEFAULT_SETTINGS.sunAngle,
+        sunHeight: DEFAULT_SETTINGS.sunHeight,
+        imageHatching: DEFAULT_SETTINGS.imageHatching,
+      }
+    : {};
+  const quiet: Settings = { ...set, ...canonical, frame: false, marginalia: false, humanize: 0, imagePreserveSpace: false };
+  const base = { hw, hh, r, thickness: THICKNESS, edge: set.boardEdge, outline: boardOutline(hw, hh, r), plan };
+  const measure = (placed: Placement) => {
+    const traces = placed.assemblies.flatMap((g) =>
+      g.connections.flatMap((c) => {
+        return topPaths(c).map((pts) => ({ pts, width: c.width, net: 0 }));
+      })
+    );
+    const drawing = render({ set: { ...quiet, pour: false }, cam, target, board: { ...base, ...placed, traces, vias: [], silk: [], text: [], pour: [] } });
+    return drawnTone(drawing.pens, target, quiet);
   };
+  const populate = (): Board => {
+    const placed = place(hw, hh, plan, set, set.boardEdge, circuits ? { cam, flow, target, measure } : undefined);
+    const routed = route(
+      hw,
+      hh,
+      placed.parts,
+      placed.pads,
+      placed.holes,
+      plan,
+      set,
+      flow,
+      placed.assemblies,
+      circuits ? (x, y) => (toneAt(target, cam.sx(x, y), cam.sy(x, y, 0)) ?? 1) > 0.96 : undefined
+    );
+    const silk = silkscreen(hw, hh, placed.parts, plan, boardName(set), set.seed, set.zoom, set.designators);
+    return { ...base, ...placed, ...routed, pour: [], ...silk };
+  };
+
   note('Placing and routing');
   const board = populate();
+  if (circuits) finishPour(board);
   // Draw it, see where it misses the image, and pour copper closer or sparser to match.
   const passes = force || set.likeness <= 0 || !set.pour ? 0 : TUNE_PASSES;
-  const quiet: Settings = { ...set, frame: false, marginalia: false, humanize: 0, imagePreserveSpace: false };
+
   for (let i = 0; i < passes; i++) {
     note(`Matching the image, ${i + 1} of ${passes}`);
     const drawing = render({ set: quiet, cam, target, board });
     retune(plan, cam, target, drawnTone(drawing.pens, target, quiet), set);
+    if (circuits) finishPour(board);
   }
   return board;
+}
+
+/** Reserve finishing copper for contiguous planes outside routed assembly corridors. */
+function finishPour(board: Board): void {
+  const p = board.plan;
+  const blocked = new Uint8Array(p.zone.length);
+  for (const g of board.assemblies ?? [])
+    for (const c of g.connections)
+      if (Math.hypot(c.pts.at(-2)! - c.pts[0], c.pts.at(-1)! - c.pts[1]) > p.cell * 3)
+        for (let j = 2; j < c.pts.length; j += 2) {
+          const x = c.pts[j - 2],
+            y = c.pts[j - 1],
+            dx = c.pts[j] - x,
+            dy = c.pts[j + 1] - y;
+          const n = Math.ceil((Math.hypot(dx, dy) / p.cell) * 2);
+          for (let i = 0; i <= n && n > 0; i++) {
+            const k = cellAt(p, x + (dx * i) / n, y + (dy * i) / n);
+            if (k >= 0) blocked[k] = 1;
+          }
+        }
+  let sum = 0,
+    area = 0;
+  for (let k = 0; k < p.zone.length; k++) {
+    const z = p.zone[k];
+    const broad =
+      k >= p.W &&
+      k < (p.H - 1) * p.W &&
+      k % p.W > 0 &&
+      k % p.W < p.W - 1 &&
+      [k - 1, k + 1, k - p.W, k + p.W].every((n) => p.weight[n] > 0.5 && p.tone[n] < 0.88);
+    const neighbour =
+      (k % p.W && p.zone[k - 1] === z) || (k >= p.W && p.zone[k - p.W] === z) || (k % p.W < p.W - 1 && p.zone[k + 1] === z) || p.zone[k + p.W] === z;
+    if (blocked[k] || (!broad && (!neighbour || (z !== POUR && z !== POWER && z !== CORE && z !== LOGIC))) || p.weight[k] < 0.5 || p.tone[k] > 0.85)
+      p.pour[k] = 0;
+    else p.pour[k] = Math.min(1.15, p.pour[k]);
+    sum += p.pour[k];
+    if (p.weight[k] > 0) area++;
+  }
+  // The density integral bounds hatch length at this camera's line spacing.
+  const budget = area * 0.42;
+  if (sum > budget) for (let k = 0; k < p.pour.length; k++) p.pour[k] *= budget / sum;
 }
 
 /** How many times a board is drawn and laid out again to match its image. */

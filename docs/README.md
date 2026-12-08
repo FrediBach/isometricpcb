@@ -9,3 +9,9 @@
 - [testing.md](testing.md): unit tests, golden drawings and the labs.
 - [extending.md](extending.md): recipes for a new kind of part, a new setting and a new zone.
 - [ui.md](ui.md): the panel, the preview and its views, the plot dialog.
+
+## Design plans
+
+- [Making the picture out of circuits](circuit-art-plan.md) proposes connected component groups, image-guided placement and routing, and a smaller role for ground hatching.
+
+- [Circuit-art review](circuit-art-review.md) records the preview controls, reproducible drawings and release measurements.
