@@ -22,7 +22,7 @@ export const SIGNAL = 0.2;
 export const POWER_TRACE = 0.5;
 /** A supply branch that can leave a drilled pad on the signal routing grid, in board mm. */
 const SUPPLY_BRANCH = 0.35;
-const THROUGH_HOLE = new Set(['axial', 'disc', 'film', 'radial', 'dip', 'header', 'to92', 'to220', 'sip', 'dip-switch', 'toroid', 'trimmer']);
+const THROUGH_HOLE = new Set(['axial', 'disc', 'film', 'photoresistor', 'seven-segment', 'radial', 'dip', 'header', 'to92', 'to220', 'sip', 'dip-switch', 'toroid', 'trimmer']);
 const VIA: [number, number] = [0.6, 0.3];
 
 /** Where image lines run across the board: a unit direction and how clearly, per plan cell. */
@@ -388,7 +388,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     return true;
   };
 
-  const isChip = (part: Part) => part.kind !== 'chip' && part.kind !== 'axial' && part.kind !== 'disc' && part.kind !== 'film' && part.kind !== 'tp';
+  const isChip = (part: Part) => part.kind !== 'chip' && part.kind !== 'axial' && part.kind !== 'disc' && part.kind !== 'film' && part.kind !== 'photoresistor' && part.kind !== 'tp';
   const keep = (salt: number, k: number, share: number) => hash(k, set.seed, salt) < share * amount;
 
   // Place the copper reserved with each assembly before discretionary routing.

@@ -231,6 +231,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
           : z === CORE
             ? [{ kind: 'rj45', size: [] }, { kind: 'usba', size: [] }, { kind: 'usbc', size: [] }, { kind: 'sdslot', size: [] }]
             : [{ kind: 'usbc', size: [] }, { kind: 'jst', size: [2 + Math.floor(pick * 5)] }, { kind: 'header', size: [4 + Math.floor(pick * 7), 1] }];
+        if (z !== POWER && pick < 1 - era) options.push({ kind: 'ffc', size: [] });
         const s = options[Math.floor(rnd() * options.length)];
         const f0 = footprint(s.kind, s.size);
         let placed: Part | null = null;
@@ -244,7 +245,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
           if (placed) t = c + along + 3;
         } else {
           // Connectors stand out over the edge by a millimetre, their openings facing out.
-          const overhang = s.kind === 'sdslot' || s.kind === 'terminal' || s.kind === 'jst' ? -0.5 : 1;
+          const overhang = s.kind === 'sdslot' || s.kind === 'terminal' || s.kind === 'jst' || s.kind === 'ffc' ? -0.5 : 1;
           const inward = e.reach + overhang - f0.hl;
           const c = t + f0.hw;
           placed = put(s, e.normal[0] * inward + e.along[0] * c, e.normal[1] * inward + e.along[1] * c, e.rot, null, { edge: true });
@@ -391,7 +392,8 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       if (kind < 0.45) {
         // A switching regulator: inductor, chip, diode and capacitors.
         const S = big ? (rnd() < 0.5 ? 12 : 10) : rnd() < 0.5 ? 6.6 : 5;
-        near(x, y, 6, (px, py) => !!(host = put({ kind: 'inductor', size: [S, S * (big ? 0.55 : 0.5)] }, px, py, 0, [POWER, CORE], { need: 0.5 })));
+        const coil: Spec = !old && kind < 0.16 ? { kind: 'drum-inductor', size: [] } : { kind: 'inductor', size: [S, S * (big ? 0.55 : 0.5)] };
+        near(x, y, 6, (px, py) => !!(host = put(coil, px, py, 0, [POWER, CORE], { need: 0.5 })));
         if (!host) continue;
         beside(host, rnd() < 0.5 ? { kind: 'gull', size: [...GULLS['SOIC-8']], label: label(1) } : { kind: 'sot223', size: [], label: label(1) }, [POWER, LOGIC, PASSIVES, CORE], [Math.floor(rnd() * 4), 0, 1, 2, 3], 1);
         beside(host, { kind: 'diode', size: [4.3, 2.6, 2.1] }, [POWER, LOGIC, PASSIVES, CORE], [0, 1, 2, 3], 0.8);
@@ -442,6 +444,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       put({ kind: 'header', size: [4 + 2 * Math.floor(rnd() * 5), 2] }, x, y, rot, [LOGIC, CORE]);
       return;
     }
+    if (pick < 0.12 + 0.1 * era && put({ kind: 'seven-segment', size: [] }, x, y, rot, [LOGIC, CORE])) return;
     const old = era > 0 && rnd() < era;
     const s: Spec = old
       ? { kind: 'dip', size: [8 + 2 * Math.floor(rnd() * 5)], label: label(1) }
@@ -459,6 +462,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const along = L * 1.65 + 0.6, across = W * 2.2 + 0.7;
   rows([PASSIVES], along, across, 5203, (x, y, rot, f) => {
     const r = rnd();
+    if (r >= 0.14 && r < 0.14 + 0.06 * era && put({ kind: 'photoresistor', size: [] }, x, y, rot, [PASSIVES, LOGIC])) return;
     const s: Spec = r < 0.03 ? transistor() : r < 0.06 ? { kind: 'tp', size: [1.5] } : passive(r < 0.1 ? LED : r < 0.14 ? BEAD : hash(Math.round(y * 3), set.seed, 5207) < 0.5 ? RES : CAP, f > 0.75 && rnd() < 0.3 ? '0805' : chip);
     put(s, x, y, ((rot + 1) % 2) as Part['rot'], [PASSIVES, LOGIC]);
   });
@@ -476,9 +480,11 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     if (r < 0.04 * (1 - era)) s = { kind: 'mic', size: [] };
     else if (r < 0.12) s = transistor();
     else if (r < 0.2) s = { kind: 'gull', size: [...GULLS['SOIC-8']], label: label(1) };
+    else if (r < 0.2 + 0.08 * era) s = { kind: 'photoresistor', size: [] };
+    else if (f > 0.5 && r >= 0.28 && r < 0.28 + 0.08 * (1 - era)) s = { kind: 'drum-inductor', size: [] };
     else s = passive(r < 0.6 ? CAP : RES);
     const p = put(s, x, y, rot, [POUR, PASSIVES, LOGIC]);
-    if (p && (s.kind === 'gull' || s.kind === 'mic')) beside(p, passive(CAP), [POUR, PASSIVES, LOGIC], rot ? [1, 3] : [0, 2], 0.5);
+    if (p && (s.kind === 'gull' || s.kind === 'mic' || s.kind === 'drum-inductor')) beside(p, passive(CAP), [POUR, PASSIVES, LOGIC], rot ? [1, 3] : [0, 2], 0.5);
   });
   // A few lone test points and passives on the routing and pour.
   rows([TRACES, POUR], 9, 9, 5309, (x, y, _rot, f) => {

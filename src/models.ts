@@ -362,6 +362,25 @@ export function model(B: Build, p: Part): Solid {
       darkTop(B, body, z, out, [drum], TOP_MM * 1.25);
       break;
     }
+    case 'drum-inductor': {
+      const z = foot.h * k;
+      cylinder(B, p.x, p.y, 3.25, 0, 0.75 * k, { pen: LINEWORK }, out);
+      cylinder(B, p.x, p.y, 2.65, 0.75 * k, 3.75 * k, { pen: LINEWORK }, out);
+      cylinder(B, p.x, p.y, 3.25, 3.75 * k, z, { pen: LINEWORK }, out);
+      darkTop(B, circle(p.x, p.y, 3.25, segments(B, 3.25)), z, out);
+      // One continuous wire winds up the waist between the two ferrite flanges.
+      if (shows(B.cam, LOD.terminal, 0.6 * k)) {
+        const turn = segments(B, 2.65), pts: number[] = [];
+        for (let i = 0; i <= 5 * turn; i++) {
+          const t = 2 * Math.PI * i / turn;
+          pts.push(...P3(f, 2.66 * Math.cos(t), 2.66 * Math.sin(t), (0.75 + 0.6 * i / turn) * k));
+        }
+        lines(out, 'parts', LINEWORK, [pts]);
+      }
+      if (B.set.leads) for (const pad of foot.pads)
+        prism(B, box(f, pad.a, 0, 0.55, 1.2), 0, 0.4 * k, { pen: LINEWORK, layer: 'leads' }, out);
+      break;
+    }
     case 'crystal': {
       const [L, W, H, type] = s;
       if (type === 1) {
@@ -430,6 +449,43 @@ export function model(B: Build, p: Part): Solid {
       marking(B, f, '100N', 3.6, 1.4, foot.h * k, out);
       break;
     }
+    case 'photoresistor': {
+      const z = foot.h * k;
+      const disc = circle(p.x, p.y, 2.5, segments(B, 2.5));
+      leadedBody(B, f, foot.pads, disc, 1.9 * k, z, out);
+      if (shows(B.cam, LOD.terminal, 0.65)) {
+        const track: number[] = [];
+        for (let i = 0; i < 6; i++) {
+          const b = (i - 2.5) * 0.65;
+          const a = Math.sqrt(2.05 ** 2 - b * b) * (i % 2 ? -1 : 1);
+          track.push(...P3(f, -a, b, z), ...P3(f, a, b, z));
+        }
+        lines(out, 'parts', LINEWORK, [track]);
+      }
+      break;
+    }
+    case 'seven-segment': {
+      const z = foot.h * k, body = box(f, 0, 0, 5.1, 7.1);
+      leadedBody(B, f, foot.pads, body, 0.65 * k, z, out);
+      const windows: number[][] = [];
+      if (shows(B.cam, LOD.terminal, 0.95)) {
+        // Each pointed window follows the same slight slant as the digit.
+        const segment = (a: number, b: number, half: number, vertical: boolean) => {
+          const ring: number[] = [];
+          for (const [u, v] of [[-half, 0], [-half + 0.45, -0.45], [half - 0.45, -0.45], [half, 0], [half - 0.45, 0.45], [-half + 0.45, 0.45]]) {
+            const y = b + (vertical ? u : v), x = a + (vertical ? -v : u) + 0.08 * y;
+            ring.push(X(f, x, y), Y(f, x, y));
+          }
+          windows.push(ring);
+        };
+        for (const b of [-4.5, 0, 4.5]) segment(-0.35, b, 2.0, false);
+        for (const a of [-2.55, 1.85]) for (const b of [-2.25, 2.25]) segment(a, b, 2.05, true);
+        windows.push(circle(X(f, 3.3, -4.5), Y(f, 3.3, -4.5), 0.5, segments(B, 0.5)));
+        lines(out, 'parts', LINEWORK, windows.map((ring) => at(ring, z)), true);
+      }
+      darkTop(B, body, z, out, windows);
+      break;
+    }
     case 'trimmer': {
       prism(B, box(f, 0, 0, 3.5, 2.6), 0, 2.5 * k, { pen: LINEWORK }, out);
       cylinder(B, p.x, p.y, 2.4, 2.5 * k, foot.h * k, { pen: LINEWORK }, out);
@@ -496,6 +552,16 @@ export function model(B: Build, p: Part): Solid {
         else out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, pad.a, pad.b, zb), ...P3(f, pad.a, pad.b, zt)] });
       }
       if (B.set.leads) out.casts.push({ ring: box(f, 0, 0, hl - 1, hw - 1), h: zt });
+      break;
+    }
+    case 'ffc': {
+      const shell = { pen: LINEWORK, layer: 'connectors' } as const;
+      prism(B, box(f, 0.15, 0, 2.65, 5.45), 0, 1.7 * k, shell, out);
+      const latch = box(f, 1.15, 0, 1.25, 5.65);
+      prism(B, latch, 1.7 * k, foot.h * k, shell, out);
+      darkTop(B, latch, foot.h * k, out);
+      mouth(out, f, 2.8, [opening(-4.45, 4.45, 0.45 * k, 1.2 * k)]);
+      leads(B, f, foot.pads, [2.5, 5.45], 0.55 * k, out, 1);
       break;
     }
     case 'usbc': {

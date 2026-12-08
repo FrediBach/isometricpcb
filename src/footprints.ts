@@ -203,6 +203,26 @@ function shape(kind: string, size: readonly number[]): Foot {
       return { prefix: 'Q', hl: 2.7, hw: 2.7, h: 6.1, pads: row(3, 1.27, 0, 0.48, 'sig', [0, -1]) };
     case 'film':
       return { prefix: 'C', hl: 3.9, hw: 1.7, h: 6.5, pads: two(3.9, 1.7, 0.7, 0.7, 2.5, ['pwr', 'gnd'], true) };
+    case 'photoresistor':
+      return { prefix: 'R', hl: 2.8, hw: 2.8, h: 3.3, pads: two(2.8, 2.8, 0.65, 0.65, 1.7, ['sig', 'sig'], true) };
+    case 'seven-segment': {
+      // The eight LED anodes share two common cathode pins in the middle of the rows.
+      const pads: LocalPad[] = [];
+      for (const side of [-1, 1])
+        for (let i = -2; i <= 2; i++)
+          pads.push({ a: side * 3.81, b: -side * i * 2.54, ha: 0.75, hb: 0.75, round: true, role: i === 0 ? 'gnd' : 'sig', out: [side, 0] });
+      return { prefix: 'DS', hl: 5.4, hw: 7.4, h: 6.2, pads };
+    }
+    case 'drum-inductor':
+      return { prefix: 'L', hl: 4.1, hw: 3.5, h: 4.5, pads: [
+        { a: -3.2, b: 0, ha: 0.85, hb: 1.55, role: 'sig', out: [-1, 0] },
+        { a: 3.2, b: 0, ha: 0.85, hb: 1.55, role: 'pwr', out: [1, 0] },
+      ] };
+    case 'ffc': {
+      const pads: LocalPad[] = Array.from({ length: 8 }, (_, i) => ({ a: -2.8, b: i - 3.5, ha: 0.65, hb: 0.3, role: 'sig', out: [-1, 0] }));
+      for (const side of [-1, 1]) pads.push({ a: 0.7, b: side * 5.6, ha: 0.9, hb: 0.65, role: 'gnd', out: [0, side] });
+      return { prefix: 'J', hl: 3.2, hw: 5.9, h: 2.45, pads };
+    }
     case 'toroid':
       return { prefix: 'L', hl: 5.6, hw: 4.9, h: 4.2, pads: two(5.4, 4.5, 0.8, 0.8, 4.8, ['sig', 'pwr'], true) };
 

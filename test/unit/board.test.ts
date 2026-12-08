@@ -60,6 +60,7 @@ const KINDS: [string, number[]][] = [
   ['can', [6.3, 5.4]], ['radial', [8, 14.8, 5]], ['inductor', [10, 5]], ['crystal', [11.4, 4.7, 3.6, 0]], ['crystal', [3.2, 2.5, 0.8, 1]],
   ['trimmer', []], ['sip', [4]], ['dip-switch', [4]], ['toroid', []],
   ['slide-switch', []], ['mic', []], ['to92', []], ['film', []],
+  ['ffc', []], ['drum-inductor', []], ['seven-segment', []], ['photoresistor', []],
   ['diode', [4.3, 2.6, 2.1]], ['switch', [6, 5, 3.5]], ['header', [8, 2]], ['usbc', []], ['usba', []], ['rj45', []], ['jack', []],
   ['jst', [4]], ['terminal', [3]], ['sdslot', []], ['to220', []], ['dip', [16]], ['axial', [6.3, 2.4, 10.16]], ['disc', [5]], ['coin', []], ['tp', [1.5]],
 ];
