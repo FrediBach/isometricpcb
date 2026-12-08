@@ -1,30 +1,30 @@
 {
   "counts": {
-    "parts": 150,
-    "pads": 820,
-    "traces": 169,
-    "vias": 219
+    "parts": 153,
+    "pads": 826,
+    "traces": 179,
+    "vias": 228
   },
   "pens": {
     "Shadows": {
-      "strokes": 2212,
-      "ink": 4040
+      "strokes": 2214,
+      "ink": 4000
     },
     "Copper": {
-      "strokes": 2681,
-      "ink": 15630
+      "strokes": 2742,
+      "ink": 15400
     },
     "Silkscreen": {
-      "strokes": 605,
-      "ink": 2100
+      "strokes": 610,
+      "ink": 2120
     },
     "Packages": {
-      "strokes": 628,
-      "ink": 4030
+      "strokes": 661,
+      "ink": 4270
     },
     "Linework": {
-      "strokes": 2033,
-      "ink": 13140
+      "strokes": 2041,
+      "ink": 13210
     }
   },
   "features": {
@@ -33,48 +33,48 @@
       "ink": 1310
     },
     "connectors": {
-      "strokes": 80,
-      "ink": 1060
+      "strokes": 82,
+      "ink": 1100
     },
     "designators": {
-      "strokes": 451,
-      "ink": 1470
+      "strokes": 460,
+      "ink": 1510
     },
     "leads": {
-      "strokes": 690,
-      "ink": 1320
+      "strokes": 670,
+      "ink": 1190
     },
     "pads": {
-      "strokes": 1507,
-      "ink": 3250
+      "strokes": 1532,
+      "ink": 3310
     },
     "parts": {
-      "strokes": 1069,
-      "ink": 6120
+      "strokes": 1095,
+      "ink": 6280
     },
     "pour": {
-      "strokes": 992,
-      "ink": 10800
+      "strokes": 1018,
+      "ink": 10570
     },
     "shadeWalls": {
-      "strokes": 1225,
-      "ink": 1990
+      "strokes": 1222,
+      "ink": 1930
     },
     "shadows": {
-      "strokes": 987,
-      "ink": 2050
+      "strokes": 992,
+      "ink": 2070
     },
     "silkscreen": {
-      "strokes": 154,
-      "ink": 640
+      "strokes": 150,
+      "ink": 610
     },
     "tops": {
-      "strokes": 658,
-      "ink": 4130
+      "strokes": 691,
+      "ink": 4370
     },
     "traces": {
-      "strokes": 175,
-      "ink": 1430
+      "strokes": 185,
+      "ink": 1370
     }
   }
 }

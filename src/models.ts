@@ -4,7 +4,7 @@
  * sides that have their backs to the sun shaded. Sizes follow `footprints.ts`.
  */
 import { axes, type Part } from './board';
-import { CELLS, DIP_SEAT, footprint, LED, RES, to92Ring, ZIF_SHIFT, zifHalf, type LocalPad } from './footprints';
+import { CELLS, DIP_SEAT, footprint, KNOB_R, LED, RES, to92Ring, ZIF_SHIFT, zifHalf, type LocalPad } from './footprints';
 import { letter, measure } from './lettering';
 import { LOD, shows } from './lod';
 import { hash } from './rng';
@@ -204,6 +204,34 @@ function band(B: Build, f: Frame, a: number, r: number, zc: number, out: Solid):
     pts.push(...P3(f, a, Math.cos(t) * (r + 0.02), zc + Math.sin(t) * (r + 0.02)));
   }
   out.lines.push({ pen: TOPS, pts, closed: true, layer: 'tops' });
+}
+
+/** Dark hatching on a lying cylinder: lines along it round the half that faces the viewer, the far ones hidden by the body. */
+function lyingDark(B: Build, f: Frame, a0: number, a1: number, r: number, zc: number, out: Solid): void {
+  if (!B.set.topHatch) return;
+  const step = Math.max(0.12, B.cam.gap(TOP_MM * (1.6 - 0.7 * tone)) / B.cam.s / r);
+  const n = Math.max(6, Math.ceil((Math.PI * 2) / step));
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * Math.PI * 2, b = Math.cos(t) * (r + 0.02), z = zc + Math.sin(t) * (r + 0.02);
+    out.lines.push({ pen: TOPS, layer: 'tops', pts: [...P3(f, a0, b, z), ...P3(f, a1, b, z)] });
+  }
+}
+
+/** A knob on a shaft: a skirt, a knurled grip and a dark cap with a white pointer line. */
+function knob(B: Build, cx: number, cy: number, z0: number, z1: number, out: Solid, f: Frame): void {
+  const k = B.set.heightScale, zs = z0 + 1.2 * k, r = KNOB_R * 0.82;
+  cylinder(B, cx, cy, KNOB_R, z0, zs, { pen: LINEWORK }, out);
+  cylinder(B, cx, cy, r, zs, z1, { pen: LINEWORK }, out);
+  if (shows(B.cam, LOD.fin, 1.2))
+    for (let i = 0; i < 24; i++) {
+      const t = (i / 24) * Math.PI * 2;
+      const x = cx + Math.cos(t) * (r + 0.01), y = cy + Math.sin(t) * (r + 0.01);
+      out.lines.push({ pen: LINEWORK, layer: 'parts', pts: [x, y, zs, x, y, z1 - 0.8 * k] });
+    }
+  const g: Frame = { ...f, x: cx, y: cy };
+  const pointer = box(g, -r * 0.45, 0, r * 0.4, 0.3);
+  lines(out, 'tops', LINEWORK, [at(pointer, z1 + 0.001)], true);
+  darkTop(B, circle(cx, cy, r, segments(B, r)), z1, out, [pointer]);
 }
 
 /** Lines on the face of a connector that opens towards +a, as (b, z) outlines on its front at `a`. */
@@ -438,8 +466,25 @@ export function model(B: Build, p: Part): Solid {
       break;
     }
     case 'bga': {
-      const [sub, mold, H] = s;
+      const [sub, mold, H, bare] = s;
       prism(B, box(f, 0, 0, sub / 2, sub / 2), 0.25 * k, 0.65 * k, { pen: LINEWORK }, out);
+      if (bare) {
+        // A flip-chip: the bare die on its underfill, ringed by the substrate's own small capacitors.
+        const die = mold * 0.55, zd = 0.65 * k + 0.75 * k;
+        prism(B, box(f, 0, 0, die / 2 + 0.25, die / 2 + 0.25), 0.65 * k, 0.8 * k, { pen: LINEWORK, shade: false }, out);
+        const top = box(f, 0, 0, die / 2, die / 2);
+        prism(B, top, 0.8 * k, zd, { pen: LINEWORK }, out);
+        darkTop(B, top, zd, out, [], TOP_MM * 0.8);
+        const caps = Math.max(2, Math.floor(sub / 4));
+        const ring = (die / 2 + sub / 2) / 2 + 0.2;
+        if (shows(B.cam, LOD.terminal, 0.5)) for (let side = 0; side < 4; side++)
+          for (let i = 0; i < caps; i++) {
+            const t = ((i + 0.5) / caps - 0.5) * die;
+            const [a, b] = [[t, -ring], [ring, t], [-t, ring], [-ring, -t]][side];
+            prism(B, side % 2 ? box(f, a, b, 0.25, 0.5) : box(f, a, b, 0.5, 0.25), 0.65 * k, 0.65 * k + 0.5 * k, { pen: LINEWORK, shade: false }, out);
+          }
+        break;
+      }
       if (p.sink && B.set.heatsinks) {
         prism(B, box(f, 0, 0, mold / 2, mold / 2), 0.65 * k, H * k, { pen: LINEWORK }, out);
         heatSink(B, f, Math.min(sub / 2, mold / 2 + 1.5), Math.min(sub / 2, mold / 2 + 1.5), H * k, out, p.seed);
@@ -502,6 +547,25 @@ export function model(B: Build, p: Part): Solid {
     }
     case 'crystal': {
       const [L, W, H, type] = s;
+      if (type === 3) {
+        // A watch crystal's silver tube lying on the board, its wires bent down to the pads.
+        const r = W / 2, zc = r + 0.05 * k;
+        lying(B, f, -L / 2, L / 2, r, zc, out);
+        lying(B, f, -L / 2 - 0.4, -L / 2, r * 0.8, zc, out);
+        if (B.set.leads) for (const pad of foot.pads)
+          out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, -L / 2 - 0.4, pad.b * 0.4, zc), ...P3(f, pad.a + 0.3, pad.b, zc), ...P3(f, pad.a, pad.b, 0)] });
+        break;
+      }
+      if (type === 2) {
+        // An HC-49/U can standing on its wires above a rolled rim.
+        const z0 = 0.4 * k, zr = 0.9 * k;
+        leadedBody(B, f, foot.pads, rounded(p.x, p.y, f.ux, f.uy, L / 2 + 0.15, W / 2 + 0.15, W / 2 + 0.15, 6), z0, zr, out);
+        const can = rounded(p.x, p.y, f.ux, f.uy, L / 2, W / 2, W / 2, 6);
+        prism(B, can, zr, H * k, { pen: LINEWORK, shade: false }, out);
+        for (const sgn of [-1, 1]) shadeRound(B, X(f, sgn * (L / 2 - W / 2), 0), Y(f, sgn * (L / 2 - W / 2), 0), W / 2, zr, H * k, out);
+        if (shows(B.cam, LOD.marking, 1.6)) marking(B, f, '16.000', L / 2, W / 2, H * k, out);
+        break;
+      }
       if (type === 1) {
         prism(B, box(f, 0, 0, L / 2, W / 2), 0, 0.45 * k, { pen: LINEWORK }, out);
         prism(B, box(f, 0, 0, L / 2 - 0.2, W / 2 - 0.2), 0.45 * k, H * k, { pen: LINEWORK }, out);
@@ -525,7 +589,19 @@ export function model(B: Build, p: Part): Solid {
       break;
     }
     case 'switch': {
-      const [S, H, d] = s;
+      const [S, H, d, cap] = s;
+      if (cap) {
+        // A big tactile switch under a square keycap with a dished top.
+        const zb = 3.6 * k, zc = 4.6 * k;
+        prism(B, box(f, 0, 0, S / 2, S / 2), 0, zb, { pen: LINEWORK }, out);
+        darkTop(B, box(f, 0, 0, S / 2, S / 2), zb, out, [], TOP_MM * 1.4);
+        cylinder(B, p.x, p.y, 1.8, zb, zc, { pen: LINEWORK }, out);
+        const key = chamfered(p.x, p.y, f.ux, f.uy, S / 2 - 1.3, S / 2 - 1.3, 0.8);
+        prism(B, key, zc, H * k, { pen: LINEWORK }, out);
+        if (shows(B.cam, LOD.terminal, 0.8)) lines(out, 'parts', LINEWORK, [at(rounded(p.x, p.y, f.ux, f.uy, S / 2 - 2.4, S / 2 - 2.4, 1.2), H * k + 0.001)], true);
+        for (const pad of foot.pads) prism(B, box(f, Math.sign(pad.a) * (S / 2 + 0.25), pad.b, 0.25, 0.35), 0, 0.5 * k, { pen: LINEWORK, shade: false }, out);
+        break;
+      }
       prism(B, box(f, 0, 0, S / 2, S / 2), 0, H * 0.55 * k, { pen: LINEWORK }, out);
       darkTop(B, box(f, 0, 0, S / 2, S / 2), H * 0.55 * k, out, [circle(p.x, p.y, d / 2 + 0.3, segments(B, d / 2))], TOP_MM * 1.4);
       cylinder(B, p.x, p.y, d / 2, H * 0.55 * k, H * k, { pen: LINEWORK }, out);
@@ -557,6 +633,17 @@ export function model(B: Build, p: Part): Solid {
       break;
     }
     case 'to92': {
+      if (s[0] === 1) {
+        // A TO-18 metal can: a flange with its tab, the can, and a bevel round its top.
+        const z0 = 1.5 * k, zf = z0 + 0.5 * k, zt = foot.h * k;
+        const flange = circle(p.x, p.y, 2.7, segments(B, 2.7));
+        leadedBody(B, f, foot.pads, flange, z0, zf, out);
+        const tab = rect(X(f, -1.9, -1.9), Y(f, -1.9, -1.9), (f.ux + f.vx) / Math.SQRT2, (f.uy + f.vy) / Math.SQRT2, 1.05, 0.4);
+        prism(B, tab, z0, zf, { pen: LINEWORK }, out);
+        cylinder(B, p.x, p.y, 2.35, zf, zt, { pen: LINEWORK }, out);
+        if (shows(B.cam, LOD.terminal, 0.6)) lines(out, 'parts', LINEWORK, [at(circle(p.x, p.y, 1.9, segments(B, 1.9)), zt + 0.001)], true);
+        break;
+      }
       const body = to92Ring(p, 2.4, segments(B, 2.4));
       leadedBody(B, f, foot.pads, body, 1.5 * k, foot.h * k, out);
       darkTop(B, body, foot.h * k, out);
@@ -654,6 +741,10 @@ export function model(B: Build, p: Part): Solid {
         const t = Math.PI * (0.25 + 1.5 * i / n);
         shaft.push(X(f, 2 * Math.cos(t), 2 * Math.sin(t)), Y(f, 2 * Math.cos(t), 2 * Math.sin(t)));
       }
+      if (s[0] === 1) {
+        knob(B, p.x, p.y, 7.2 * k, foot.h * k, out, f);
+        break;
+      }
       prism(B, shaft, 6.2 * k, foot.h * k, { pen: LINEWORK, cast: false }, out);
       out.casts.push({ ring: shaft, h: foot.h * k });
       break;
@@ -721,6 +812,21 @@ export function model(B: Build, p: Part): Solid {
       break;
     }
     case 'trimmer': {
+      if (s[0] === 1) {
+        // A multi-turn trimmer: a tall dark box, its brass screw at −a and its value printed on top.
+        const z = foot.h * k;
+        const body = box(f, 0, 0, 4.77, 2.42);
+        prism(B, body, 0, z, { pen: LINEWORK }, out);
+        const cx = X(f, -3.1, 0), cy = Y(f, -3.1, 0);
+        const screw = circle(cx, cy, 1.15, segments(B, 1.15));
+        cylinder(B, cx, cy, 1.15, z, z + 0.7 * k, { pen: LINEWORK }, out);
+        if (shows(B.cam, LOD.terminal, 0.7)) lines(out, 'parts', LINEWORK, [[...P3(f, -3.1, -0.9, z + 0.7 * k + 0.001), ...P3(f, -3.1, 0.9, z + 0.7 * k + 0.001)]]);
+        const g: Frame = { ...f, x: X(f, 1.2, 0), y: Y(f, 1.2, 0) };
+        const holes = marking(B, g, '103', 3.2, 2.2, z, out);
+        darkTop(B, body, z, out, [screw, ...holes]);
+        legs(B, f, foot.pads, 0.3 * k, out);
+        break;
+      }
       prism(B, box(f, 0, 0, 3.5, 2.6), 0, 2.5 * k, { pen: LINEWORK }, out);
       cylinder(B, p.x, p.y, 2.4, 2.5 * k, foot.h * k, { pen: LINEWORK }, out);
       if (shows(B.cam, LOD.terminal, 3.4)) out.lines.push({ pen: TOPS, layer: 'tops', pts: [...P3(f, -1.7, 0, foot.h * k), ...P3(f, 1.7, 0, foot.h * k)] });
@@ -772,9 +878,22 @@ export function model(B: Build, p: Part): Solid {
     }
 
     case 'header': {
-      const [cols, rows] = s;
+      const [cols, rows, female] = s;
       const hl = (cols * 2.54) / 2, hw = (rows * 2.54) / 2;
       const base = box(f, 0, 0, hl, hw);
+      if (female) {
+        // A socket strip: one tall dark block with a square entry over each contact.
+        const zt = 8.5 * k;
+        prism(B, box(f, 0, 0, hl - 0.05, hw - 0.05), 0, zt, { pen: LINEWORK }, out);
+        const entries = shows(B.cam, LOD.pin, 2.54) ? foot.pads.map((pad) => box(f, pad.a, pad.b, 0.5, 0.5)) : [];
+        lines(out, 'parts', LINEWORK, entries.map((e) => at(e, zt + 0.001)), true);
+        if (shows(B.cam, LOD.pin, 2.54)) for (let i = 1; i < cols; i++) {
+          const a = -hl + i * 2.54;
+          lines(out, 'parts', LINEWORK, [[...P3(f, a, -hw + 0.05, zt * 0.15), ...P3(f, a, -hw + 0.05, zt)]]);
+        }
+        darkTop(B, box(f, 0, 0, hl - 0.05, hw - 0.05), zt, out, entries);
+        break;
+      }
       const zb = 2.5 * k, zt = 8.5 * k;
       prism(B, base, 0, zb, { pen: LINEWORK }, out);
       const posts = foot.pads.map((pad) => box(f, pad.a, pad.b, 0.32, 0.32));
@@ -832,6 +951,17 @@ export function model(B: Build, p: Part): Solid {
     }
     case 'jst': {
       const n = s[0];
+      if (s[1] === 1) {
+        // Side entry: a low housing opening towards +a, its contacts showing in the mouth.
+        const hw = (n * 2 + 1.9) / 2, z = foot.h * k;
+        const shell = box(f, 0.1, 0, 3.4, hw);
+        prism(B, shell, 0, z, { pen: LINEWORK, layer: 'connectors' }, out);
+        darkTop(B, box(f, -1.6, 0, 1.7, hw), z, out, [], TOP_MM * 1.3);
+        if (shows(B.cam, LOD.terminal, 0.8)) lines(out, 'connectors', LINEWORK, [[...P3(f, 0.1, -hw, z + 0.001), ...P3(f, 0.1, hw, z + 0.001)]]);
+        mouth(out, f, 3.5, [opening(-hw + 0.7, hw - 0.7, 0.8 * k, 3.6 * k), opening(-hw + 1.4, hw - 1.4, 3.6 * k, 4.0 * k)]);
+        if (shows(B.cam, LOD.pin, 2)) mouth(out, f, 3.5, foot.pads.map((pad) => [pad.b, 1.6 * k, pad.b, 2.8 * k]), false);
+        break;
+      }
       const hw = (n * 2 + 1.9) / 2, z = 6 * k;
       const shell = box(f, 0, 0, 2.25, hw);
       prism(B, shell, 0, z, { pen: LINEWORK, layer: 'connectors' }, out);
@@ -866,6 +996,26 @@ export function model(B: Build, p: Part): Solid {
       break;
     }
     case 'to220': {
+      if (s[0] === 1) {
+        // Laid flat: the metal tab on the board under its screw, the moulding on the tab, the legs bent down at −a.
+        const zt = 1.3 * k, zb = foot.h * k;
+        const tab = box(f, 2.0, 0, 7.2, 5);
+        prism(B, tab, 0, zt, { pen: LINEWORK }, out);
+        const body = box(f, -2.3, 0, 4.4, 5);
+        prism(B, body, zt * 0.5, zb, { pen: LINEWORK }, out);
+        const g: Frame = { ...f, x: X(f, -2.3, 0), y: Y(f, -2.3, 0) };
+        darkTop(B, body, zb, out, p.label ? marking(B, g, p.label, 4.2, 4.8, zb, out) : []);
+        cylinder(B, X(f, 5.6, 0), Y(f, 5.6, 0), 2.6, zt, zt + 1.6 * k, { pen: LINEWORK }, out);
+        if (shows(B.cam, LOD.terminal, 0.8)) {
+          const zs = zt + 1.6 * k + 0.001;
+          lines(out, 'parts', LINEWORK, [[...P3(f, 5.6, -1.6, zs), ...P3(f, 5.6, 1.6, zs)], [...P3(f, 4, 0, zs), ...P3(f, 7.2, 0, zs)]]);
+        }
+        if (B.set.leads) for (const pad of foot.pads) {
+          prism(B, box(f, -7.85, pad.b, 1.15, 0.4), 1.9 * k, 2.4 * k, { pen: LINEWORK, layer: 'leads' }, out);
+          out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, pad.a + 0.3, pad.b, 2.15 * k), ...P3(f, pad.a, pad.b, 1.6 * k), ...P3(f, pad.a, pad.b, 0)] });
+        }
+        break;
+      }
       // Standing up on its legs, its metal tab behind, with a finned sink behind that if it runs hot.
       const z0 = 3 * k, zb = 12 * k, zt = 18.5 * k;
       const body = box(f, 0, -0.6, 5, 2.25);
@@ -958,8 +1108,11 @@ export function model(B: Build, p: Part): Solid {
       darkTop(B, body, zb, out, [circle(cx, cy, 3.8, segments(B, 3.8))]);
       cylinder(B, cx, cy, 3.5, zb, zu, { pen: LINEWORK }, out);
       if (shows(B.cam, LOD.fin, 0.8)) for (const z of [0.25, 0.5, 0.75]) lines(out, 'parts', LINEWORK, [at(circle(cx, cy, 3.51, segments(B, 3.5)), zb + (zu - zb) * z)], true);
-      cylinder(B, cx, cy, 3, zu, zt, { pen: LINEWORK }, out);
-      if (shows(B.cam, LOD.fin, 1)) {
+      if (s[0] === 1) {
+        cylinder(B, cx, cy, 3, zu, zu + 1.5 * k, { pen: LINEWORK }, out);
+        knob(B, cx, cy, zu + 1.5 * k, zt, out, f);
+      } else cylinder(B, cx, cy, 3, zu, zt, { pen: LINEWORK }, out);
+      if (s[0] !== 1 && shows(B.cam, LOD.fin, 1)) {
         for (let i = 0; i < 18; i++) {
           const t = (i / 18) * Math.PI * 2;
           const x = cx + Math.cos(t) * 3.01, y = cy + Math.sin(t) * 3.01;
@@ -1046,11 +1199,29 @@ export function model(B: Build, p: Part): Solid {
       break;
     }
     case 'axial': {
-      const [L, D] = s;
+      const [L, D, , type] = s;
       const r = D / 2, zc = r + 0.6 * k;
       lying(B, f, -L / 2, L / 2, r, zc, out);
-      const colours = [0.22, 0.34, 0.46, 0.72];
-      for (const c of colours) band(B, f, -L / 2 + L * c, r, zc, out);
+      if (type === 1) {
+        // A black moulded rectifier: dark all over but for its silver cathode band.
+        const c = L / 2 - L * 0.22;
+        band(B, f, c - 0.35, r, zc, out);
+        band(B, f, c + 0.35, r, zc, out);
+        lyingDark(B, f, -L / 2, c - 0.35, r, zc, out);
+        lyingDark(B, f, c + 0.35, L / 2, r, zc, out);
+      } else if (type === 2) {
+        // Clear glass with the die's two slugs showing through and a black cathode band.
+        const c = L / 2 - L * 0.18;
+        if (shows(B.cam, LOD.terminal, 0.6)) {
+          lines(out, 'parts', LINEWORK, [[...P3(f, -L / 2 + 0.3, 0, zc), ...P3(f, -0.25, 0, zc)], [...P3(f, 0.25, 0, zc), ...P3(f, c - 0.5, 0, zc)]]);
+          lyingDark(B, f, c - 0.3, c + 0.3, r, zc, out);
+        }
+        band(B, f, c - 0.3, r, zc, out);
+        band(B, f, c + 0.3, r, zc, out);
+      } else {
+        const colours = [0.22, 0.34, 0.46, 0.72];
+        for (const c of colours) band(B, f, -L / 2 + L * c, r, zc, out);
+      }
       if (B.set.leads) for (const pad of foot.pads) {
         const sgn = Math.sign(pad.a);
         out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, sgn * L / 2, 0, zc), ...P3(f, pad.a - sgn * 0.4, 0, zc), ...P3(f, pad.a, 0, zc - 0.4), ...P3(f, pad.a, 0, 0)] });

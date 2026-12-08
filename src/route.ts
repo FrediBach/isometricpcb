@@ -210,6 +210,8 @@ class Grid {
           const a = this.owner[j * W + ni], b = this.owner[nj * W + i];
           const foreign = (o2: number) => o2 !== 0 && (o2 < 0 || (this.root(o2) !== net && this.root(o2) !== to));
           if (foreign(a) || foreign(b)) continue;
+          // Nor cut across a trace of the net it is joining: with both corners on it, step onto one of them instead.
+          if (a > 0 && b > 0 && this.root(a) === to && this.root(b) === to) continue;
         }
         const step = (DX[nd] && DY[nd] ? 1.414 : 1) * this.cost[nc] * (1 - this.bundle * this.hug[nc]) + TURN[Math.abs(t)];
         const ns = nc * 8 + nd;
@@ -351,7 +353,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   });
   // Open the pad's outward edge through the clearance rim of its own courtyard.
   // The body stays blocked. Copper is committed only when the subsequent search succeeds.
-  const drilled = (part: Part) => THROUGH_HOLE.has(part.kind) || (part.kind === 'coin' && part.size[0] === 1);
+  const drilled = (part: Part) => THROUGH_HOLE.has(part.kind) || (part.kind === 'coin' && part.size[0] === 1) || (part.kind === 'crystal' && part.size[3] >= 2);
   const through = set.era > 0 && set.routing > 1 && parts.some(drilled);
   if (through || keepClear || set.routing > 4)
     for (const pad of pads) {

@@ -1,30 +1,30 @@
 {
   "counts": {
-    "parts": 17,
+    "parts": 16,
     "pads": 94,
-    "traces": 20,
-    "vias": 65
+    "traces": 16,
+    "vias": 53
   },
   "pens": {
     "Shadows": {
-      "strokes": 277,
-      "ink": 570
+      "strokes": 307,
+      "ink": 680
     },
     "Copper": {
-      "strokes": 478,
-      "ink": 2340
+      "strokes": 446,
+      "ink": 2230
     },
     "Silkscreen": {
-      "strokes": 38,
+      "strokes": 32,
       "ink": 120
     },
     "Packages": {
-      "strokes": 90,
-      "ink": 280
+      "strokes": 113,
+      "ink": 370
     },
     "Linework": {
-      "strokes": 232,
-      "ink": 4810
+      "strokes": 241,
+      "ink": 4850
     }
   },
   "features": {
@@ -33,44 +33,44 @@
       "ink": 1400
     },
     "designators": {
-      "strokes": 34,
-      "ink": 110
+      "strokes": 26,
+      "ink": 100
     },
     "leads": {
-      "strokes": 9,
-      "ink": 20
+      "strokes": 14,
+      "ink": 30
     },
     "pads": {
-      "strokes": 107,
-      "ink": 210
+      "strokes": 106,
+      "ink": 180
     },
     "parts": {
-      "strokes": 70,
-      "ink": 230
+      "strokes": 74,
+      "ink": 260
     },
     "pour": {
-      "strokes": 355,
-      "ink": 1940
+      "strokes": 319,
+      "ink": 1880
     },
     "shadeWalls": {
-      "strokes": 246,
-      "ink": 520
+      "strokes": 263,
+      "ink": 550
     },
     "shadows": {
-      "strokes": 31,
-      "ink": 50
+      "strokes": 44,
+      "ink": 130
     },
     "silkscreen": {
-      "strokes": 4,
-      "ink": 10
+      "strokes": 6,
+      "ink": 20
     },
     "tops": {
-      "strokes": 91,
-      "ink": 290
+      "strokes": 114,
+      "ink": 380
     },
     "traces": {
-      "strokes": 12,
-      "ink": 50
+      "strokes": 17,
+      "ink": 40
     }
   }
 }

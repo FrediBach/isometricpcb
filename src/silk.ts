@@ -52,6 +52,13 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
       case 'tp':
         break;
       case 'to92': {
+        if (p.size[0] === 1) {
+          // A metal can: a circle, with a tick for its tab.
+          const [ux, uy, vx, vy] = axes(p.rot);
+          const r = Math.min(hx, hy) - 0.4;
+          silk.push(loop(x, y, r, 32), [x - (ux + vx) * r * 0.72, y - (uy + vy) * r * 0.72, x - (ux + vx) * (r + 0.5) * 0.72, y - (uy + vy) * (r + 0.5) * 0.72]);
+          break;
+        }
         const ring = to92Ring(p, hx, 24);
         silk.push([...ring, ring[0], ring[1]]);
         break;

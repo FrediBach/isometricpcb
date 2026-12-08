@@ -9,6 +9,14 @@
 5. Add it to `KINDS` in `test/unit/board.test.ts`, run `npm test`, look at the drawings, and if it changes what a zone lays down, `npm run calibrate -- --write`.
 6. Add it to the README's part table.
 
+## A variant of a kind of part
+
+A variant is another look for the same kind, carried in its `size` (often one more number at the end, such as `header [8, 2, 1]` for a socket strip or `to220 [1]` laid flat). Only add one that reads as different on paper, not just bigger.
+
+1. Branch on that size in `shape()` and `model()`, and in `silk.ts` if its legend changes. If its pads are drilled but its kind is not in `THROUGH_HOLE` (`src/route.ts`), say so in `drilled()`.
+2. Pick it in `variant()` in `src/place.ts`. It draws from a stream of its own (`VARY_SALT`), so choosing a variant moves nothing else on the board.
+3. Add it to `KINDS` in `test/unit/board.test.ts` and to the README's part table, then run the tests and `npm run calibrate -- --write`.
+
 ## A new setting
 
 1. Add it to `Settings` and `DEFAULT_SETTINGS` (`src/settings.ts`).

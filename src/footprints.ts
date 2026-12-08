@@ -47,6 +47,11 @@ export const ZIF_SHIFT = 1.25;
 /** Half the length of a ZIF socket's body for a chip of `n` pins: 5 mm beyond the pins at the lever's end, 2.5 mm at the other. */
 export const zifHalf = (n: number) => ((n / 2 - 1) * 2.54 + 7.5) / 2;
 
+/** The radius of the knob an encoder or a potentiometer may wear, mm. */
+export const KNOB_R = 6.3;
+/** Axial packages: a resistor, a moulded rectifier diode (DO-41) and a glass signal diode (DO-35): length, diameter, pitch, type. */
+export const AXIALS = { resistor: [6.3, 2.4, 10.16, 0], rectifier: [5.2, 2.7, 10.16, 1], signal: [3.8, 1.8, 7.62, 2] } as const;
+
 /** Pins that carry power and ground on a chip, as every so many pins: real chips spread them round. */
 function roleOf(i: number, n: number): Pad['role'] {
   if (n <= 8) return i === 3 ? 'gnd' : i === 7 ? 'pwr' : 'sig';
@@ -175,7 +180,10 @@ function shape(kind: string, size: readonly number[]): Foot {
       return { prefix: 'L', hl: S / 2 + 0.6, hw: S / 2 + 0.3, h: H, pads: two(S / 2 + 0.6, S, S * 0.14 + 0.3, S * 0.3, S / 2 - S * 0.06, ['sig', 'pwr']) };
     }
     case 'crystal': {
-      const [L, W, H] = size;
+      const [L, W, H, type] = size;
+      // An HC-49/U can standing on two wires, and a 32 kHz watch crystal lying with its wires to two pads at −a.
+      if (type === 2) return { prefix: 'Y', hl: L / 2 + 0.3, hw: W / 2 + 0.3, h: H, pads: two(L / 2, W, 0.7, 0.7, 2.44, ['sig', 'sig'], true) };
+      if (type === 3) return { prefix: 'Y', hl: L / 2 + 1.6, hw: 1.6, h: W, pads: [-0.95, 0.95].map((b) => ({ a: -L / 2 - 1.1, b, ha: 0.45, hb: 0.42, round: true, role: 'sig' as const, out: [-1, 0] as [number, number] })) };
       return { prefix: 'Y', hl: L / 2 + 0.6, hw: W / 2 + 0.4, h: H, pads: two(L / 2 + 0.6, W, L * 0.12 + 0.2, W * 0.35, L / 2 - L * 0.05, ['sig', 'sig']) };
     }
     case 'diode': {
@@ -196,6 +204,8 @@ function shape(kind: string, size: readonly number[]): Foot {
       return { prefix: 'SW', hl: n * 1.27, hw: 4.6, h: 3.8, pads: [...row(n, 2.54, -3.81, 0.8, 'sig', [0, -1]), ...row(n, 2.54, 3.81, 0.8, 'sig', [0, 1])] };
     }
     case 'trimmer':
+      // Size 1 is a multi-turn cermet trimmer: a tall box with its screw at one end and its pins in a line.
+      if (size[0] === 1) return { prefix: 'RV', hl: 4.97, hw: 2.6, h: 10, pads: row(3, 2.54, -1.0, 0.7, 'sig', [0, -1]) };
       return { prefix: 'RV', hl: 3.8, hw: 3.3, h: 4.5, pads: row(3, 2.54, -2.54, 0.7, 'sig', [0, -1]) };
     case 'slide-switch': {
       const pads: LocalPad[] = [-2, 0, 2].map((a) => ({ a, b: -1.8, ha: 0.45, hb: 0.65, role: 'sig', out: [0, -1] }));
@@ -209,6 +219,8 @@ function shape(kind: string, size: readonly number[]): Foot {
         { a: 1.45, b: 0, ha: 0.45, hb: 0.9, role: 'gnd', out: [1, 0] },
       ] };
     case 'to92':
+      // Size 1 is a TO-18 metal can: its flange and tab stand a little wider than the moulding.
+      if (size[0] === 1) return { prefix: 'Q', hl: 3.3, hw: 3.3, h: 6.6, pads: row(3, 1.27, 0, 0.48, 'sig', [0, -1]) };
       return { prefix: 'Q', hl: 2.7, hw: 2.7, h: 6.1, pads: row(3, 1.27, 0, 0.48, 'sig', [0, -1]) };
     case 'film':
       return { prefix: 'C', hl: 3.9, hw: 1.7, h: 6.5, pads: two(3.9, 1.7, 0.7, 0.7, 2.5, ['pwr', 'gnd'], true) };
@@ -247,10 +259,12 @@ function shape(kind: string, size: readonly number[]): Foot {
       return { prefix: 'U', hl: 3.2, hw: 1.9, h: 2, pads };
     }
     case 'encoder': {
+      // Size 1 wears a knob, which takes more room than the encoder itself.
       const pads = row(3, 2.54, -3.8, 0.7, 'sig', [0, -1]);
       pads[1].role = 'gnd';
       for (const side of [-1, 1])
         pads.push({ a: side * 4.6, b: 1, ha: 0.9, hb: 0.9, round: true, role: 'gnd', out: [side, 0] });
+      if (size[0] === 1) return { prefix: 'SW', hl: KNOB_R + 0.3, hw: KNOB_R + 0.3, h: 16.5, pads };
       return { prefix: 'SW', hl: 5.3, hw: 4.6, h: 12.5, pads };
     }
     case 'loop-tp':
@@ -294,9 +308,10 @@ function shape(kind: string, size: readonly number[]): Foot {
     case 'jack':
       return { prefix: 'J', hl: 7.4, hw: 4.8, h: 11, pads: [{ a: -6, b: 0, ha: 1.5, hb: 1.5, round: true, role: 'pwr' }, { a: -1, b: 0, ha: 1.5, hb: 1.5, round: true, role: 'gnd' }, { a: -3.5, b: 4.4, ha: 1.4, hb: 1.4, round: true, role: 'gnd' }] };
     case 'jst': {
-      const n = size[0];
-      const pads = row(n, 2, 0, 0.5, 'sig', [-1, 0]).map((p) => ({ ...p, a: -1.7, b: p.a }));
-      return { prefix: 'J', hl: 2.6, hw: (n * 2 + 2) / 2 + 0.3, h: 6, pads };
+      // A second size of 1 is the side-entry kind: lower and deeper, the plug going in from +a.
+      const n = size[0], side = size[1] === 1;
+      const pads = row(n, 2, 0, 0.5, 'sig', [-1, 0]).map((p) => ({ ...p, a: side ? -2.6 : -1.7, b: p.a }));
+      return { prefix: 'J', hl: side ? 3.5 : 2.6, hw: (n * 2 + 2) / 2 + 0.3, h: side ? 4.5 : 6, pads };
     }
     case 'terminal': {
       const n = size[0];
@@ -306,6 +321,12 @@ function shape(kind: string, size: readonly number[]): Foot {
     case 'sdslot':
       return { prefix: 'J', hl: 7.9, hw: 7.6, h: 1.9, pads: Array.from({ length: 9 }, (_, i) => ({ a: -7.6, b: (i - 4) * 1.1, ha: 0.6, hb: 0.3, role: 'sig' as const, out: [-1, 0] as [number, number] })) };
     case 'to220': {
+      if (size[0] === 1) {
+        // Laid flat with its tab screwed to the board: the legs bent down at −a, the screw at +a.
+        const pads = row(3, 2.54, 0, 0.9, 'sig', [-1, 0]).map((p) => ({ ...p, a: -9.2, b: p.a }));
+        pads[1].role = 'gnd';
+        return { prefix: 'U', hl: 10.3, hw: 5.3, h: 4.5, pads };
+      }
       const pads = row(3, 2.54, -2.2, 0.9, 'sig', [0, -1]);
       pads[1].role = 'gnd';
       return { prefix: 'U', hl: 5.4, hw: 3.4, h: 18.5, pads };
@@ -338,6 +359,8 @@ function shape(kind: string, size: readonly number[]): Foot {
       pads[0].role = 'gnd';
       pads[2].role = 'pwr';
       for (const side of [-1, 1]) pads.push({ a: side * 4.4, b: 1.2, ha: 1.0, hb: 1.0, round: true, role: 'gnd' });
+      // Size 1 wears a knob, wider than the body and centred on the shaft.
+      if (size[0] === 1) return { prefix: 'RV', hl: KNOB_R + 0.3, hw: KNOB_R + 1.2, h: 21, pads };
       return { prefix: 'RV', hl: 5.5, hw: 6.9, h: 16, pads };
     }
     case 'toggle':
@@ -361,8 +384,9 @@ function shape(kind: string, size: readonly number[]): Foot {
       // A bare piezo disc on a foam ring, its two wires soldered to pads beyond its +a edge.
       return { prefix: 'BZ', hl: 11.5, hw: 10.3, h: 3.4, pads: [-2.54, 2.54].map((b, i) => ({ a: 10.3, b, ha: 0.8, hb: 0.8, round: true, role: (i ? 'gnd' : 'pwr') as Pad['role'], out: [1, 0] as [number, number] })) };
     case 'axial': {
-      const [L, D, pitch] = size;
-      return { prefix: 'R', hl: pitch / 2 + 1, hw: D / 2 + 0.6, h: D + 0.6, pads: two(pitch / 2 + 1, D, 0.8, 0.8, pitch / 2, ['sig', 'sig'], true).map((p, i) => ({ ...p, a: i ? Math.max(p.a, L / 2 + 1) : Math.min(p.a, -L / 2 - 1) })) };
+      // A fourth size of 1 is a moulded rectifier diode, 2 a glass signal diode; both with their cathode band at +a.
+      const [L, D, pitch, type] = size;
+      return { prefix: type ? 'D' : 'R', hl: pitch / 2 + 1, hw: D / 2 + 0.6, h: D + 0.6, pads: two(pitch / 2 + 1, D, 0.8, 0.8, pitch / 2, ['sig', 'sig'], true).map((p, i) => ({ ...p, a: i ? Math.max(p.a, L / 2 + 1) : Math.min(p.a, -L / 2 - 1) })) };
     }
     case 'disc': {
       const [D] = size;
