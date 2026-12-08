@@ -1,0 +1,98 @@
+/**
+ * Whole drawings from pictures, as the worker makes them. Each case is checked against its
+ * golden summary (`test/golden/<id>.json`) and against rules every drawing must keep.
+ *
+ * A golden that changes is not a failure in itself: it says the drawing changed. If the change
+ * is meant, look at the SVGs written to `test/out/` (and the draw lab's PNGs and close-ups),
+ * then accept it with `npm run test:update`.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { beforeAll, describe, expect, test } from 'vitest';
+import { TARGET_CELL } from '@/image-read';
+import { coverage, likeness } from '@/image-tone';
+import { planDrawing } from '@/panels';
+import type { Picture } from '@/picture';
+import { render } from '@/render';
+import { boardScene } from '@/scene';
+import { DEFAULT_SETTINGS, PEN_NAMES, type Settings } from '@/settings';
+import { pinClock } from '../support/clock';
+import { fixturePicture, PICTURES } from '../support/pictures';
+
+pinClock();
+
+const OUT = path.resolve(import.meta.dirname, '../out');
+mkdirSync(OUT, { recursive: true });
+
+type Case = { id: string; what: string; picture: () => Picture; more: Partial<Settings> };
+
+const CASES: Case[] = [
+  { id: 'astronaut', what: 'The app as it opens, with the photograph the labs use', picture: () => fixturePicture('astronaut'), more: {} },
+  { id: 'logo-preserve', what: 'A transparent logo with its empty space kept blank', picture: () => fixturePicture('logo'), more: { imagePreserveSpace: true } },
+  { id: 'gradient-fill', what: 'A gradient on a board running past the sheet, square on', picture: PICTURES.gradient, more: { boardEdge: false, bearing: 0 } },
+  { id: 'disc-vintage', what: 'Through-hole parts: DIP chips, axial resistors, radial capacitors', picture: PICTURES.disc, more: { era: 1, zoom: 3 } },
+  { id: 'cross-panels', what: 'Bright lines as buses, over two sheets, humanized', picture: PICTURES.cross, more: { panelCols: 2, humanize: 0.5, contours: 1 } },
+];
+
+type Sheet = { svg: string; pens: number[][][]; sheet: [number, number]; likeness: number; tally: Map<string, number[][]>; counts: Record<string, number> };
+
+function draw(c: Case): Sheet {
+  const pic = c.picture();
+  const set: Settings = { ...structuredClone(DEFAULT_SETTINGS), image: pic.id, imageName: pic.name, ...c.more };
+  const scene = boardScene(pic, set);
+  const tally = new Map<string, number[][]>();
+  const drawing = render(scene, undefined, tally);
+  const { svg } = planDrawing(drawing.pens, set, scene.cam.layout);
+  const t = scene.target;
+  const cov = coverage(drawing.pens, { x0: t.x0, y0: t.y0, cell: TARGET_CELL, W: t.W, H: t.H }, set.penWidth, set.mono);
+  return { svg, pens: drawing.pens, sheet: scene.cam.sheet, likeness: likeness(cov, t, set, t.paper - t.dark).likeness.score, tally, counts: { ...drawing.counts } };
+}
+
+const length = (lines: number[][]) => lines.reduce((sum, l) => { for (let i = 2; i < l.length; i += 2) sum += Math.hypot(l[i] - l[i - 2], l[i + 1] - l[i - 1]); return sum; }, 0);
+
+/** What a golden records: counts, and each pen's and feature's strokes and ink to the 10 mm. */
+function summary(s: Sheet) {
+  const pens = Object.fromEntries(s.pens.map((lines, i) => [PEN_NAMES[i], { strokes: lines.length, ink: Math.round(length(lines) / 10) * 10 }]));
+  const features = Object.fromEntries([...s.tally].sort(([a], [b]) => a.localeCompare(b)).map(([name, lines]) => [name, { strokes: lines.length, ink: Math.round(length(lines) / 10) * 10 }]));
+  return { counts: s.counts, pens, features };
+}
+
+const sheets = new Map<string, Sheet>();
+
+describe.each(CASES)('$id', (c) => {
+  let s: Sheet;
+  beforeAll(() => {
+    s = draw(c);
+    sheets.set(c.id, s);
+    writeFileSync(path.join(OUT, `${c.id}.svg`), s.svg);
+  });
+
+  test(`matches its golden: ${c.what}`, async () => {
+    await expect(`${JSON.stringify(summary(s), null, 2)}\n`).toMatchFileSnapshot(`../golden/${c.id}.json`);
+  });
+
+  test('every stroke is finite and lies on the sheet', () => {
+    const [W, H] = s.sheet;
+    for (const pen of s.pens)
+      for (const l of pen)
+        for (let i = 0; i < l.length; i += 2) {
+          expect(Number.isFinite(l[i]) && Number.isFinite(l[i + 1])).toBe(true);
+          expect(l[i] >= -0.01 && l[i] <= W + 0.01 && l[i + 1] >= -0.01 && l[i + 1] <= H + 0.01).toBe(true);
+        }
+  });
+
+  test('it looks more like its picture than blank paper does', () => {
+    expect(s.likeness).toBeGreaterThan(0.1);
+  });
+
+  test('every pen but the package pen draws something, and the margin carries its notes', () => {
+    for (const k of [0, 1, 2, 4]) expect(s.pens[k].length).toBeGreaterThan(0);
+    expect(s.svg).toContain('Isometric PCB');
+  });
+});
+
+test('drawing is repeatable, and earlier drawings leave nothing behind', () => {
+  const first = sheets.get('astronaut')!;
+  const again = draw(CASES[0]);
+  expect(again.svg === first.svg).toBe(true);
+});

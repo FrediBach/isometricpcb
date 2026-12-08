@@ -1,0 +1,68 @@
+# Architecture
+
+Isometric PCB is a static single-page app (Vite, React 19, TypeScript, Tailwind v4, shadcn/ui). There is no backend and nothing is fetched: the browser reads the picture, a Web Worker lays out and draws the board, and hands back a finished SVG.
+
+## Two threads
+
+```
+Main thread (React)                         Worker (src/worker.ts)
+───────────────────                         ──────────────────────
+App.tsx ── settings ──► Renderer ── Job ──► boardScene()   read, zone, place, route, letter, tune
+  ▲                    (app/renderer.ts)    render()       → pens of polylines
+  │                                         planDrawing()  join + order strokes, stats, SVG
+  └── RenderResult ◄── Reply (progress | done | error) ◄── likeness score, plan view
+```
+
+- **Main thread**: the settings panel, the image well, the SVG preview and its views, stats and the plot dialog. It never does heavy geometry.
+- **Worker**: everything from the picture to the SVG string. The picture is sent with a job only when the worker doesn't have it yet; it keeps the last two.
+- The `Renderer` runs **one job at a time** and always draws the *latest* settings next; intermediate changes are dropped, not queued.
+- **Pen colours restyle the SVG immediately.** `recolor()` (`src/plot.ts`) rewrites the stroke colours in the finished SVG and stats. A pen change also asks the worker to score the drawing again (a `score` job), which costs no redraw.
+
+## The pipeline
+
+`boardScene()` (`src/scene.ts`) caches in two steps. Settings in `LOOK` (the picture's fit, brightness, contrast and colour, the sheet, the view) read the picture again; settings in `LAYOUT` (zoom, technology, density, routing, likeness, seed, …) lay the board out again; Detail, pen width and the pour switch are in it too, because tuning measures the drawing they change, though they place nothing differently; the rest (pens, shadows, the other layers, humanize) only redraw it.
+
+1. **Board size** (`boardSize()` in `src/board.ts`): with its edge in view, the largest board of the picture's proportions (clamped to 0.5–2.2) whose projection, thickness and headroom for tall parts fit the drawing area; without, a board running past every edge.
+2. **Reading** (`readImage()` in `src/image-read.ts`): the picture laid on the board in perspective (`onBoard()`), or flat on the sheet when the board runs past it, sampled into a target on a 0.5 mm sheet grid.
+3. **Zoning** (`planBoard()` in `src/zones.ts`): a grid of cells over the board, each with a zone and a fill.
+4. **Placement** (`place()` in `src/place.ts`).
+5. **Routing** (`route()` in `src/route.ts`).
+6. **Silkscreen** (`silkscreen()` in `src/silk.ts`).
+7. **Tuning** (`src/tune.ts`): three passes of drawing the board, measuring its tone, and moving each cell's pour towards the picture.
+
+`render()` (`src/render.ts`) then draws the board; see [render-pipeline.md](render-pipeline.md).
+
+## Module map
+
+| Module | Role |
+| --- | --- |
+| `worker.ts` | Worker entry: scene, render, plan, SVG, likeness, plan view |
+| `scene.ts` | Pipeline and caches; laying the picture on the board |
+| `board.ts` | Board, plan, part, pad, trace and via types; zones; board size and outline |
+| `zones.ts`, `materials.ts` | The board's plan; each zone's calibrated tone by zoom |
+| `place.ts`, `footprints.ts` | Placement; every kind of part's pads, courtyard and height |
+| `route.ts` | Octilinear routing on a grid, vias, buses, stitching |
+| `silk.ts` | Outlines, designators, the board's name |
+| `tune.ts` | Measuring a drawing's tone and tuning the pour |
+| `render.ts` | The pass order of one drawing; masks, shadows, copper, silkscreen, parts |
+| `models.ts` | Every kind of part as a solid |
+| `solid.ts` | Solids, prisms, cylinders, shaded sides, face hatching |
+| `raster.ts` | `Paper`: depth buffer, masks, hidden-line tracing, hatching, per-pen output |
+| `camera.ts` | Orthographic camera: board mm → sheet mm and depth |
+| `lod.ts` | Level-of-detail rules |
+| `lettering.ts`, `marginalia.ts` | Single-stroke capitals; the margin notes |
+| `image-read.ts`, `image-fit.ts`, `image-tone.ts` | The target; where a picture lies; OKLab, pen mixing and likeness |
+| `image-hatching.ts`, `image-space.ts` | Hatch spacing from the picture's tone; preserved blank space |
+| `humanize.ts` | Hand-drawn wobble |
+| `plot.ts`, `panels.ts`, `gcode.ts` | Stroke joining and ordering, SVG, sets of sheets, G-code |
+| `rng.ts`, `geo.ts` | `hash()` and `sequence()`; ring helpers |
+| `settings.ts`, `palettes.ts`, `harmony.ts` | Settings, pens and layers; pen sets; the palette generator |
+| `app/`, `components/` | The interface; see [ui.md](ui.md) |
+
+## Principles
+
+1. **Output is plotter linework.** Everything ends as polylines in sheet millimetres, assigned to one of five pens. No fills, no raster output.
+2. **Hidden lines are removed geometrically** with a depth buffer, so nothing is drawn twice and nothing shows through a part.
+3. **Plausible first.** The picture decides where blocks go and how full they are, never whether a board could be made. See [board-rules.md](board-rules.md).
+4. **Deterministic.** The same picture, settings and seed give the same board.
+5. **Plain data.** Geometry is flat `number[]`. Few classes (`Camera`, `Paper`, `Renderer`).

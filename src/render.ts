@@ -1,0 +1,411 @@
+/**
+ * One drawing of a board, in pass order: masks first, then every face into the depth buffer,
+ * then shadows, then the lines, from the board's surface (pour, copper, silkscreen) up to the
+ * parts standing on it. See docs/render-pipeline.md.
+ */
+import { boardOutline, cellAt, type Board, type Text } from './board';
+import type { Camera } from './camera';
+import type { StageProgress } from './app/stages';
+import { ImageHatching } from './image-hatching';
+import { ImageSpace } from './image-space';
+import { humanize } from './humanize';
+import { letter } from './lettering';
+import { LOD, shows } from './lod';
+import { marginalia } from './marginalia';
+import { model } from './models';
+import { panelOrigin, trimToPanels } from './panels';
+import { Paper, type Test } from './raster';
+import { ringArea, pointInRing } from './geo';
+import { COPPER, LINEWORK, SHADOWS, SILK, layerPen, sunBearing, type LayerId } from './settings';
+import type { Scene } from './scene';
+import { circle, newSolid, prism, segments, type Build, type Solid } from './solid';
+
+export type Counts = { parts: number; pads: number; traces: number; vias: number };
+export type Drawing = { pens: number[][][]; counts: Counts };
+
+/** Depth-buffer pixels for one sheet, and the most a set of sheets gets (each takes about 30 bytes). */
+const PAPER_PIXELS = 7e6;
+const PAPER_PIXELS_MAX = 2.4e7;
+/** Copper's clearance from the pour round it, mm. */
+const CLEARANCE = 0.35;
+/** Spacing of the pour's hatching, and of the shadows', mm on paper. */
+const POUR_MM = 1.05;
+const SHADOW_MM = 0.95;
+/** How far the silkscreen keeps in from the board's edge, mm. */
+const SILK_EDGE = 0.4;
+
+/** Reports where the drawing has got to; called often, so keep it cheap. */
+export type OnStage = (p: StageProgress) => void;
+
+type Masks = { board: Uint8Array; inner: Uint8Array; copper: Uint8Array; clear: Uint8Array; shadow: Uint8Array; foot: Uint8Array };
+
+/** `tally`, when given, collects every stroke by the feature that drew it (see `Paper.tally`). */
+export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<string, number[][]> | null = null): Drawing {
+  const { set, cam, target, board } = scene;
+  const paper = cam.panels.length === 1 ? new Paper(cam) : new Paper(cam, Math.min(PAPER_PIXELS * cam.panels.length, PAPER_PIXELS_MAX));
+  paper.tally = tally;
+  const hatching = set.imageHatching > 0 ? new ImageHatching(target, set.imageHatching, cam.nib) : undefined;
+  const A = (sunBearing(set) * Math.PI) / 180;
+  const B: Build = { cam, set, sun: [Math.sin(A), Math.cos(A)], hatching };
+  const M: Masks = { board: paper.mask(), inner: paper.mask(), copper: paper.mask(), clear: paper.mask(), shadow: paper.mask(), foot: paper.mask() };
+  const counts: Counts = { parts: 0, pads: 0, traces: 0, vias: 0 };
+  /** Draw with strokes filed under a layer, and its pen if it has its own. */
+  const withPen = (layer: LayerId, draw: () => void): void => {
+    paper.penOverride = set.customLayerPens ? set.layerPens[layer] : undefined;
+    paper.layer = layer;
+    try { draw(); } finally { paper.penOverride = undefined; paper.layer = ''; }
+  };
+
+  // Masks: the board, its copper, the clearance round the copper, the pour and the parts' footprints.
+  onStage({ stage: 'board' });
+  paper.fillMask(M.board, [board.outline]);
+  // Silkscreen keeps a little in from the edge, as fabs require.
+  paper.fillMask(M.inner, [boardOutline(board.hw - SILK_EDGE, board.hh - SILK_EDGE, Math.max(0.01, board.r - SILK_EDGE))]);
+  const holeRings = board.holes.map((h) => circle(h.x, h.y, h.r, segments(B, h.r)));
+  for (const r of holeRings) paper.fillMask(M.board, [r], 0);
+  const padRings = board.pads.map((p) => (p.round ? circle(p.x, p.y, Math.max(p.hx, p.hy), segments(B, Math.max(p.hx, p.hy))) : box(p.x, p.y, p.hx, p.hy)));
+  for (const r of padRings) paper.fillMask(M.copper, [r]);
+  const viaRings = board.vias.map((v) => circle(v.x, v.y, v.d / 2, Math.max(8, segments(B, v.d / 2))));
+  for (const r of viaRings) paper.fillMask(M.copper, [r]);
+  const wide = (w: number) => shows(cam, LOD.trace, w);
+  const traceRings = board.traces.map((t) => strokeRings(t.pts, t.width / 2));
+  board.traces.forEach((t, i) => { if (wide(t.width)) for (const r of traceRings[i]) paper.fillMask(M.copper, [r]); });
+  for (const h of board.holes) paper.fillMask(M.copper, [circle(h.x, h.y, h.ring, segments(B, h.ring))]);
+  for (const r of padRings) paper.fillMask(M.clear, [grow(r, CLEARANCE)]);
+  for (const v of board.vias) paper.fillMask(M.clear, [circle(v.x, v.y, v.d / 2 + CLEARANCE, 10)]);
+  for (const h of board.holes) paper.fillMask(M.clear, [circle(h.x, h.y, h.ring + CLEARANCE, segments(B, h.ring))]);
+  for (const t of board.traces) for (const r of strokeRings(t.pts, t.width / 2 + CLEARANCE)) paper.fillMask(M.clear, [r]);
+  for (const [x, y] of board.fiducials) paper.fillMask(M.clear, [circle(x, y, 1.5, 16)]);
+  const plan = board.plan;
+
+
+  // Solids: the board's edge and the parts that can show in the drawing area.
+  onStage({ stage: 'parts' });
+  const solids: Solid[] = [];
+  if (board.edge) {
+    const slab = newSolid('board');
+    prism(B, board.outline, -board.thickness, 0, { pen: LINEWORK, top: true, cast: false, layer: 'board' }, slab);
+    // The top face is the surface everything else is drawn on; only the edge hides things.
+    slab.faces = slab.faces.filter((f) => f[0].some((v, i) => i % 3 === 2 && v < -0.01));
+    solids.push(slab);
+  }
+  const [rx0, ry0, rx1, ry1] = cam.rect;
+  board.parts.forEach((p, i) => {
+    onStage({ stage: 'parts', done: i, total: board.parts.length });
+    const H = p.h * set.heightScale + 25;
+    const sx0 = Math.min(cam.sx(p.x - p.cx, p.y - p.cy), cam.sx(p.x + p.cx, p.y - p.cy), cam.sx(p.x - p.cx, p.y + p.cy), cam.sx(p.x + p.cx, p.y + p.cy));
+    const sx1 = Math.max(cam.sx(p.x - p.cx, p.y - p.cy), cam.sx(p.x + p.cx, p.y - p.cy), cam.sx(p.x - p.cx, p.y + p.cy), cam.sx(p.x + p.cx, p.y + p.cy));
+    const sy = cam.sy(p.x, p.y, 0);
+    const reach = (Math.max(p.cx, p.cy) * cam.s) * 1.5;
+    if (sx1 < rx0 || sx0 > rx1 || sy + reach < ry0 || sy - reach - H * cam.ca * cam.s > ry1) return;
+    if (!shows(cam, LOD.part, Math.max(p.cx, p.cy) * 2)) return;
+    paper.fillMask(M.foot, [box(p.x, p.y, p.cx, p.cy)]);
+    solids.push(model(B, p));
+    counts.parts++;
+  });
+  counts.pads = board.pads.length;
+  counts.traces = board.traces.length;
+  counts.vias = board.vias.length;
+
+  // Depth
+  onStage({ stage: 'light' });
+  const faceNo = new Map<number[][], number>();
+  for (const s of solids) for (const f of s.faces) {
+    const n = faceNo.size;
+    faceNo.set(f, n);
+    paper.fillFace(f, -1, n);
+  }
+  paper.finishDepth();
+
+  // Shadows on the board
+  if (set.shadows) {
+    const len = 1 / Math.tan((Math.max(5, set.sunHeight) * Math.PI) / 180);
+    const ox = -B.sun[0] * len, oy = -B.sun[1] * len;
+    for (const s of solids) {
+      for (const c of s.casts) {
+        const r = c.ring;
+        const dx = ox * c.h, dy = oy * c.h;
+        const moved = r.map((v, i) => v + (i % 2 ? dy : dx));
+        paper.fillMask(M.shadow, [r]);
+        paper.fillMask(M.shadow, [moved]);
+        const n = r.length / 2;
+        const sgn = ringArea(r) >= 0 ? 1 : -1;
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n;
+          if (((r[j * 2 + 1] - r[i * 2 + 1]) * dx - (r[j * 2] - r[i * 2]) * dy) * sgn <= 0) continue;
+          paper.fillMask(M.shadow, [[r[i * 2], r[i * 2 + 1], r[j * 2], r[j * 2 + 1], moved[j * 2], moved[j * 2 + 1], moved[i * 2], moved[i * 2 + 1]]]);
+        }
+      }
+      for (const f of s.shade ?? []) paper.fillMask(M.shadow, f.map((r) => {
+        const out: number[] = [];
+        for (let i = 0; i < r.length; i += 3) out.push(r[i] + ox * r[i + 2], r[i + 1] + oy * r[i + 2]);
+        return out;
+      }));
+    }
+  }
+
+  // Lines on the board's surface
+  onStage({ stage: 'lines', note: 'Copper and silkscreen' });
+  const onBoard = (x: number, y: number) => paper.on(M.board, x, y);
+  if (set.shadows) withPen('shadows', () => castShadows(paper, M, hatching));
+  if (set.pour) withPen('pour', () => {
+    paper.hatchGround(COPPER, 33, cam.gap(POUR_MM), (x, y) => !paper.on(M.clear, x, y) && !paper.on(M.shadow, x, y) && onBoard(x, y), new PourTone(cam, plan));
+  });
+  withPen('traces', () => {
+    board.traces.forEach((t, i) => {
+      if (wide(t.width)) outline(paper, COPPER, traceRings[i], M.copper, onBoard);
+      else {
+        const test: Test = (x, y, d) => !paper.on(M.copper, x, y) && onBoard(x, y) && paper.seen(x, y, d);
+        paper.line3(COPPER, flat(t.pts), test);
+      }
+    });
+  });
+  withPen('pads', () => {
+    outline(paper, COPPER, padRings, M.copper, onBoard);
+    outline(paper, COPPER, viaRings, M.copper, onBoard);
+    board.vias.forEach((v) => {
+      if (shows(cam, LOD.viaHole, v.drill)) paper.line3(COPPER, flat(circle(v.x, v.y, v.drill / 2, 10)), paper.seen, true);
+    });
+    for (const [x, y] of board.fiducials) {
+      if (!shows(cam, LOD.fiducial, 1)) continue;
+      paper.line3(COPPER, flat(circle(x, y, 0.5, 12)), paper.seen, true);
+      paper.line3(COPPER, flat(circle(x, y, 1.5, 24)), paper.seen, true);
+    }
+  });
+  if (set.silkscreen) withPen('silkscreen', () => {
+    const test: Test = (x, y, d) => !paper.on(M.clear, x, y) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
+    for (const l of board.silk) {
+      const big = Math.max(...l.filter((_, i) => i % 2 === 0)) - Math.min(...l.filter((_, i) => i % 2 === 0)) + Math.max(...l.filter((_, i) => i % 2 === 1)) - Math.min(...l.filter((_, i) => i % 2 === 1));
+      if (!shows(cam, LOD.outline, big / 2)) continue;
+      paper.line3(SILK, flat(l), test);
+    }
+  });
+  if (set.silkscreen) withPen('designators', () => {
+    const test: Test = (x, y, d) => !paper.on(M.copper, x, y) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
+    paper.fine(() => {
+      for (const t of board.text) {
+        if (!shows(cam, LOD.designator, t.h)) continue;
+        for (const l of lettered(B, t)) paper.line3(SILK, l, test);
+      }
+    });
+  });
+
+  // Parts
+  onStage({ stage: 'lines', note: 'Parts' });
+  // The board's own edge and holes come after the trimming below, so it stands whole.
+  const drawSolid = (s: Solid) => {
+    for (const l of s.lines) {
+      const layer = l.layer ?? s.layer ?? 'parts';
+      paper.layer = layer;
+      const on = l.on && faceNo.get(l.on);
+      paper.line3(layerPen(set, layer, l.pen), l.pts, on === undefined ? paper.seen : paper.onFace(on), l.closed);
+    }
+    for (const l of s.flats) {
+      const layer = l.layer ?? s.layer ?? 'parts';
+      paper.layer = layer;
+      const on = l.on && faceNo.get(l.on);
+      paper.sheet(layerPen(set, layer, l.pen), l.pts, on === undefined ? paper.seen : paper.onFace(on));
+    }
+  };
+  for (const s of solids) if (s.layer !== 'board') drawSolid(s);
+  paper.layer = '';
+
+  const space = set.imagePreserveSpace ? new ImageSpace(target, set.imageHighlight, set.penWidth) : undefined;
+  space?.trim(paper.pens, tally);
+  for (const s of solids) if (s.layer === 'board') drawSolid(s);
+  if (board.edge) withPen('board', () => {
+    board.holes.forEach((h, i) => {
+      outline(paper, COPPER, [circle(h.x, h.y, h.ring, segments(B, h.ring))], M.copper);
+      paper.line3(LINEWORK, flat(holeRings[i]), paper.seen, true);
+      // Through the hole, the far side of its wall down to the board's underside.
+      const top = holeRings[i].map((v, k) => (k % 2 ? cam.sy(holeRings[i][k - 1], v, 0) : cam.sx(v, holeRings[i][k + 1])));
+      const inside: Test = (x, y, d) => pointInRing(x, y, top) && paper.seen(x, y, d - 5);
+      const under: number[] = [];
+      for (let k = 0; k < holeRings[i].length; k += 2) under.push(holeRings[i][k], holeRings[i][k + 1], -board.thickness);
+      paper.line3(LINEWORK, under, inside, true);
+    });
+  });
+
+  if (set.humanize > 0) {
+    for (const pen of paper.pens) for (const line of pen) {
+      const a = cam.ground(line[0], line[1]);
+      const b = cam.ground(line[line.length - 2], line[line.length - 1]);
+      humanize(line, set.humanize, [Math.round(a[0] * 10), Math.round(a[1] * 10), Math.round(b[0] * 10), Math.round(b[1] * 10)], set.seed, cam.rect);
+    }
+  }
+  const size: [number, number] = [board.hw * 2, board.hh * 2];
+  const marginPen = paper.pens[layerPen(set, 'margin', LINEWORK)];
+  if (cam.panels.length === 1) {
+    if (set.frame) marginPen.push([rx0, ry0, rx1, ry0, rx1, ry1, rx0, ry1, rx0, ry0]);
+    if (set.marginalia) marginPen.push(...marginalia(set, cam, size));
+  } else {
+    trimToPanels(paper.pens, tally, cam.panels);
+    const { cols, rows } = cam.layout;
+    cam.panels.forEach(([x0, y0, x1, y1], i) => {
+      if (set.frame) marginPen.push([x0, y0, x1, y0, x1, y1, x0, y1, x0, y0]);
+      if (!set.marginalia) return;
+      const col = i % cols;
+      const notes = i < (rows - 1) * cols ? 'none' : cols === 1 ? 'all' : col === 0 ? 'title' : col === cols - 1 ? 'scale' : 'none';
+      marginPen.push(...marginalia(set, cam, size, undefined, { rect: [x0, y0, x1, y1], m: cam.margins[0], bottom: panelOrigin(cam.layout, i)[1] + cam.layout.sheet[1], notes }));
+    });
+  }
+  return { pens: paper.pens, counts };
+}
+
+/** A plan's pour at a board position, read smoothly between cell centres; 0 off the plan. */
+function pourAt(plan: Board['plan'], x: number, y: number): number {
+  if (cellAt(plan, x, y) < 0) return 0;
+  const u = (x - plan.x0) / plan.cell - 0.5, v = (y - plan.y0) / plan.cell - 0.5;
+  const i = Math.max(0, Math.min(plan.W - 2, Math.floor(u))), j = Math.max(0, Math.min(plan.H - 2, Math.floor(v)));
+  const a = Math.max(0, Math.min(1, u - i)), b = Math.max(0, Math.min(1, v - j));
+  const f = (ii: number, jj: number) => plan.pour[Math.min(plan.H - 1, jj) * plan.W + Math.min(plan.W - 1, ii)];
+  return (f(i, j) * (1 - a) + f(i + 1, j) * a) * (1 - b) + (f(i, j + 1) * (1 - a) + f(i + 1, j + 1) * a) * b;
+}
+
+/** How close the pour's hatching runs at a sheet position: the plan's pour, between cell centres. Lines come and go one at a time, so it has no edge. */
+class PourTone {
+  readonly minGap: number;
+  constructor(private readonly cam: Camera, private readonly plan: Board['plan']) {
+    this.minGap = 1.3 * cam.nib;
+  }
+  at(sx: number, sy: number): number {
+    const [x, y] = this.cam.ground(sx, sy);
+    return pourAt(this.plan, x, y);
+  }
+}
+
+/** A rectangle ring, counter-clockwise, from a centre and half sizes. */
+function box(x: number, y: number, hx: number, hy: number): number[] {
+  return [x - hx, y - hy, x + hx, y - hy, x + hx, y + hy, x - hx, y + hy];
+}
+
+/** A ring pushed out by `d` from its centroid's bounding box: near enough for pads and clearances. */
+function grow(r: number[], d: number): number[] {
+  let cx = 0, cy = 0;
+  const n = r.length / 2;
+  for (let i = 0; i < r.length; i += 2) {
+    cx += r[i] / n;
+    cy += r[i + 1] / n;
+  }
+  const out: number[] = [];
+  for (let i = 0; i < r.length; i += 2) {
+    const dx = r[i] - cx, dy = r[i + 1] - cy;
+    out.push(r[i] + Math.sign(Math.round(dx * 1000)) * d, r[i + 1] + Math.sign(Math.round(dy * 1000)) * d);
+  }
+  return out;
+}
+
+/** A 2D polyline on the board's surface as 3D. */
+function flat(pts: number[]): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < pts.length; i += 2) out.push(pts[i], pts[i + 1], 0);
+  return out;
+}
+
+/** A thick polyline as rings: a quad for each segment and an octagon at each joint. */
+export function strokeRings(p: number[], hw: number): number[][] {
+  const out: number[][] = [];
+  for (let i = 0; i + 3 < p.length; i += 2) {
+    const [ax, ay, bx, by] = [p[i], p[i + 1], p[i + 2], p[i + 3]];
+    const l = Math.hypot(bx - ax, by - ay);
+    if (l < 1e-6) continue;
+    const nx = (-(by - ay) / l) * hw, ny = ((bx - ax) / l) * hw;
+    out.push([ax - nx, ay - ny, bx - nx, by - ny, bx + nx, by + ny, ax + nx, ay + ny]);
+  }
+  for (let i = 0; i < p.length; i += 2) out.push(circle(p[i], p[i + 1], hw, 8));
+  return out;
+}
+
+/** Where an edge with board normal (nx, ny) separates mask from no mask: an offset of a pixel and a half on the sheet. */
+function across(paper: Paper, nx: number, ny: number): [number, number] {
+  const c = paper.cam;
+  const ox = c.s * (nx * c.cb - ny * c.sb);
+  const oy = -c.s * c.sa * (nx * c.sb + ny * c.cb);
+  const l = Math.hypot(ox, oy) || 1;
+  const d = 1.6 / paper.ppm;
+  return [(ox / l) * d, (oy / l) * d];
+}
+
+function edgeTest(paper: Paper, mask: Uint8Array, nx: number, ny: number, extra?: (x: number, y: number) => boolean): Test {
+  const [ox, oy] = across(paper, nx, ny);
+  return (x, y, d) => paper.on(mask, x + ox, y + oy) !== paper.on(mask, x - ox, y - oy) && (!extra || extra(x, y)) && paper.seen(x, y, d);
+}
+
+function groundSeg(paper: Paper, pen: number, ax: number, ay: number, bx: number, by: number, test: Test): void {
+  const c = paper.cam;
+  paper.seg(pen, c.sx(ax, ay), c.sy(ax, ay, 0), c.depth(ax, ay, 0), c.sx(bx, by), c.sy(bx, by, 0), c.depth(bx, by, 0), test);
+}
+
+/** The outline of the union of a mask's rings: only the edges with the mask on exactly one side. */
+function outline(paper: Paper, pen: number, rings: number[][], mask: Uint8Array, extra?: (x: number, y: number) => boolean): void {
+  for (const p of rings) {
+    const n = p.length / 2;
+    const sgn = ringArea(p) >= 0 ? 1 : -1;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const [ax, ay, bx, by] = [p[i * 2], p[i * 2 + 1], p[j * 2], p[j * 2 + 1]];
+      const l = Math.hypot(bx - ax, by - ay);
+      if (l < 1e-6) continue;
+      groundSeg(paper, pen, ax, ay, bx, by, edgeTest(paper, mask, ((by - ay) / l) * sgn, (-(bx - ax) / l) * sgn, extra));
+    }
+    paper.end();
+  }
+}
+
+/** Lettering on the board's surface, turned so it reads left to right on the sheet. */
+function lettered(B: Build, t: Text): number[][] {
+  const { cam } = B;
+  let [dx, dy] = [t.dx, t.dy];
+  let [nx, ny] = [-dy, dx];
+  let [ox, oy] = [t.x, t.y];
+  if (cam.cb * dx - cam.sb * dy < 0) {
+    // Upside down on the sheet: turn it round its middle.
+    ox += nx * t.h;
+    oy += ny * t.h;
+    [dx, dy, nx, ny] = [-dx, -dy, -nx, -ny];
+  }
+  return letter(t.text, 0, 0, { h: t.h, align: t.align, track: 0.3 }).map((s) => {
+    const pts: number[] = [];
+    for (let i = 0; i < s.length; i += 2) pts.push(ox + dx * s[i] - nx * s[i + 1], oy + dy * s[i] - ny * s[i + 1], 0);
+    return pts;
+  });
+}
+
+/** Hatch the shadows on the board, leaving out scraps too small to read as shade. */
+function castShadows(paper: Paper, M: Masks, hatching?: ImageHatching): void {
+  const { cam, W, H, ppm } = paper;
+  const visible = paper.mask();
+  let count = 0;
+  for (let y = 0; y < H; y++) {
+    const sy = paper.y0 + (y + 0.5) / ppm;
+    const d = cam.groundDepth(sy);
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (M.shadow[i] && M.board[i] && paper.seen(paper.x0 + (x + 0.5) / ppm, sy, d)) {
+        visible[i] = 1;
+        count++;
+      }
+    }
+  }
+  const queue = new Uint32Array(count);
+  const minimum = Math.ceil(cam.tone(1.2) ** 2 * ppm * ppm);
+  for (let i = 0; i < visible.length; i++) {
+    if (visible[i] !== 1) continue;
+    let head = 0, tail = 1;
+    queue[0] = i;
+    visible[i] = 2;
+    while (head < tail) {
+      const at = queue[head++];
+      const x = at % W, y = Math.floor(at / W);
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(H - 1, y + 1); yy++)
+        for (let xx = Math.max(0, x - 1); xx <= Math.min(W - 1, x + 1); xx++) {
+          const next = yy * W + xx;
+          if (visible[next] !== 1) continue;
+          visible[next] = 2;
+          queue[tail++] = next;
+        }
+    }
+    if (tail < minimum) for (let k = 0; k < tail; k++) visible[queue[k]] = 3;
+  }
+  paper.hatchGround(SHADOWS, 62, cam.tone(SHADOW_MM), (x, y) => paper.on(M.shadow, x, y) && paper.on(M.board, x, y) && paper.at(visible, x, y) !== 3, hatching);
+}

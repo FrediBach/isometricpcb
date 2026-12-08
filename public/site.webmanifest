@@ -1,0 +1,13 @@
+{
+  "name": "Isometric PCB",
+  "short_name": "Isometric PCB",
+  "description": "Turn any picture into an isometric circuit board drawn as layered, plotter-ready SVG linework.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f2f1eb",
+  "theme_color": "#252722",
+  "categories": ["design", "graphics", "utilities"],
+  "icons": [{ "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

@@ -1,0 +1,38 @@
+# Render pipeline
+
+`render()` (`src/render.ts`) draws one board, in this order. Fill masks before anything reads them; fill every face before `finishDepth()`; draw every line after it.
+
+1. **Masks**, in sheet pixels: the board (less its holes) and a slightly smaller board for the silkscreen; copper (pads, vias, holes' rings and traces wide enough to draw as outlines); clearance (copper grown by 0.35 mm, and every trace at its width plus clearance, and fiducials); part footprints.
+2. **Solids.** The board's slab (its sides only: the top face is the surface everything else is drawn on) and every part that can show in the drawing area and is big enough on paper (`LOD.part`), from `model()` (`src/models.ts`).
+3. **Depth.** Every face goes into the depth buffer, numbered, so hatching drawn on a face shows only where that face is nearest. `finishDepth()` builds the 3×3 maximum used for line visibility.
+4. **Shadows.** Each solid's `casts` (a footprint and the height it stands to) are swept along the sun into the shadow mask; faces that don't stand on the board (`shade`) are projected. They are hatched at 62° in the shadow pen on the board, leaving out scraps too small to read as shade.
+5. **The board's surface**, at z = 0, so parts in front hide it: the ground pour (hatched by `PourTone` from the plan's pour, kept off clearances and shadows), traces (one line, or the outline of their union where they are wide enough), pads and vias (outlines of the copper union, drills), fiducials, the silkscreen (cut back from clearances) and lettering (cut back from copper).
+6. **Parts**: every solid's `lines` (3D) and `flats` (already on the sheet, as x, y, depth), each tested against the depth buffer, or against its own face for top hatching.
+7. **Preserved space** clips strokes out of transparent and highlight areas of the picture.
+8. **The board's edge and holes**, after the clipping, so the board stands whole; through each hole, the far side of its wall down to the underside.
+9. **Humanize**, keyed on board positions so a wobble stays with its stroke.
+10. **Margin**: the frame and margin notes, or over a set of sheets, trimming to each sheet and a frame and notes for each.
+
+## Solids
+
+`src/solid.ts` is the kit every model is built from:
+
+- `prism(B, ring, z0, z1, o, out)`: sides facing the viewer go into the depth buffer; the outline's ends and folds between two visible sides are drawn upright; the bottom edge of the visible sides and the top's outline; the top face; a cast shadow, or a projected one if it floats.
+- `shadeSide()`: upright strokes on sides that have their back to the sun, closer as they turn further away, and closer where the picture is dark.
+- `cylinder()` and `shadeRound()`: a round side shaded with strokes evenly spaced across the sheet, thinning out in eighths towards the light.
+- `hatchFace(B, face, angle, gap, pen, out, layer, holes)`: parallel strokes on the sheet clipped to a projected face, even-odd, with holes (pin-one dimples, lettering windows, a diode's band).
+- `rect()`, `chamfered()`, `rounded()`, `circle()`, `at()`: rings.
+
+Models (`src/models.ts`) add what each package needs: a moulded body with a parting line, pin-one dimple and lettering; gull-wing leads as two edges and a toe each, or one band per row where single leads would close up on paper; heat sinks with fins; lying cylinders for axial resistors and discs, with bands round them; openings drawn on a connector's outward face, hidden when it faces away.
+
+## Pens
+
+| Pen | Draws |
+| --- | --- |
+| 1 Shadows | Cast shadows, shaded sides |
+| 2 Copper | Traces, pads, vias, pour, fiducials, mounting-hole rings |
+| 3 Silkscreen | Outlines, designators, the board's name |
+| 4 Packages | Dark package tops, lettering on chips, band and polarity marks |
+| 5 Linework | The board, part bodies, leads, connectors, heat sinks, margin |
+
+Each feature is filed under a layer (`LAYERS` in `src/settings.ts`), which Custom layer pens can give another pen.

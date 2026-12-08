@@ -1,0 +1,60 @@
+# Board rules
+
+The board doesn't work, but it should look as if it could be made. The picture decides where blocks go and how full they are; these rules decide everything else. Most are checked on every test picture by `test/unit/layout.test.ts` and `test/unit/board.test.ts`.
+
+## The board
+
+- FR-4, 1.6 mm thick, with round corners (`cornerRadius`).
+- With its edge in view, it takes the picture's proportions within 1:2 to 2.2:1, and is as large as the drawing area allows with room above for tall parts (`boardSize()`).
+- Mounting holes (3.2 mm, a 6 mm ring) 4 mm in from each corner, with a keep-out; fiducials (a 1 mm copper dot in a 3 mm clearance) beside three of them. Boards smaller than 36 mm across get neither.
+- Nothing but connectors comes within 0.8 mm of the edge; traces keep 0.6 mm clear.
+
+## Zones
+
+The board is planned in functional blocks on a grid of cells, each a multiple of 1.27 mm and about 2.5 mm on paper (`cellSize()`):
+
+| Zone | Holds | Least area |
+| --- | --- | --- |
+| Bare board | Solder mask, the odd trace passing, lettering, fiducials | 6 mm² |
+| Ground pour | Hatched copper stitched with vias, with small chips and passives scattered through it | 30 mm² |
+| Routing | Buses of parallel traces between rows of vias, a few test points | 16 mm² |
+| Passives | Rows of chip resistors and capacitors, LEDs, beads, test points | 14 mm² |
+| Logic | Small chips in rows with their capacitors, headers | 40 mm² |
+| Processor | A large QFP or BGA ringed by decoupling, with its crystal | 220 mm² |
+| Power | Regulators, inductors, electrolytics, heat sinks | 100 mm² |
+
+Patches smaller than their zone's least area are merged into the zone they border most (Likeness lets the picture keep smaller ones). Neighbouring cells prefer the same zone, more so at low Likeness and with a larger Block size, so the board comes out in blocks as real boards are, not as a halftone. The processor and power blocks need broad, even, dark areas of the picture, so a board has only a few.
+
+## Placement
+
+- Parts sit on the 1.27 mm grid and turn only by quarter turns. Their courtyards (body and pads plus clearance) never overlap.
+- Order: holes and fiducials, connectors, processors, power stages, logic, passives, small parts in the gaps of the darker blocks, small chips and passives scattered through the pour (ground-plane areas still carry parts), lone test points on routing and pour.
+- **Connectors** go on edges where the block behind is busy but not darkest (their shells are light), opening outwards: USB-C, USB-A, RJ45, SD slots by processor blocks; barrel jacks and screw terminals by power; USB-C, JST and pin headers elsewhere. They stand out over the edge by up to 1 mm, as real ones do; pin headers run along the edge a little in from it.
+- **Processors**: the biggest package the patch has room for, centred on its darkest part: BGA-27, LQFP-144, BGA-17, LQFP-100, LQFP-64, BGA-10, LQFP-48, QFN-7; on older boards a DIP-28 or DIP-40. Large ones in dark blocks carry a finned heat sink. Each gets a 0402 capacitor by each side (more round a bigger chip), a crystal with two load capacitors, and often a reset button.
+- **Power stages** start at the darkest free spot: a switching regulator (inductor, SOIC-8 or SOT-223, Schottky diode), a linear regulator (DPAK, or a TO-220 standing on a heat sink on older or hotter boards), or a bank of electrolytics; each with bulk and 1206 capacitors beside it.
+- **Logic** in rows on an 11.43 × 10.16 mm pitch: SOICs, TSSOPs, SSOPs, QFNs and SOT-23s, each with a decoupling capacitor at its end; sometimes a two-row header. A block turns as a whole.
+- **Passives** in arrays of the size a board of that scale would use (0402 from 5:1, 0603 from 2.2:1, else 0805), resistors and capacitors in rows, with the odd LED, ferrite bead, transistor and test point.
+- How full each block is follows its cell's fill (the picture's tone within the zone's range) and the Density setting.
+- **Technology** swaps parts for their through-hole counterparts by chance: DIPs for SOICs and processors, axial resistors, ceramic discs, radial electrolytics, TO-220s.
+- **Designators** are numbered per letter in reading order: R, C, FB, D, U, Q, L, Y, J, SW, BT, TP.
+
+## Routing
+
+- An octilinear search on a grid of 0.5 mm at 3:1 (finer at higher zooms, never under 0.3 mm). Traces turn by 45° (cheap) or 90° (dear), never more; they never cross another net, never squeeze diagonally past another net's corner, and keep clear of part bodies, the board's edge and holes.
+- Signal traces are 0.2 mm, supply traces 0.5 mm and keep a cell's clearance.
+- Routing blocks are cheap to cross and bare board dear, so traces gather where the picture is busy.
+- What is wired, in order: each decoupling capacitor's supply end to the nearest supply pin of a chip and its other end to a via; buses between facing sides of nearby chips and connectors, pins in order across so they never cross; resistors and other passives to a nearby chip pin and a via; leftover pins fanned out to dog-bone vias (supply and ground pins nearly always); buses down the routing blocks; stitching vias through the pour. Routing scales how much.
+- **Buses** run along the image's lines where they are clear (Contours), else along the block's longer side, snapped to the grid's eight directions; they come in runs of 14–44 mm between staggered rows of vias, 3–14 lines each, closer in darker blocks.
+- Vias are 0.6 mm with a 0.3 mm drill and keep clear of each other.
+
+## Ground pour
+
+- Hatched copper at 33° on the sheet, from every other line to twice the usual, with 0.35 mm clearance round every pad, trace, via, hole and fiducial, and none under shadows.
+- Where it lies and how close comes from each cell's pour value: the pour blocks start with it, the darker blocks get it round their parts where they're dark, and tuning moves it towards the picture ([likeness.md](likeness.md)). Lines come and go one at a time, so the pour has no hard edge.
+
+## Silkscreen
+
+- Two lines along the long sides of chip passives, crystals and inductors; a box round packages and connectors with a pin-one dot outside the corner by the first pad; a box with its plus corners cut and a plus by a can; a circle with the minus half hatched for radial electrolytics; a box with a cathode band for diodes.
+- Lines are cut back from copper (pads, vias, traces and their clearance) and kept 0.4 mm in from the board's edge.
+- Designators beside their parts (below, above, right, left, whichever is clear of every part and other designator), at a cap height that stays legible on paper.
+- The board's name, and a revision and year, in its largest stretch of bare board clear of parts.

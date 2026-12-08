@@ -1,0 +1,113 @@
+/// <reference lib="webworker" />
+import { planDrawing } from './panels';
+import type { PlotStats } from './plot';
+import { render, type Counts } from './render';
+import type { Settings } from './settings';
+import type { StageProgress } from './app/stages';
+import type { Picture } from './picture';
+import { remapTarget, TARGET_CELL, type Target } from './image-read';
+import { coverage, likeness, type Likeness } from './image-tone';
+import { boardScene } from './scene';
+import { ZONES, type Zone } from './board';
+
+/** Strokes and ink (mm) per tally name (`traces`, `tops`) in a drawing. */
+export type Features = Record<string, [strokes: number, ink: number]>;
+/** The board's plan for the preview's Plan view: its grid of zones and where it lies on the sheet. */
+export type PlanView = { W: number; H: number; zone: Uint8Array; corners: [number, number][]; shares: Record<Zone, number> };
+
+/**
+ * Draw a sheet (with the picture if the worker hasn't been sent it yet), or score the last
+ * drawing again with new pens.
+ */
+export type Job =
+  | { kind: 'draw'; id: number; set: Settings; picture?: Picture }
+  | { kind: 'score'; id: number; set: Settings };
+export type Reply =
+  | { id: number; kind: 'scored'; likeness: Likeness | null }
+  | ({ id: number; kind: 'progress' } & StageProgress)
+  | { id: number; kind: 'done'; svg: string; stats: PlotStats; counts: Counts; features: Features; ms: number; likeness?: Likeness; size: [number, number]; plan: PlanView }
+  | { id: number; kind: 'error'; text: string; missing?: string };
+
+/** Pictures sent, the last two used, by id. */
+const pictures = new Map<string, Picture>();
+const PICTURES = 2;
+/** The last drawing's pen coverage and target, to score it again when the pens change. */
+let scored: { cov: Float32Array[]; target: Target } | null = null;
+
+/** A picture by id, kept as the most recently used. */
+function picture(id: string, sent?: Picture): Picture | undefined {
+  const pic = sent ?? pictures.get(id);
+  if (!pic) return undefined;
+  pictures.delete(pic.id);
+  pictures.set(pic.id, pic);
+  while (pictures.size > PICTURES) pictures.delete(pictures.keys().next().value!);
+  return pic;
+}
+
+/** How like its image the last drawing is, through the pens and paper of `set`. */
+function score(set: Settings): Likeness | null {
+  if (!scored) return null;
+  const t = remapTarget(scored.target, set);
+  return likeness(scored.cov, t, set, t.paper - t.dark).likeness;
+}
+
+function features(t: Map<string, number[][]>): Features {
+  const out: Features = {};
+  for (const [name, lines] of t) {
+    let ink = 0;
+    for (const l of lines) for (let i = 2; i < l.length; i += 2) ink += Math.hypot(l[i] - l[i - 2], l[i + 1] - l[i - 1]);
+    out[name] = [lines.length, ink];
+  }
+  return out;
+}
+
+const post = (r: Reply, transfer: Transferable[] = []) => (self as unknown as DedicatedWorkerGlobalScope).postMessage(r, transfer);
+
+/** Progress for one job: every milestone, but counted progress within a step at most every 50 ms. */
+function reporter(id: number) {
+  let last: StageProgress['stage'] | null = null;
+  let at = 0;
+  return (p: StageProgress) => {
+    const now = performance.now();
+    if (p.done !== undefined && p.stage === last && now - at < 50) return;
+    last = p.stage;
+    at = now;
+    post({ id, kind: 'progress', ...p });
+  };
+}
+
+self.onmessage = (e: MessageEvent<Job>) => {
+  const job = e.data;
+  if (job.kind === 'score') {
+    post({ id: job.id, kind: 'scored', likeness: score(job.set) });
+    return;
+  }
+  const { id, set } = job;
+  const report = reporter(id);
+  try {
+    const pic = picture(set.image, job.picture);
+    if (!pic) {
+      post({ id, kind: 'error', text: 'Choose the image again.', missing: set.image });
+      return;
+    }
+    const t0 = performance.now();
+    report({ stage: 'layout' });
+    const scene = boardScene(pic, set, (note) => report({ stage: 'layout', note }));
+    const filed = new Map<string, number[][]>();
+    const drawing = render(scene, report, filed);
+    report({ stage: 'plan', note: 'Joining strokes, ordering pens' });
+    const planned = planDrawing(drawing.pens, set, scene.cam.layout);
+    const t = scene.target;
+    scored = { cov: coverage(drawing.pens, { x0: t.x0, y0: t.y0, cell: TARGET_CELL, W: t.W, H: t.H }, set.penWidth, set.mono), target: t };
+    const { board, cam } = scene;
+    const p = board.plan;
+    const shares = Object.fromEntries(ZONES.map((z) => [z, 0])) as Record<Zone, number>;
+    for (let k = 0; k < p.zone.length; k++) shares[ZONES[p.zone[k]]] += 1 / p.zone.length;
+    const [x0, y0, x1, y1] = [p.x0, p.y0, p.x0 + p.W * p.cell, p.y0 + p.H * p.cell];
+    const corners: [number, number][] = [[x0, y1], [x1, y1], [x1, y0], [x0, y0]].map(([x, y]) => [cam.sx(x, y), cam.sy(x, y, 0)]);
+    const zone = p.zone.slice();
+    post({ id, kind: 'done', svg: planned.svg, stats: planned.stats, counts: drawing.counts, features: features(filed), ms: performance.now() - t0, likeness: score(set) ?? undefined, size: [board.hw * 2, board.hh * 2], plan: { W: p.W, H: p.H, zone, corners, shares } }, [zone.buffer]);
+  } catch (err) {
+    post({ id, kind: 'error', text: err instanceof Error ? err.message : String(err) });
+  }
+};

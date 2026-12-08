@@ -1,0 +1,84 @@
+# Isometric PCB
+
+Turn any picture into a circuit board drawn in isometric 3D as clean, layered linework for pen plotters.
+
+Choose an image, and the app lays out a board after it: zoned into functional blocks, populated with real packages, routed, poured and lettered, so that from a step away the board looks like the picture. Download an SVG with one Inkscape layer per pen, ready for an AxiDraw, Inkscape or vpype, or plot it directly on a GRBL pen plotter over Web Serial.
+
+The board doesn't work, but it is laid out by the rules real boards follow (see [docs/board-rules.md](docs/board-rules.md)): parts on the 1.27 mm grid turned by quarter turns, courtyards that never overlap, decoupling capacitors beside their chips, a crystal by its processor, connectors on the edges facing out, mounting holes and fiducials in the corners, traces at 45° keeping clear of each other and of every other net, vias where they change layer, hatched ground pour round it all, and a silkscreen that names every part.
+
+It is a static Vite + React 19 + TypeScript app with no backend. All drawing happens in a Web Worker, and nothing is fetched: the picture stays in the browser.
+
+## What it draws
+
+**The board.** FR-4, 1.6 mm thick, with round corners, its edge shaded, mounting holes you can see through and fiducials beside them. It takes the picture's proportions (within 1:2 and 2.2:1). Turn off Whole board and it runs past the drawing on every side.
+
+**Parts**, from real package drawings:
+
+| Kind | Packages |
+| --- | --- |
+| Passives | Chip resistors, capacitors, ferrite beads and LEDs in 0402, 0603, 0805 and 1206, with their metal ends; dark resistor bodies hatched |
+| Chips | SOIC-8/14/16, TSSOP-14/20, SSOP-28, LQFP-32 to LQFP-144 with single gull-wing leads, QFN, BGA, SOT-23 (3, 5 and 6 leads), SOT-223, DPAK; moulded bodies with a parting line, a pin-one dimple and a made-up part number and date code on the larger ones |
+| Power | Shielded inductors, aluminium cans on their bases with scored vents and the minus side marked, SMA diodes with their cathode band, TO-220 regulators standing up with a finned heat sink, finned heat sinks on hot processors |
+| Timing and control | HC-49 and 3225 crystals, tactile switches with their buttons |
+| Connectors | USB-C, USB-A, RJ45 with its latch and LED windows, barrel jacks, JST, screw terminals, SD card slots, pin headers in one or two rows with their pins standing up; each opening faces out over the edge |
+| Through-hole (Technology) | DIP chips with their notch and legs, axial resistors with colour bands, radial electrolytics with their sleeve stripe, ceramic discs, test points, a coin cell holder |
+
+**Copper.** Traces routed octilinearly on a fine grid, drawn as one line or, where they are wide enough on paper, as two edges joined into one outline; pads and vias as rings with their drill; buses of parallel traces between staggered rows of vias; fan-outs with dog-bone vias; ground pour hatched with clearance round every pad, trace and via, and stitched with vias.
+
+**Silkscreen.** Outlines as fabs print them (two lines along a chip's long sides, a box with a pin-one dot round a package, a cut-corner box and a plus by a can's plus side, a hatched minus half for radial capacitors, a cathode band), reference designators set beside their parts where there's room, and the board's name and revision in its largest stretch of bare board.
+
+**Light.** Cast shadows hatched on the board, sides that have their backs to the sun shaded, round sides shaded across their curve.
+
+**Margin.** A neat line, the board's name, size and view, a scale bar in board millimetres and the imprint, in single-stroke capitals.
+
+## How a picture becomes a board
+
+1. **Reading.** The picture is laid on the board in perspective and read into a target on a fine sheet grid: tone mapped into what pens on paper can reach, edges, orientation and thin lines.
+2. **Zoning.** The board's cells (about 2.5 mm on paper, on the 1.27 mm grid) each get a block whose calibrated range of tone matches the picture there: bare board, ground pour, routing, passives, logic, processor or power. Clear oriented lines favour routing, busy texture favours small parts, broad, even dark areas favour the big blocks. Neighbours prefer the same block, and patches too small for what a block holds are merged away.
+3. **Placement.** Holes and fiducials, connectors along busy edges, processors with their decoupling and crystal, power stages, chips in rows with their capacitors, arrays of passives. How full each block is follows the picture's tone.
+4. **Routing.** Decoupling to supply pins and ground vias, buses between facing sides of chips, fan-outs, buses down the routing blocks along the picture's lines, stitching vias.
+5. **Tuning.** The board is drawn, its tone measured over each cell as seen from across the room, and the ground pour closed up or opened out where it missed the picture. Three passes.
+
+See [docs/likeness.md](docs/likeness.md).
+
+## Using it
+
+1. Drop an image on the well, choose one, or try the sample photograph.
+2. Adjust **Image tone** (brightness, contrast, likeness) and the **Board** (scale, rotation, tilt, technology, density, routing).
+3. Use **Image**, **Squint** and **Plan** in the toolbar to compare the drawing with the picture, see its tone from a step away, and see the blocks it was laid out in.
+4. **Download SVG**, or **Pen Plot** to stream G-code to a GRBL plotter.
+
+Links carry the settings and seed, not the picture.
+
+## Developing
+
+```bash
+npm install
+npm run dev        # dev server
+npm run build      # tsc type check + vite build
+npm test           # unit tests and golden drawings, offline, ~25 s
+npm run draw       # draw lab: boards from lab/images to lab/out/ as SVG, PNG, plan and squint views
+npm run calibrate  # measure each block's tone for src/materials.ts
+```
+
+Read [AGENTS.md](AGENTS.md) and [docs/](docs/README.md) before changing the drawing code.
+
+| Module | Role |
+| --- | --- |
+| `src/worker.ts` | Worker entry: picture → `boardScene()` → `render()` → `planDrawing()` |
+| `src/scene.ts` | The pipeline and its caches; laying the picture on the board |
+| `src/zones.ts`, `src/materials.ts` | The board's plan; each block's calibrated tone |
+| `src/place.ts`, `src/footprints.ts` | Placement; every kind of part's pads, courtyard and height |
+| `src/route.ts` | Octilinear routing, vias, buses |
+| `src/silk.ts` | Silkscreen outlines, designators, the board's name |
+| `src/tune.ts` | Measuring the drawing and tuning the pour |
+| `src/render.ts` | Pass order of one drawing |
+| `src/models.ts`, `src/solid.ts` | The parts as solids; prisms, cylinders, shading, face hatching |
+| `src/raster.ts`, `src/camera.ts` | Depth buffer and hidden-line tracing; the orthographic camera |
+| `src/image-*.ts` | Reading the picture, its placement, image hatching, preserved space, likeness |
+| `src/plot.ts`, `src/panels.ts`, `src/gcode.ts` | Stroke planning, SVG, sets of sheets, G-code |
+| `src/app/`, `src/components/` | The interface |
+
+## Credits
+
+Built from the drawing engine of Isometric Town (the depth buffer, hidden-line removal, pen planning, plotter streaming and interface). © Fredi Bach. MIT licence.

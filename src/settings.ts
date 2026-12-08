@@ -1,0 +1,220 @@
+import { PALETTES } from './palettes';
+
+export type Settings = {
+  /** Content id of the stored image (see `src/app/image-store.ts`); empty for none. */
+  image: string;
+  /** Name of the image, from its file name: the board's name unless one is given. */
+  imageName: string;
+  /** Who made the drawing, for the imprint in the margin. */
+  imageCreator: string;
+  /** Fill crops the image to the drawing area; Fit shows all of it, with free board beside it. */
+  imageFit: 'fill' | 'fit';
+  /** Middle of the crop in Fill, as fractions of the image's width and height. */
+  imageFocus: [number, number];
+  /** Brightness, -1 to 1, as a shift of the tone curve. */
+  imageLight: number;
+  /** Contrast round the middle tone, 0.5 to 2. */
+  imageContrast: number;
+  /** How much colour counts against tone, 0 to 1. At 0 only lightness is matched. */
+  imageColour: number;
+  /** How much tone changes the spacing of package, pour and shadow hatching. */
+  imageHatching: number;
+  /** Keep transparent areas and any selected highlights free of ink. */
+  imagePreserveSpace: boolean;
+  /** Adjusted tone at which paper is reserved. One selects transparency alone. */
+  imageHighlight: number;
+  /** How far the image may bend the rules that keep the board plausible, 0 to 1. */
+  likeness: number;
+
+  /** Text on the board's silkscreen; empty uses the image's name. */
+  boardName: string;
+  /** Sheet millimetres per board millimetre. */
+  zoom: number;
+  /** Turn of the board on the sheet, degrees: 0 shows its long edge square to the viewer. */
+  bearing: number;
+  /** Camera elevation above the board, in degrees. */
+  tilt: number;
+  /** How tall parts stand, as a share of their real height. */
+  heightScale: number;
+  /** Show the whole board with its edges; off, the board runs past the drawing area on every side. */
+  boardEdge: boolean;
+  /** Radius of the board's corners, mm. */
+  cornerRadius: number;
+  /** From surface-mount parts (0) to through-hole parts in the manner of older boards (1). */
+  era: number;
+  /** How closely parts are packed, from sparse (−1) to dense (1). */
+  density: number;
+  /** How much is wired up, 0 to 2: 1 routes about as much as a real board shows on top. */
+  routing: number;
+  /** How strongly lines in the image steer buses and long traces, 0 to 1. */
+  contours: number;
+  /** Size of the functional blocks the board is zoned into, 0.5 to 2. */
+  blockSize: number;
+  /** Ground pour: hatched copper with clearance round everything else. */
+  pour: boolean;
+  /** Silkscreen outlines, pin-one marks and the board's lettering. */
+  silkscreen: boolean;
+  /** Reference designators (R12, C3, U1) beside parts. */
+  designators: boolean;
+  /** Finned heat sinks on hot chips and regulators. */
+  heatsinks: boolean;
+  /** Mounting holes in the corners and fiducials. */
+  mountingHoles: boolean;
+  /** Leads, pins and legs on packages. */
+  leads: boolean;
+  /** Hatching on dark package tops, and lettering on the larger chips. */
+  topHatch: boolean;
+  /** How finely things are drawn: hatch and texture spacing, and how small a thing can be before it is left out. 1 is normal. */
+  detail: number;
+  /** Hand-drawn stroke irregularity, from precise (0) to loose (1). */
+  humanize: number;
+
+  sheet: SheetId;
+  landscape: boolean;
+  margin: number;
+  frame: boolean;
+  /** Title, board size, scale and imprint in the margin. */
+  marginalia: boolean;
+  /** Sheets across and down that the drawing is split over, each printed on its own and hung side by side; 1 × 1 is one sheet. */
+  panelCols: number;
+  panelRows: number;
+  /** Space between neighbouring sheets as they hang, mm: frames and the wall between them. */
+  panelGap: number;
+
+  shadows: boolean;
+  /** Where the light comes from, relative to the view, in degrees clockwise from straight up the sheet. */
+  sunAngle: number;
+  sunHeight: number;
+  shadeWalls: boolean;
+
+  pens: [string, string, string, string, string];
+  /** Use the optional feature-to-pen overrides. */
+  customLayerPens: boolean;
+  layerPens: Partial<Record<LayerId, number>>;
+  /** Paper colour for preview and SVG presentation, without a plotted fill. */
+  customBackground: boolean;
+  background: string;
+  penWidth: number;
+  mono: boolean;
+  speed: number;
+
+  seed: number;
+};
+
+export type SheetId = 'a4' | 'a3' | 'a2' | 'letter' | 'tabloid' | 'square' | 'axidraw';
+
+/** Landscape dimensions in millimetres. */
+export const SHEETS: Record<SheetId, { label: string; size: [number, number] }> = {
+  a4: { label: 'A4', size: [297, 210] },
+  a3: { label: 'A3', size: [420, 297] },
+  a2: { label: 'A2', size: [594, 420] },
+  letter: { label: 'US Letter', size: [279.4, 215.9] },
+  tabloid: { label: 'Tabloid', size: [431.8, 279.4] },
+  square: { label: 'Square 30 cm', size: [300, 300] },
+  axidraw: { label: 'AxiDraw V3 area', size: [300, 218] },
+};
+
+export function sheetSize(s: Pick<Settings, 'sheet' | 'landscape'>): [number, number] {
+  const [w, h] = SHEETS[s.sheet].size;
+  return s.landscape ? [w, h] : [h, w];
+}
+
+/** Short names for the pens, by what each one draws. */
+export const PEN_NAMES = ['Shadows', 'Copper', 'Silkscreen', 'Packages', 'Linework'] as const;
+export const PEN_ROLES = ['Cast shadows and shaded sides', 'Traces, pads, vias and pour', 'Legend, outlines and designators', 'Dark package tops and markings', 'Board and part outlines'] as const;
+export const SHADOWS = 0;
+export const COPPER = 1;
+export const SILK = 2;
+export const TOPS = 3;
+export const LINEWORK = 4;
+export const PEN_COUNT = PEN_NAMES.length;
+
+export const DEFAULT_SETTINGS: Settings = {
+  image: '',
+  imageName: '',
+  imageCreator: '',
+  imageFit: 'fill',
+  imageFocus: [0.5, 0.5],
+  imageLight: 0,
+  imageContrast: 1,
+  imageColour: 0.7,
+  imageHatching: 0.5,
+  imagePreserveSpace: false,
+  imageHighlight: 1,
+  likeness: 0.6,
+
+  boardName: '',
+  zoom: 2,
+  bearing: 30,
+  tilt: 45,
+  heightScale: 1,
+  boardEdge: true,
+  cornerRadius: 3,
+  era: 0,
+  density: 0,
+  routing: 1,
+  contours: 0.5,
+  blockSize: 1,
+  pour: true,
+  silkscreen: true,
+  designators: true,
+  heatsinks: true,
+  mountingHoles: true,
+  leads: true,
+  topHatch: true,
+  detail: 1,
+  humanize: 0,
+
+  sheet: 'a3',
+  landscape: true,
+  margin: 20,
+  frame: true,
+  marginalia: true,
+  panelCols: 1,
+  panelRows: 1,
+  panelGap: 40,
+
+  shadows: true,
+  sunAngle: 315,
+  sunHeight: 42,
+  shadeWalls: true,
+
+  pens: [...PALETTES[0].pens],
+  customLayerPens: false,
+  layerPens: {},
+  customBackground: false,
+  background: '#f2f1eb',
+  penWidth: 0.35,
+  mono: false,
+  speed: 40,
+
+  seed: 1,
+};
+
+/** Sheet millimetres per board millimetre. */
+export function mmPerUnit(s: Pick<Settings, 'zoom'>): number {
+  return s.zoom;
+}
+
+/** Drawable features that can override their usual pen. */
+export const LAYERS = {
+  board: 'Board edge and holes', parts: 'Part bodies', leads: 'Leads and pins', tops: 'Package tops',
+  heatsinks: 'Heat sinks', connectors: 'Connectors', traces: 'Traces', pads: 'Pads and vias', pour: 'Ground pour',
+  silkscreen: 'Silkscreen', designators: 'Designators', shadows: 'Shadows', shadeWalls: 'Shaded sides', margin: 'Frame and margin notes',
+} as const;
+export type LayerId = keyof typeof LAYERS;
+
+/** Resolve an optional feature override, preserving its original pen by default. */
+export function layerPen(set: Settings, layer: LayerId, pen: number): number {
+  return set.customLayerPens ? (set.layerPens[layer] ?? pen) : pen;
+}
+
+/** The direction the light comes from, in board degrees clockwise from the board's +y axis. */
+export function sunBearing(set: Pick<Settings, 'bearing' | 'sunAngle'>): number {
+  return ((set.bearing + set.sunAngle) % 360 + 360) % 360;
+}
+
+/** The board's name as lettered on it. */
+export function boardName(set: Pick<Settings, 'boardName' | 'imageName'>): string {
+  return (set.boardName.trim() || set.imageName.trim() || 'Board').slice(0, 40);
+}

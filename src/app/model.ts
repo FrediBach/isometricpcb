@@ -1,0 +1,221 @@
+import { PALETTES } from '../palettes';
+import { DEFAULT_SETTINGS, LAYERS, PEN_COUNT, SHEETS, type Settings } from '../settings';
+import { PANEL_GAP_MAX, PANELS_MAX } from '../panels';
+
+const STORE = 'isometricpcb:settings';
+
+/** The zoom slider's range: from a board drawn at its real size to eight times it. */
+const ZOOM_MIN = 1;
+const ZOOM_MAX = 8;
+
+export const MONO_INK = '#1b1e23';
+
+/**
+ * The settings this browser last used, with a shared link's on top. A link is the seed and
+ * every setting that differs from the defaults: `#seed/key=value&…`. Settings a link leaves out
+ * are defaults, not whatever this browser last used.
+ */
+export function loadSettings(): Settings {
+  let s: Settings = { ...DEFAULT_SETTINGS, pens: [...DEFAULT_SETTINGS.pens] };
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE) ?? 'null');
+    if (saved && typeof saved === 'object') s = { ...s, ...saved };
+  } catch {
+    /* storage can be unavailable */
+  }
+  const parts = location.hash.slice(1).split('/');
+  const seed = Number(parts[0]);
+  if (parts[0] && Number.isFinite(seed) && seed > 0) {
+    s = { ...s, ...shared(DEFAULT_SETTINGS), ...fromQuery(parts.slice(1).join('/')), seed: Math.round(seed), image: s.image, imageName: s.imageName };
+  }
+  return validate(s);
+}
+
+const oneOf = <T extends string>(v: unknown, options: readonly T[], def: T): T => (options.includes(v as T) ? (v as T) : def);
+const within = (v: unknown, lo: number, hi: number, def: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def);
+const bool = (v: unknown, def: boolean) => (typeof v === 'boolean' ? v : def);
+
+/** Known values only, numbers in range, and an image id that looks like one; anything else is the default. */
+export function validate(raw: Settings): Settings {
+  const d = DEFAULT_SETTINGS;
+  const s: Settings = { ...d };
+  for (const k of Object.keys(d) as (keyof Settings)[]) if (k in raw) (s as Record<string, unknown>)[k] = raw[k];
+  s.image = typeof s.image === 'string' && /^([0-9a-f]{16})?$/.test(s.image) ? s.image : '';
+  for (const k of ['imageName', 'imageCreator', 'boardName'] as const) s[k] = typeof s[k] === 'string' ? s[k].slice(0, 80) : '';
+  s.imageFit = oneOf(s.imageFit, ['fill', 'fit'], d.imageFit);
+  const f = Array.isArray(s.imageFocus) ? s.imageFocus : [];
+  s.imageFocus = [within(f[0], 0, 1, 0.5), within(f[1], 0, 1, 0.5)];
+  for (const [k, lo, hi] of RANGES) (s as unknown as Record<string, number>)[k] = within(s[k], lo, hi, d[k]);
+  for (const k of BOOL_KEYS) s[k] = bool(s[k], d[k]);
+  if (!SHEETS[s.sheet]) s.sheet = d.sheet;
+  s.panelCols = Math.round(s.panelCols);
+  s.panelRows = Math.round(s.panelRows);
+  s.seed = Number.isInteger(s.seed) && s.seed > 0 ? s.seed : d.seed;
+  s.pens = Array.isArray(s.pens) && s.pens.length === PEN_COUNT && s.pens.every((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)) ? ([...s.pens] as Settings['pens']) : [...PALETTES[0].pens];
+  s.layerPens = Object.fromEntries(Object.entries(s.layerPens ?? {}).filter(([key, value]) => Object.hasOwn(LAYERS, key) && Number.isInteger(value) && value >= 0 && value < PEN_COUNT));
+  if (typeof s.background !== 'string' || !/^#[0-9a-f]{6}$/i.test(s.background)) s.background = d.background;
+  return s;
+}
+
+/** Each number setting's range. */
+const RANGES: [NumberKey | 'margin' | 'panelCols' | 'panelRows' | 'panelGap' | 'cornerRadius', number, number][] = [
+  ['imageLight', -1, 1], ['imageContrast', 0.5, 2], ['imageColour', 0, 1], ['imageHatching', 0, 1], ['imageHighlight', 0, 1], ['likeness', 0, 1],
+  ['zoom', ZOOM_MIN, ZOOM_MAX], ['bearing', 0, 359], ['tilt', 15, 80], ['heightScale', 0.25, 3], ['cornerRadius', 0, 10],
+  ['era', 0, 1], ['density', -1, 1], ['routing', 0, 2], ['contours', 0, 1], ['blockSize', 0.5, 2], ['detail', 0.25, 2], ['humanize', 0, 1],
+  ['margin', 0, 60], ['panelCols', 1, PANELS_MAX], ['panelRows', 1, PANELS_MAX], ['panelGap', 0, PANEL_GAP_MAX],
+  ['sunAngle', 0, 359], ['sunHeight', 10, 80], ['penWidth', 0.1, 2], ['speed', 5, 200],
+];
+
+/** Keep settings in this browser and in the address, so a link shares the drawing. */
+export function persist(set: Settings): void {
+  try {
+    localStorage.setItem(STORE, JSON.stringify(set));
+  } catch {
+    /* ignore */
+  }
+  history.replaceState(null, '', `#${set.seed}/${toQuery(set)}`);
+}
+
+/** Every setting back to its default, with the same image. */
+export function defaultsAt(set: Settings): Settings {
+  return { ...structuredClone(DEFAULT_SETTINGS), image: set.image, imageName: set.imageName };
+}
+
+/** Whether anything but the image differs from the defaults. */
+export function isDefault(set: Settings): boolean {
+  const d = defaultsAt(set);
+  return toQuery(set) === toQuery(d) && set.seed === d.seed && set.speed === d.speed;
+}
+
+/** Keys that belong to this machine or the picture rather than the drawing, or that the path carries. */
+const UNSHARED = new Set<keyof Settings>(['image', 'imageName', 'seed', 'speed']);
+const SHARED = (Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]).filter((k) => !UNSHARED.has(k));
+
+function shared(set: Settings): Partial<Settings> {
+  const out: Record<string, unknown> = {};
+  for (const k of SHARED) {
+    const v = set[k];
+    out[k] = Array.isArray(v) ? [...v] : v && typeof v === 'object' ? { ...v } : v;
+  }
+  return out as Partial<Settings>;
+}
+
+// Readable in the address bar: these are safe in a URL fragment.
+const esc = (v: string) => encodeURIComponent(v).replace(/%2C/g, ',').replace(/%3A/g, ':');
+
+function encodeValue(k: keyof Settings, v: Settings[keyof Settings]): string {
+  if (k === 'pens') return (v as string[]).map((c) => c.replace('#', '')).join(',');
+  if (k === 'imageFocus') return (v as number[]).map((n) => Number(n.toFixed(4))).join(',');
+  if (k === 'background') return (v as string).replace('#', '');
+  if (k === 'layerPens') return Object.entries(v as object).map(([l, p]) => `${l}:${p}`).join(',');
+  if (typeof v === 'boolean') return v ? '1' : '0';
+  if (typeof v === 'number') return String(Number(v.toFixed(4)));
+  return esc(String(v));
+}
+
+/** The settings that differ from the defaults, as `key=value&…`. */
+function toQuery(set: Settings): string {
+  const out: string[] = [];
+  for (const k of SHARED) {
+    const v = encodeValue(k, set[k]);
+    if (v !== encodeValue(k, DEFAULT_SETTINGS[k])) out.push(`${k}=${v}`);
+  }
+  return out.join('&');
+}
+
+/** Read `toQuery()` back. Unknown keys and values of the wrong kind are dropped; `validate()` does the rest. */
+function fromQuery(query: string): Partial<Settings> {
+  const out: Record<string, unknown> = {};
+  for (const pair of query.split('&')) {
+    const at = pair.indexOf('=');
+    if (at < 1) continue;
+    const k = pair.slice(0, at) as keyof Settings;
+    if (!SHARED.includes(k)) continue;
+    let text: string;
+    try {
+      text = decodeURIComponent(pair.slice(at + 1));
+    } catch {
+      continue;
+    }
+    const def = DEFAULT_SETTINGS[k];
+    if (k === 'pens') out.pens = text.split(',').map((c) => `#${c}`);
+    else if (k === 'background') out.background = `#${text}`;
+    else if (k === 'imageFocus') out.imageFocus = text.split(',').map(Number);
+    else if (k === 'layerPens') {
+      const map: Record<string, number> = {};
+      for (const item of text.split(',')) {
+        const i = item.lastIndexOf(':');
+        if (i > 0) map[item.slice(0, i)] = Number(item.slice(i + 1));
+      }
+      out.layerPens = map;
+    } else if (typeof def === 'boolean') {
+      if (text === '1' || text === '0') out[k] = text === '1';
+    } else if (typeof def === 'number') {
+      const n = Number(text);
+      if (text !== '' && Number.isFinite(n)) out[k] = n;
+    } else if (typeof def === 'string') out[k] = text;
+  }
+  return out as Partial<Settings>;
+}
+
+/** Restore a shared picture with its saved crop, or centre a newly chosen one. */
+export function selectPicture(set: Settings, pic: { id: string; name: string }): Settings {
+  return pic.id === set.image ? set : { ...set, image: pic.id, imageName: pic.name, imageFocus: [0.5, 0.5] };
+}
+
+// The zoom slider is logarithmic between 1:1 and 8:1.
+export const toSlider = (zoom: number) => Math.round((Math.log(zoom / ZOOM_MIN) / Math.log(ZOOM_MAX / ZOOM_MIN)) * 1000);
+export const fromSlider = (v: number) => Math.round(ZOOM_MIN * (ZOOM_MAX / ZOOM_MIN) ** (v / 1000) * 20) / 20;
+
+export type NumberKey = 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'routing' | 'contours' | 'blockSize' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius';
+export type BoolKey = 'imagePreserveSpace' | 'boardEdge' | 'pour' | 'silkscreen' | 'designators' | 'heatsinks' | 'mountingHoles' | 'leads' | 'topHatch' | 'shadows' | 'shadeWalls' | 'frame' | 'marginalia' | 'mono' | 'customLayerPens' | 'customBackground';
+const BOOL_KEYS: (BoolKey | 'landscape')[] = ['imagePreserveSpace', 'boardEdge', 'pour', 'silkscreen', 'designators', 'heatsinks', 'mountingHoles', 'leads', 'topHatch', 'shadows', 'shadeWalls', 'frame', 'marginalia', 'mono', 'customLayerPens', 'customBackground', 'landscape'];
+
+const percent = (v: number) => `${Math.round(v * 100)}%`;
+
+export const FORMAT: Record<NumberKey, (v: number) => string> = {
+  imageLight: (v) => (v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2)),
+  imageContrast: (v) => `${v.toFixed(2)}×`,
+  imageColour: percent,
+  imageHatching: percent,
+  imageHighlight: (v) => (v === 1 ? 'Transparency only' : percent(v)),
+  likeness: percent,
+  zoom: (v) => (v >= 1 ? `${Number(v.toFixed(2))}:1` : `1:${Number((1 / v).toFixed(2))}`),
+  bearing: (v) => `${Math.round(v)}°`,
+  tilt: (v) => `${Math.round(v)}°`,
+  heightScale: (v) => `${v.toFixed(2)}×`,
+  era: (v) => (v === 0 ? 'Surface mount' : v === 1 ? 'Through-hole' : `${percent(v)} through-hole`),
+  density: (v) => (v === 0 ? 'Normal' : `${percent(Math.abs(v))} ${v < 0 ? 'sparser' : 'denser'}`),
+  routing: percent,
+  contours: percent,
+  blockSize: (v) => `${v.toFixed(2)}×`,
+  detail: (v) => `${v.toFixed(2)}×`,
+  humanize: percent,
+  sunAngle: (v) => `${Math.round(v)}°`,
+  sunHeight: (v) => `${Math.round(v)}°`,
+  margin: (v) => `${Math.round(v)} mm`,
+  panelGap: (v) => `${Math.round(v)} mm`,
+  penWidth: (v) => `${v.toFixed(2)} mm`,
+  speed: (v) => `${Math.round(v)} mm/s`,
+  cornerRadius: (v) => `${v.toFixed(1)} mm`,
+};
+
+export function minutes(seconds: number): string {
+  const m = Math.round(seconds / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+export const metres = (mm: number) => `${(mm / 1000).toFixed(1)} m`;
+export const num = (n: number) => n.toLocaleString('en');
+
+export function slug(text: string): string {
+  return (
+    text
+      .normalize('NFKD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'board'
+  );
+}

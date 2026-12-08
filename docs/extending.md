@@ -1,0 +1,24 @@
+# Extending
+
+## A new kind of part
+
+1. **Footprint** (`src/footprints.ts`, `shape()`): its designator letter, courtyard half length and width, height and pads in its own frame (`a` along it, `b` across), with each pad's role (`sig`, `pwr`, `gnd`, `nc`) and, for leads a trace must leave straight, an `out` direction. Connectors open towards +a. `footprint()` grows the courtyard to cover the pads.
+2. **Model** (`src/models.ts`, `model()`): a `case` building it from `prism`, `cylinder`, `lying`, `moulded`, `leads`, `darkTop`, `heatSink` and `mouth`, in board mm, heights times `set.heightScale`. Gate small details with a rule from `src/lod.ts` and the relevant setting (`leads`, `topHatch`, `heatsinks`). File lines under a layer (`parts`, `leads`, `tops`, `heatsinks`, `connectors`).
+3. **Silkscreen** (`src/silk.ts`): a `case` if its legend isn't a plain box.
+4. **Placement** (`src/place.ts`): where it goes: in a zone's row filler, beside a host with `beside()`, or as a connector option. Respect [board-rules.md](board-rules.md).
+5. Add it to `KINDS` in `test/unit/board.test.ts`, run `npm test`, look at the drawings, and if it changes what a zone lays down, `npm run calibrate -- --write`.
+6. Add it to the README's part table.
+
+## A new setting
+
+1. Add it to `Settings` and `DEFAULT_SETTINGS` (`src/settings.ts`).
+2. Validate it in `src/app/model.ts` (`RANGES` for numbers, `BOOL_KEYS` for switches), add it to `NumberKey`/`BoolKey`, and a readout to `FORMAT` for numbers.
+3. Put it in the right cache in `src/scene.ts`: `LOOK` if it changes how the picture is read, `LAYOUT` if it changes the board's layout or what tuning measures; otherwise it only redraws.
+4. Add a control to a section in `src/components/sections.tsx` with `NumberSetting` or `BoolSetting`.
+
+## A new zone
+
+1. Add it to `ZONES` and `ZONE_INFO` in `src/board.ts` (zones are indexed, so mind every `zone === n` and `zone >= LOGIC`), a colour in `ZONE_COLOURS` (`src/components/plan-layer.tsx`) and `lab/lab.ts`.
+2. Its least area in `LEAST`, its prior and its structure cost in `src/zones.ts`, and its starting pour in `pourFor()`.
+3. What it holds in `src/place.ts` and how it is wired in `src/route.ts`.
+4. `npm run calibrate -- --write`, then the tests.

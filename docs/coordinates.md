@@ -1,0 +1,49 @@
+# Coordinates, camera and determinism
+
+| Space | Units | Axes | Where |
+| --- | --- | --- | --- |
+| Board | millimetres | x along the board, y across it (up), z up from its top face; origin at the board's centre | `Board`, `Plan`, parts, copper, silkscreen, all drawing code |
+| Part frame | millimetres | `a` along the part, `b` across it | `footprints.ts`, `models.ts`, before turning onto the board |
+| Sheet | millimetres | x right, **y down** | `Paper`, pens, SVG, the target |
+| Depth | board mm | grows away from the viewer | depth buffer, visibility tests |
+| Picture | pixels | x right, y down | `image-fit.ts`; the picture's top lies along the board's far (+y) edge |
+
+The board's top face is z = 0 and its underside z = −1.6. Copper and silkscreen are drawn at z = 0, so parts standing in front of them hide them through the depth buffer like anything else.
+
+## Camera
+
+`Camera` (`src/camera.ts`) is orthographic. `bearing` turns the board under the view; `tilt` is the elevation of the view; `zoom` is sheet mm per board mm.
+
+```ts
+cam.sx(x, y)        // sheet x, mm
+cam.sy(x, y, z)     // sheet y, mm (down)
+cam.depth(x, y, z)  // larger = farther
+cam.ground(sx, sy)  // sheet → point on the board's top face
+cam.up              // board unit vector pointing up the sheet
+cam.s               // sheet mm per board mm (the zoom)
+cam.lod             // cam.s × Detail × 0.35 / pen width, for level of detail
+cam.gap(mm)         // a hatch or texture spacing on paper, scaled by Detail and pen width
+cam.tone(mm)        // a tone hatch spacing on paper, scaled by pen width only
+cam.rect            // drawing area on the sheet, [x0, y0, x1, y1] mm
+cam.region(h)       // board-plane bounding box that can show, with parts of height h in front
+```
+
+Ask `src/lod.ts` with a thing's size instead of comparing `cam.lod` with numbers ([lod.md](lod.md)). Use `cam.s` only to convert between board and sheet millimetres.
+
+## Turning parts
+
+A part's `rot` turns it by quarter turns: `axes(rot)` gives the board vectors its own `a` and `b` become. Because parts only turn by quarter turns, their courtyards are axis-aligned rectangles on the board (`cx`, `cy` half extents), which is what the occupancy grid and the router rely on.
+
+## Rings
+
+Rings are flat `[x0, y0, x1, y1, …]`, counter-clockwise with y up. `ringArea()` is positive for counter-clockwise. Never call `.reverse()` on a flat ring: it swaps x and y. Hatching and masks fill even-odd, so holes need no particular winding.
+
+## Panels
+
+A drawing can be split over a set of sheets (`panelCols` × `panelRows`, `src/panels.ts`). The camera draws the whole wall at once; `trimToPanels()` cuts every stroke to each sheet's drawing area and each sheet gets its own frame and notes.
+
+## Determinism
+
+- Placement draws from `sequence(set.seed × k + c)` streams and `hash(x, y, set.seed, SALT)`. Each decision gets its own salt; grep before reusing one.
+- Never use `Math.random()` in drawing code. The UI may (Shuffle picks a new seed).
+- The layout is a function of the picture and the `LAYOUT` settings only. Pens and the layers never move a part; Detail, pen width and the pour switch retune the ground pour, since tuning measures the drawing they change, but place and route nothing differently.

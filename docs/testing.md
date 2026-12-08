@@ -1,0 +1,42 @@
+# Testing
+
+`npm test` type-checks the tests and runs them all, in about 25 seconds, offline (`test/setup.ts` makes any `fetch` fail). Run it after every change, next to `npm run build`.
+
+```bash
+npm test               # type check the tests, then everything
+npm run test:unit      # only the unit tests
+npm run test:watch     # unit tests, rerun on save
+npm run test:update    # accept changed goldens, after looking at them
+```
+
+## Unit tests (`test/unit/`)
+
+| File | What it pins down |
+| --- | --- |
+| `board.test.ts` | The board fits the drawing area at many turns, tilts and proportions and is as large as it can be; without its edge it runs past the drawing; its outline. Every kind of part: its pads lie within its courtyard, and turned each way it draws as a finite solid within its courtyard |
+| `layout.test.ts` | The board rules on five pictures and settings (the astronaut, a gradient square on, a disc in through-hole, stripes past the edge, a dense close landscape): parts, traces and vias exist; quarter turns and no overlapping courtyards; parts on the board but connectors, which face out over the edge they stand on; unique designators with their kind's letter; traces at multiples of 45° but where they leave a pad, on the board and never crossing another net; vias clear of each other; the same settings giving the same board and another seed another. And a darker picture lays down a busier board |
+| `plot.test.ts` | Joining and ordering strokes, SVG output and `recolor()`, reading pens back with `layersOf()`, machine coordinates and G-code |
+| `panels.test.ts` | Sets of sheets: layout, clipping to each sheet, planning and each sheet's own SVG |
+| `grbl.test.ts` | The GRBL streamer against a simulated controller |
+| `humanize.test.ts` | Hand-drawn wobble stays within its bounds and is repeatable |
+
+## Drawing tests (`test/render/`)
+
+`drawings.test.ts` draws whole boards as the worker does from pictures: the astronaut (`lab/images`), a transparent logo with Preserve empty space, and pictures made in code (`test/support/pictures.ts`): a gradient on a board past the sheet, a disc in through-hole, a white cross over two sheets, humanized, with buses following lines. For each:
+
+- its golden (below),
+- every stroke is finite and on the sheet,
+- it looks more like its picture than blank paper,
+- every pen but the package pen draws something, and the margin carries its notes.
+
+At the end it draws the first case again and requires the identical SVG, which catches state leaking between drawings. The imprint dates each sheet, so the clock is pinned to `DRAWN_ON` (`test/support/clock.ts`).
+
+### Goldens
+
+`test/golden/<id>.json` records each drawing's counts (parts, pads, traces, vias) and each pen's and feature's strokes and ink to the 10 mm. A changed golden says the drawing changed. Look at `test/out/<id>.svg` (`node lab/view.mjs test/out/<id>.svg` paints it to PNG), and the draw lab's views for the same picture, then accept with `npm run test:update` only if every change is meant.
+
+## Labs
+
+- `npm run draw`: boards from pictures, with PNGs, close-ups, plan and squint views and numbers ([likeness.md](likeness.md#the-draw-lab)). Use `--name` to keep a run and compare before and after a change.
+- `npm run calibrate`: each zone's tone at each zoom; `--write` updates `src/materials.ts` ([likeness.md](likeness.md#calibration)).
+- `node lab/view.mjs <file.svg> [px per mm]`: paint any finished SVG to PNG.

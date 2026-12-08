@@ -1,0 +1,223 @@
+/**
+ * Footprints: what each kind of part takes up on the board. Pads, courtyard and height come
+ * from the real packages' drawings (JEDEC and makers' datasheets), rounded. Everything is in the
+ * part's own frame: `a` along its length, `b` across it, before it is turned onto the board.
+ * Connectors open towards +a, so they are turned to face out over the board's edge.
+ */
+import type { Pad } from './board';
+
+/** A pad in a part's own frame: centre, half sizes, round or not, what its pin is for and which way a trace leaves it. */
+export type LocalPad = { a: number; b: number; ha: number; hb: number; round?: boolean; role: Pad['role']; out?: [number, number] };
+/** A footprint: designator letter, courtyard half length and half width, height and pads. */
+export type Foot = { prefix: string; hl: number; hw: number; h: number; pads: LocalPad[] };
+
+/** Chip resistors, capacitors, ferrite beads and LEDs: length, width, height (mm). */
+export const CHIPS = {
+  '0402': [1.0, 0.5, 0.35],
+  '0603': [1.6, 0.8, 0.45],
+  '0805': [2.0, 1.25, 0.5],
+  '1206': [3.2, 1.6, 0.55],
+} as const;
+export type ChipSize = keyof typeof CHIPS;
+/** What a chip part is: a resistor, a capacitor, a ferrite bead or an LED. */
+export const RES = 0, CAP = 1, BEAD = 2, LED = 3;
+
+/** Gull-wing packages: body length, body width, height, pitch, pins per side, span over the leads, sides with leads. */
+export const GULLS = {
+  'SOIC-8': [4.9, 3.9, 1.5, 1.27, 4, 6.0, 2],
+  'SOIC-14': [8.65, 3.9, 1.5, 1.27, 7, 6.0, 2],
+  'SOIC-16': [9.9, 3.9, 1.5, 1.27, 8, 6.0, 2],
+  'TSSOP-14': [5.0, 4.4, 1.0, 0.65, 7, 6.4, 2],
+  'TSSOP-20': [6.5, 4.4, 1.0, 0.65, 10, 6.4, 2],
+  'SSOP-28': [10.2, 5.3, 1.8, 0.65, 14, 7.8, 2],
+  'LQFP-32': [7, 7, 1.4, 0.8, 8, 9, 4],
+  'LQFP-48': [7, 7, 1.4, 0.5, 12, 9, 4],
+  'LQFP-64': [10, 10, 1.4, 0.5, 16, 12, 4],
+  'LQFP-100': [14, 14, 1.4, 0.5, 25, 16, 4],
+  'LQFP-144': [20, 20, 1.4, 0.5, 36, 22, 4],
+} as const;
+export type Gull = keyof typeof GULLS;
+
+/** Pins that carry power and ground on a chip, as every so many pins: real chips spread them round. */
+function roleOf(i: number, n: number): Pad['role'] {
+  if (n <= 8) return i === 3 ? 'gnd' : i === 7 ? 'pwr' : 'sig';
+  const k = i % 12;
+  return k === 5 ? 'gnd' : k === 6 ? 'pwr' : 'sig';
+}
+
+function two(hl: number, _hw: number, ha: number, hb: number, gap: number, roles: [Pad['role'], Pad['role']], round = false): LocalPad[] {
+  return [
+    { a: -gap, b: 0, ha, hb, role: roles[0], round },
+    { a: gap, b: 0, ha, hb, role: roles[1], round },
+  ].map((p) => ({ ...p, a: Math.max(-hl, Math.min(hl, p.a)) }));
+}
+
+/** A row of through-hole pins along `a`, `pitch` apart, at `b`. */
+function row(n: number, pitch: number, b: number, r: number, role: Pad['role'] = 'sig', out?: [number, number]): LocalPad[] {
+  return Array.from({ length: n }, (_, i) => ({ a: (i - (n - 1) / 2) * pitch, b, ha: r, hb: r, round: true, role, out }));
+}
+
+/** Room kept between a pad and the edge of its part's courtyard, mm. */
+const PAD_CLEAR = 0.2;
+
+/** The footprint of a kind of part of a given size, its courtyard covering its pads. */
+export function footprint(kind: string, size: readonly number[]): Foot {
+  const f = shape(kind, size);
+  for (const p of f.pads) {
+    f.hl = Math.max(f.hl, Math.abs(p.a) + p.ha + PAD_CLEAR);
+    f.hw = Math.max(f.hw, Math.abs(p.b) + p.hb + PAD_CLEAR);
+  }
+  return f;
+}
+
+function shape(kind: string, size: readonly number[]): Foot {
+  switch (kind) {
+    case 'chip': {
+      const [L, W, H, cls] = size;
+      const ha = Math.max(0.25, L * 0.3), hb = W * 0.6;
+      const prefix = ['R', 'C', 'FB', 'D'][cls];
+      return { prefix, hl: L / 2 + ha * 0.6 + 0.2, hw: hb + 0.2, h: H, pads: two(L, W, ha, hb, L / 2 - ha * 0.2, cls === CAP ? ['pwr', 'gnd'] : ['sig', 'sig']) };
+    }
+    case 'gull': {
+      const [L, W, H, pitch, n, span, sides] = size;
+      const ha = pitch * 0.28, hb = (span - W) / 4 + 0.35;
+      const pads: LocalPad[] = [];
+      const along = (k: number) => (k - (n - 1) / 2) * pitch;
+      // Pin one at the left of the near long side, then counter-clockwise round the package.
+      for (let k = 0; k < n; k++) pads.push({ a: along(k), b: -(span / 2 - hb + 0.15), ha, hb, role: 'sig', out: [0, -1] });
+      if (sides === 4) for (let k = 0; k < n; k++) pads.push({ a: span / 2 - hb + 0.15, b: along(k), ha: hb, hb: ha, role: 'sig', out: [1, 0] });
+      for (let k = 0; k < n; k++) pads.push({ a: -along(k), b: span / 2 - hb + 0.15, ha, hb, role: 'sig', out: [0, 1] });
+      if (sides === 4) for (let k = 0; k < n; k++) pads.push({ a: -(span / 2 - hb + 0.15), b: -along(k), ha: hb, hb: ha, role: 'sig', out: [-1, 0] });
+      pads.forEach((p, i) => (p.role = roleOf(i, pads.length)));
+      const half = sides === 4 ? span / 2 + 0.35 : L / 2 + 0.35;
+      return { prefix: 'U', hl: half, hw: span / 2 + 0.35, h: H, pads };
+    }
+    case 'sot': {
+      // SOT-23 with 3, 5 or 6 leads.
+      const n = size[0];
+      const near = n === 3 ? [-0.95, 0.95] : [-0.95, 0, 0.95];
+      const far = n === 3 ? [0] : n === 5 ? [0.95, -0.95] : [0.95, 0, -0.95];
+      const pads: LocalPad[] = [
+        ...near.map((a) => ({ a, b: -1.1, ha: 0.3, hb: 0.5, role: 'sig' as const, out: [0, -1] as [number, number] })),
+        ...far.map((a) => ({ a, b: 1.1, ha: 0.3, hb: 0.5, role: 'sig' as const, out: [0, 1] as [number, number] })),
+      ];
+      if (n > 3) pads[1].role = 'gnd';
+      return { prefix: n === 3 ? 'Q' : 'U', hl: 1.75, hw: 1.85, h: 1.1, pads };
+    }
+    case 'sot223': {
+      const pads: LocalPad[] = [-2.3, 0, 2.3].map((a, i) => ({ a, b: -3.15, ha: 0.45, hb: 0.85, role: (i === 0 ? 'gnd' : 'sig') as Pad['role'], out: [0, -1] as [number, number] }));
+      pads.push({ a: 0, b: 3.15, ha: 1.7, hb: 0.85, role: 'pwr', out: [0, 1] });
+      return { prefix: 'U', hl: 3.6, hw: 4.3, h: 1.7, pads };
+    }
+    case 'dpak': {
+      const pads: LocalPad[] = [-2.28, 2.28].map((a) => ({ a, b: -4.2, ha: 0.55, hb: 1.1, role: 'sig' as const, out: [0, -1] as [number, number] }));
+      pads.push({ a: 0, b: 1.6, ha: 3.2, hb: 3.0, role: 'pwr' });
+      return { prefix: 'Q', hl: 3.6, hw: 5.7, h: 2.3, pads };
+    }
+    case 'qfn': {
+      const [S, H, pitch, n] = size;
+      const pads: LocalPad[] = [];
+      const along = (k: number) => (k - (n - 1) / 2) * pitch;
+      const e = S / 2 - 0.2;
+      for (let k = 0; k < n; k++) pads.push({ a: along(k), b: -e, ha: pitch * 0.27, hb: 0.45, role: 'sig', out: [0, -1] });
+      for (let k = 0; k < n; k++) pads.push({ a: e, b: along(k), ha: 0.45, hb: pitch * 0.27, role: 'sig', out: [1, 0] });
+      for (let k = 0; k < n; k++) pads.push({ a: -along(k), b: e, ha: pitch * 0.27, hb: 0.45, role: 'sig', out: [0, 1] });
+      for (let k = 0; k < n; k++) pads.push({ a: -e, b: -along(k), ha: 0.45, hb: pitch * 0.27, role: 'sig', out: [-1, 0] });
+      pads.forEach((p, i) => (p.role = roleOf(i, pads.length)));
+      return { prefix: 'U', hl: S / 2 + 0.6, hw: S / 2 + 0.6, h: H, pads };
+    }
+    case 'bga': {
+      // Balls are hidden under the package; its fan-out leaves from just inside the substrate's edge.
+      const [sub, , H] = size;
+      const n = Math.max(4, Math.floor(sub / 1.0) - 2);
+      const pads: LocalPad[] = [];
+      const along = (k: number) => (k - (n - 1) / 2) * ((sub - 2) / (n - 1));
+      const e = sub / 2 - 0.4;
+      for (let k = 0; k < n; k++) pads.push({ a: along(k), b: -e, ha: 0.2, hb: 0.2, round: true, role: 'sig', out: [0, -1] });
+      for (let k = 0; k < n; k++) pads.push({ a: e, b: along(k), ha: 0.2, hb: 0.2, round: true, role: 'sig', out: [1, 0] });
+      for (let k = 0; k < n; k++) pads.push({ a: -along(k), b: e, ha: 0.2, hb: 0.2, round: true, role: 'sig', out: [0, 1] });
+      for (let k = 0; k < n; k++) pads.push({ a: -e, b: -along(k), ha: 0.2, hb: 0.2, round: true, role: 'sig', out: [-1, 0] });
+      pads.forEach((p, i) => (p.role = roleOf(i, pads.length)));
+      return { prefix: 'U', hl: sub / 2 + 0.8, hw: sub / 2 + 0.8, h: H, pads };
+    }
+    case 'can': {
+      // An aluminium electrolytic for surface mount: a can on a square plastic base.
+      const [D, H] = size;
+      return { prefix: 'C', hl: D / 2 + 1.3, hw: D / 2 + 0.5, h: H, pads: two(D / 2 + 1.1, D, 0.9 + D * 0.08, 0.8, D / 2 - 0.2 + 0.35, ['pwr', 'gnd']) };
+    }
+    case 'radial': {
+      const [D, H, pitch] = size;
+      return { prefix: 'C', hl: D / 2 + 0.4, hw: D / 2 + 0.4, h: H, pads: two(D, D, 0.75, 0.75, pitch / 2, ['pwr', 'gnd'], true) };
+    }
+    case 'inductor': {
+      const [S, H] = size;
+      return { prefix: 'L', hl: S / 2 + 0.6, hw: S / 2 + 0.3, h: H, pads: two(S / 2 + 0.6, S, S * 0.14 + 0.3, S * 0.3, S / 2 - S * 0.06, ['sig', 'pwr']) };
+    }
+    case 'crystal': {
+      const [L, W, H] = size;
+      return { prefix: 'Y', hl: L / 2 + 0.6, hw: W / 2 + 0.4, h: H, pads: two(L / 2 + 0.6, W, L * 0.12 + 0.2, W * 0.35, L / 2 - L * 0.05, ['sig', 'sig']) };
+    }
+    case 'diode': {
+      const [L, W, H] = size;
+      return { prefix: 'D', hl: L / 2 + 0.9, hw: W / 2 + 0.3, h: H, pads: two(L / 2 + 0.9, W, 0.8, W * 0.45, L / 2 + 0.1, ['sig', 'pwr']) };
+    }
+    case 'switch': {
+      const [S, H] = size;
+      const pads: LocalPad[] = [-1, 1].flatMap((sa) => [-1, 1].map((sb) => ({ a: sa * (S / 2 + 0.6), b: sb * (S / 2 - 1.2), ha: 0.6, hb: 0.5, role: (sb < 0 ? 'sig' : 'gnd') as Pad['role'] })));
+      return { prefix: 'SW', hl: S / 2 + 1.3, hw: S / 2 + 0.3, h: H, pads };
+    }
+    case 'header': {
+      const [cols, rows] = size;
+      const pads = Array.from({ length: rows }, (_, r) => row(cols, 2.54, (r - (rows - 1) / 2) * 2.54, 0.8)).flat();
+      pads[0].role = 'pwr';
+      pads[pads.length - 1].role = 'gnd';
+      return { prefix: 'J', hl: (cols * 2.54) / 2 + 0.3, hw: (rows * 2.54) / 2 + 0.3, h: 8.5, pads };
+    }
+    case 'usbc':
+      return { prefix: 'J', hl: 3.9, hw: 4.8, h: 3.2, pads: [...Array.from({ length: 12 }, (_, i) => ({ a: -3.6, b: (i - 5.5) * 0.5, ha: 0.55, hb: 0.15, role: 'sig' as const, out: [-1, 0] as [number, number] })), ...[-1, 1].map((s) => ({ a: -1, b: s * 4.3, ha: 0.9, hb: 0.5, role: 'gnd' as const }))] };
+    case 'usba':
+      return { prefix: 'J', hl: 7.2, hw: 7.3, h: 7, pads: [...row(4, 2.5, 0, 0.5, 'sig', [-1, 0]).map((p) => ({ ...p, a: -5.6, b: p.a })), ...[-1, 1].map((s) => ({ a: -2.5, b: s * 6.6, ha: 1.1, hb: 1.1, round: true, role: 'gnd' as const }))] };
+    case 'rj45':
+      return { prefix: 'J', hl: 11, hw: 8.3, h: 13.5, pads: [...row(8, 1.02, 0, 0.45, 'sig', [-1, 0]).map((p, i) => ({ ...p, a: -7 - (i % 2) * 1.8, b: p.a })), ...[-1, 1].map((s) => ({ a: -2, b: s * 5.7, ha: 1.6, hb: 1.6, round: true, role: 'gnd' as const }))] };
+    case 'jack':
+      return { prefix: 'J', hl: 7.4, hw: 4.8, h: 11, pads: [{ a: -6, b: 0, ha: 1.5, hb: 1.5, round: true, role: 'pwr' }, { a: -1, b: 0, ha: 1.5, hb: 1.5, round: true, role: 'gnd' }, { a: -3.5, b: 4.4, ha: 1.4, hb: 1.4, round: true, role: 'gnd' }] };
+    case 'jst': {
+      const n = size[0];
+      const pads = row(n, 2, 0, 0.5, 'sig', [-1, 0]).map((p) => ({ ...p, a: -1.7, b: p.a }));
+      return { prefix: 'J', hl: 2.6, hw: (n * 2 + 2) / 2 + 0.3, h: 6, pads };
+    }
+    case 'terminal': {
+      const n = size[0];
+      const pads = row(n, 5.08, 0, 1.3, 'pwr', [-1, 0]).map((p) => ({ ...p, a: -0.5, b: p.a }));
+      return { prefix: 'J', hl: 4.2, hw: (n * 5.08) / 2 + 0.4, h: 10, pads };
+    }
+    case 'sdslot':
+      return { prefix: 'J', hl: 7.9, hw: 7.6, h: 1.9, pads: Array.from({ length: 9 }, (_, i) => ({ a: -7.6, b: (i - 4) * 1.1, ha: 0.6, hb: 0.3, role: 'sig' as const, out: [-1, 0] as [number, number] })) };
+    case 'to220': {
+      const pads = row(3, 2.54, -2.2, 0.9, 'sig', [0, -1]);
+      pads[1].role = 'gnd';
+      return { prefix: 'U', hl: 5.4, hw: 3.4, h: 18.5, pads };
+    }
+    case 'dip': {
+      const n = size[0] / 2;
+      const pads: LocalPad[] = [...row(n, 2.54, -3.81, 0.8, 'sig', [0, -1]), ...row(n, 2.54, 3.81, 0.8, 'sig', [0, 1]).reverse()];
+      pads[n - 1].role = 'gnd';
+      pads[2 * n - 1].role = 'pwr';
+      return { prefix: 'U', hl: (n * 2.54) / 2 + 0.6, hw: 4.8, h: 4.2, pads };
+    }
+    case 'axial': {
+      const [L, D, pitch] = size;
+      return { prefix: 'R', hl: pitch / 2 + 1, hw: D / 2 + 0.6, h: D + 0.6, pads: two(pitch / 2 + 1, D, 0.8, 0.8, pitch / 2, ['sig', 'sig'], true).map((p, i) => ({ ...p, a: i ? Math.max(p.a, L / 2 + 1) : Math.min(p.a, -L / 2 - 1) })) };
+    }
+    case 'disc': {
+      const [D] = size;
+      return { prefix: 'C', hl: D / 2 + 0.4, hw: 1.8, h: D + 2, pads: two(D, 2, 0.7, 0.7, 1.27, ['pwr', 'gnd'], true) };
+    }
+    case 'coin':
+      return { prefix: 'BT', hl: 11.5, hw: 10.8, h: 4.2, pads: [{ a: -11, b: 0, ha: 1.2, hb: 1.4, role: 'pwr' }, { a: 11, b: 0, ha: 1.2, hb: 1.4, role: 'pwr' }, { a: 0, b: 0, ha: 3, hb: 3, round: true, role: 'gnd' }] };
+    case 'tp':
+      return { prefix: 'TP', hl: size[0] / 2 + 0.3, hw: size[0] / 2 + 0.3, h: 0, pads: [{ a: 0, b: 0, ha: size[0] / 2, hb: size[0] / 2, round: true, role: 'sig' }] };
+    default:
+      throw new Error(`Unknown part kind ${kind}`);
+  }
+}

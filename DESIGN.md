@@ -1,0 +1,64 @@
+# Design system
+
+Isometric PCB's interface follows Dieter Rams' principles: *less, but better*. The UI is an instrument for making a drawing. It stays quiet so the drawing on paper is the only thing with presence.
+
+Built on [shadcn/ui](https://ui.shadcn.com) (Radix + Tailwind v4). Tokens live in [`src/index.css`](src/index.css); components in [`src/components/ui`](src/components/ui) are owned and adjusted here.
+
+## Principles
+
+1. **Colour signals function.** Neutral greys everywhere; the accent only where something acts or is live: the primary action, the drawing lamp, focus rings. The pen colours are data, not decoration.
+2. **Words and numbers are set differently.** Inter for words. IBM Plex Mono for readouts, coordinates, indices and micro labels, like the legend on a technical drawing (`readout` and `micro` utilities).
+3. **Hairlines, not borders.** 1px rules in `--border`. Radii are soft and consistent (`--radius` 6px).
+4. **Controls look like instruments.** Sliders are tuning dials with a printed scale and a needle. On/off settings are keys with a status lamp. Exclusive choices are selector switches set in a recessed slot. Pen colours are round dials.
+5. **The panel is a record.** Sections are numbered like fields on a drawing, and a folded section shows a summary of its settings.
+6. **Texture only with meaning.** The stage's perforated dot grid marks the work surface.
+
+## Tokens
+
+The palette is taken from [fredibach.com](https://fredibach.com): five colours. Every other shade is mixed from them in CSS (`color-mix`), so nothing leaves the palette.
+
+| Primitive | Value | Semantic tokens |
+| --- | --- | --- |
+| `--fb-paper` | `#f2f1eb` | `--background`, `--paper`, `--primary-foreground` |
+| `--fb-ink` | `#252722` | `--foreground`, `--primary`, `--stage` |
+| `--fb-muted` | `#55584f` | `--muted-foreground` |
+| `--fb-rule` | `#9e9e94` | `--input` (control outlines); mixed 50% with paper for `--border` hairlines |
+| `--fb-accent` | `#c74728` | `--signal`, `--ring`, `--destructive` |
+
+Derived: `--card` (paper lightened toward white), `--muted`/`--accent` (7% ink in paper), toolbar background (ink deepened 20%).
+
+`.dark` remaps the same tokens for anthracite surfaces (the toolbar), so shadcn components adapt without new variants.
+
+## Components
+
+System parts in [`src/components/ui`](src/components/ui):
+
+| Component | Use |
+| --- | --- |
+| `Slider` | Tuning dial: hairline track, ink range, printed scale (`ticks`), 4px needle that lights in the signal colour while moving |
+| `ToggleKey` | On/off key with a lamp: filled ink when on, an empty ring when off |
+| `Segmented` | Selector switch for 2–4 exclusive options (zoom, orientation) |
+| `Button` variant `signal` | The one primary action (Download SVG) |
+| `Select`, `Dialog`, `Collapsible` | shadcn, themed through tokens |
+
+App patterns in [`src/components/fields.tsx`](src/components/fields.tsx): `FoldingSection` (index number, title, folded summary, lamp), `SliderField` (label, mono readout, dial, note), `KeyGrid`, `Caption`, `Hint`.
+
+Composed fields (the seed) put the input and its action key inside one frame instead of side by side. Below the last section, a hairline row says whether any setting differs from the defaults, with a Reset to defaults text button; it asks once (Cancel, or Reset in the signal colour) and keeps the picture.
+
+Only section 1, **Image**, opens initially. It holds the **image well**: a hairline frame in the board's proportions (or the drawing area's, when the board runs past it). A question-mark button in its upper corner explains how light, texture, lines and transparency shape the board. Empty, it says *Drop an image, or choose one* in muted text over a Choose key. Holding an image, it shows it as it will lie on the board; in Fill, where the board couldn't take the picture's proportions, the cursor turns to a hand and dragging moves the crop. A mono readout under it gives the pixel size and name, beside a Choose another text button, and a Fill | Fit selector switch. **Image tone** groups likeness, brightness, contrast, colour, hatching and blank paper. **Board** holds scale, rotation, tilt, whole board and corner radius, technology, density, block size, routing and how buses follow the picture's lines. **Parts and copper** holds part height and the layer keys. **Drawing detail**, **Light**, **Sheet**, **Pens** and **Seed** follow.
+
+The toolbar has three lamp keys, **Image** (the picture laid on the board at half strength, in perspective), **Squint** (the preview blurred to its tone) and **Plan**, and the stats footer a mono **Likeness** readout out of 100. Plan multiplies a colour for each block into the paper, so the ink still shows. Its legend is a dark card at the stage's lower left like the drawing progress card: a micro *Blocks* heading and a row per block (square swatch, name, mono share), each row's title saying what the block holds. The block colours are data, as the pen colours are, so they stand outside the five-colour palette: bare board off-white, the pour copper, routing amber, green passives, blue logic, violet processors and red power.
+
+The title block at the top of the panel ([`src/components/title-block.tsx`](src/components/title-block.tsx)) records what is on the sheet: board, sheet, scale and pens. You can rename the board right there: it is lettered on the silkscreen and in the margin. The name looks like the other entries and shows only a faint tint on hover. Enter or leaving the field saves it, Escape cancels. A muted chevron beside the pen dots opens a palette menu that lists each palette's name with its five pens and a check against the current one. With one pen the dots are shown alone, with no menu.
+
+The pen palette picker ([`src/components/palette-picker.tsx`](src/components/palette-picker.tsx)) shows each palette as a tiny test plot of a chip on a board: every pen does its own job in it (shadow hatching, copper traces, the silkscreen outline, the hatched package top, linework), with a strip of the five colours below. It is a single-choice group; editing any pen by hand makes the set "Custom" and nothing is selected. Palettes live in [`src/palettes.ts`](src/palettes.ts), in pen order, darkest pen last.
+
+Below the pen list, a key strip makes new sets: **Harmonise** gives the unlocked pens new colours, built on a colour-wheel scheme turned to fit the locked pens, then scored for separation (≥ 0.19 in OKLab), a clearly darkest linework pen and gentle board sense (warm copper, green silkscreen, coloured package tops, dark shadows) ([`src/harmony.ts`](src/harmony.ts), colour maths by culori). Each pen row has a lock, and picking a colour by hand locks that pen. Undo steps back through recent sets, and Copy puts the set on the clipboard as a `PALETTES` line.
+
+While a drawing is made, a progress card sits over the stage ([`src/components/drawing-progress.tsx`](src/components/drawing-progress.tsx)). It names the current step and shows a small isometric line icon for it, plotted the way the plotter would: pen down, lift, again. One signal-coloured element per icon is the live part (the pen, the route). Below it, a segmented scale shows the six steps. The card fades in only after 350 ms so quick redraws don't flash, and it is static under reduced motion. The steps are defined in [`src/app/stages.ts`](src/app/stages.ts) and reported by the worker.
+
+The stats footer is a plot sheet: per-pen bars show each pen's share of plot time. They are coloured by pen and always labelled by pen name, so colour is never the only cue.
+
+**Pen Plot**, an outline button at the lower right of the stats footer, opens the plot dialog. While a plotter is connected, a lit signal lamp takes the place of its icon. The dialog has two modes in a selector switch, **Over USB** and **G-code file**, and lays out its work as numbered steps like the panel: Connect (with a live mono readout of the machine state and position), Paper and origin (a jog pad, pen up and down, Set origin here, Trace outline, and the plotter set-up), then Plot, pen by pen. A card names the next pen to put in, with its colour dot. While a pen plots, the card shows a signal-coloured progress bar with Pause and Stop. The pen table repeats the stats footer's columns, with a Plot or Again key per row; the next pen's key is the signal colour.
+
+The Pens section also offers **Custom layer pens**: each drawable feature can keep its default pen or use one of the five numbered pens. Disabling the option preserves the assignments for later; Reset assignments clears them. One black pen takes precedence. The Sheet section offers an optional background colour. Drawing colours are user data, independent of the interface palette.
