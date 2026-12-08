@@ -77,6 +77,35 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
         }
         break;
       }
+      case 'led-th': {
+        // A circle with a flat on the cathode side, at the part's +a end, as the flange has.
+        const r = Math.min(hx, hy);
+        const [ux, uy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot];
+        const ring: number[] = [];
+        for (let i = 0; i <= 32; i++) {
+          const t = (i / 32) * Math.PI * 2;
+          const a = Math.min(Math.cos(t) * r, r * 0.8), b = Math.sin(t) * r;
+          ring.push(x + ux * a - uy * b, y + uy * a + ux * b);
+        }
+        silk.push(ring);
+        break;
+      }
+      case 'piezo': {
+        // A circle round the disc, which stands back from the pads at +a.
+        const [ux, uy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot];
+        const ring: number[] = [];
+        for (let i = 0; i <= 40; i++) ring.push(x - ux * 1.2 + Math.cos((i / 40) * Math.PI * 2) * 10.3, y - uy * 1.2 + Math.sin((i / 40) * Math.PI * 2) * 10.3);
+        silk.push(ring);
+        break;
+      }
+      case 'cell': {
+        // A box, and a plus inside it at the plus end (+a).
+        rect(x - hx, y - hy, x + hx, y + hy);
+        const [ux, uy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot];
+        const la = p.rot % 2 ? hy : hx;
+        plus(silk, x + ux * (la - 5), y + uy * (la - 5), 0.9);
+        break;
+      }
       case 'diode': {
         rect(x - hx, y - hy, x + hx, y + hy);
         // The cathode band, at the part's +a end.
@@ -88,7 +117,7 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
       default: {
         rect(x - hx, y - hy, x + hx, y + hy);
         // Pin one: a dot outside the corner nearest the first pad.
-        if (['gull', 'qfn', 'bga', 'sot', 'dip', 'header', 'sot223', 'sip', 'trimmer', 'dip-switch', 'seven-segment', 'radio-module', 'reflective-sensor'].includes(p.kind)) {
+        if (['gull', 'qfn', 'bga', 'sot', 'dip', 'zif', 'header', 'sot223', 'sip', 'trimmer', 'dip-switch', 'seven-segment', 'radio-module', 'reflective-sensor'].includes(p.kind)) {
           const [ux, uy, vx, vy] = [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]][p.rot];
           const la = p.rot % 2 ? hy : hx, lb = p.rot % 2 ? hx : hy;
           const cx = x - ux * (la + 0.6) - vx * (lb - 0.2), cy = y - uy * (la + 0.6) - vy * (lb - 0.2);

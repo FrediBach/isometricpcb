@@ -23,8 +23,8 @@ export const SIGNAL = 0.2;
 export const POWER_TRACE = 0.5;
 /** A supply branch that can leave a drilled pad on the signal routing grid, in board mm. */
 const SUPPLY_BRANCH = 0.35;
-const THROUGH_HOLE = new Set(['axial', 'disc', 'film', 'photoresistor', 'seven-segment', 'opto-slot', 'sounder', 'encoder', 'loop-tp', 'radial', 'dip', 'header', 'to92', 'to220', 'sip', 'dip-switch', 'toroid', 'trimmer']);
-const PASSIVE_PARTS = new Set(['chip', 'axial', 'disc', 'film', 'photoresistor', 'tantalum', 'tp', 'loop-tp']);
+const THROUGH_HOLE = new Set(['axial', 'disc', 'film', 'photoresistor', 'seven-segment', 'opto-slot', 'sounder', 'encoder', 'loop-tp', 'radial', 'dip', 'header', 'to92', 'to220', 'sip', 'dip-switch', 'toroid', 'trimmer', 'led-th', 'zif', 'pot', 'toggle', 'tact-ra', 'cell', 'piezo']);
+const PASSIVE_PARTS = new Set(['chip', 'led-th', 'axial', 'disc', 'film', 'photoresistor', 'tantalum', 'tp', 'loop-tp']);
 const VIA: [number, number] = [0.6, 0.3];
 
 /** Where image lines run across the board: a unit direction and how clearly, per plan cell. */
@@ -348,7 +348,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   });
   // Open the pad's outward edge through the clearance rim of its own courtyard.
   // The body stays blocked. Copper is committed only when the subsequent search succeeds.
-  const drilled = (part: Part) => THROUGH_HOLE.has(part.kind);
+  const drilled = (part: Part) => THROUGH_HOLE.has(part.kind) || (part.kind === 'coin' && part.size[0] === 1);
   const through = set.era > 0 && set.routing > 1 && parts.some(drilled);
   if (through || keepClear || set.routing > 4)
     for (const pad of pads) {

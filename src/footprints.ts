@@ -38,6 +38,15 @@ export const GULLS = {
 } as const;
 export type Gull = keyof typeof GULLS;
 
+/** Battery holders: length, width and cell diameter (mm), for an AA cell and an 18650 cell. */
+export const CELLS = [[57.2, 16, 14.5], [77, 21, 18.4]] as const;
+/** The height a DIP socket seats its chip at, mm. */
+export const DIP_SEAT = 3.2;
+/** How far a ZIF socket's pins sit towards +a of its middle, leaving room for the lever's pivot at −a. */
+export const ZIF_SHIFT = 1.25;
+/** Half the length of a ZIF socket's body for a chip of `n` pins: 5 mm beyond the pins at the lever's end, 2.5 mm at the other. */
+export const zifHalf = (n: number) => ((n / 2 - 1) * 2.54 + 7.5) / 2;
+
 /** Pins that carry power and ground on a chip, as every so many pins: real chips spread them round. */
 function roleOf(i: number, n: number): Pad['role'] {
   if (n <= 8) return i === 3 ? 'gnd' : i === 7 ? 'pwr' : 'sig';
@@ -302,12 +311,55 @@ function shape(kind: string, size: readonly number[]): Foot {
       return { prefix: 'U', hl: 5.4, hw: 3.4, h: 18.5, pads };
     }
     case 'dip': {
-      const n = size[0] / 2;
+      // A second size of 1 seats the chip in a socket, which is wider and longer than the chip.
+      const n = size[0] / 2, socket = size[1] === 1;
       const pads: LocalPad[] = [...row(n, 2.54, -3.81, 0.8, 'sig', [0, -1]), ...row(n, 2.54, 3.81, 0.8, 'sig', [0, 1]).reverse()];
       pads[n - 1].role = 'gnd';
       pads[2 * n - 1].role = 'pwr';
-      return { prefix: 'U', hl: (n * 2.54) / 2 + 0.6, hw: 4.8, h: 4.2, pads };
+      return { prefix: 'U', hl: (n * 2.54) / 2 + (socket ? 1.2 : 0.6), hw: socket ? 5.4 : 4.8, h: socket ? DIP_SEAT + 4.2 : 4.2, pads };
     }
+    case 'zif': {
+      // Rows 15.24 mm apart, shifted towards +a: the lever's pivot takes the −a end.
+      const [N, filled] = size;
+      const n = N / 2;
+      const pads: LocalPad[] = [...row(n, 2.54, -7.62, 0.8, 'sig', [0, -1]), ...row(n, 2.54, 7.62, 0.8, 'sig', [0, 1]).reverse()].map((p) => ({ ...p, a: p.a + ZIF_SHIFT }));
+      pads[n - 1].role = 'gnd';
+      pads[2 * n - 1].role = 'pwr';
+      return { prefix: filled ? 'U' : 'XU', hl: zifHalf(N) + 0.3, hw: 10.4, h: filled ? 14 : 22, pads };
+    }
+    case 'led-th': {
+      // A 3 or 5 mm LED on its flange: anode at −a, cathode by the flat at +a.
+      const D = size[0], F = D + 0.8;
+      return { prefix: 'D', hl: F / 2 + 0.3, hw: F / 2 + 0.3, h: D > 4 ? 9.6 : 6.3, pads: two(F / 2, F / 2, 0.75, 0.75, 1.27, ['pwr', 'sig'], true) };
+    }
+    case 'pot': {
+      // A 9 mm panel potentiometer standing up: three pins at the front, two mounting legs at the sides.
+      const pads = row(3, 2.54, -6.1, 0.7, 'sig', [0, -1]);
+      pads[0].role = 'gnd';
+      pads[2].role = 'pwr';
+      for (const side of [-1, 1]) pads.push({ a: side * 4.4, b: 1.2, ha: 1.0, hb: 1.0, round: true, role: 'gnd' });
+      return { prefix: 'RV', hl: 5.5, hw: 6.9, h: 16, pads };
+    }
+    case 'toggle':
+      // A miniature toggle switch: three pins under its body, the common one in the middle.
+      return { prefix: 'SW', hl: 4.3, hw: 3.6, h: 22, pads: row(3, 2.54, 0, 0.75) };
+    case 'tact-ra': {
+      // A right-angle tactile switch on the edge: two pins at the back, two pegs, the plunger out at +a.
+      const pads: LocalPad[] = [-2.25, 2.25].map((b) => ({ a: -3.2, b, ha: 0.5, hb: 0.5, round: true, role: 'sig' as const, out: [-1, 0] as [number, number] }));
+      for (const side of [-1, 1]) pads.push({ a: 0.4, b: side * 3.25, ha: 0.55, hb: 0.55, round: true, role: 'gnd' });
+      return { prefix: 'SW', hl: 4.6, hw: 3.9, h: 3.5, pads };
+    }
+    case 'cell': {
+      // A holder for one AA cell (size 0) or one 18650 cell (size 1), plus at +a.
+      const [L, W, D] = CELLS[size[0] ? 1 : 0];
+      return { prefix: 'BT', hl: L / 2 + 0.3, hw: W / 2 + 0.3, h: 1.0 + D + 0.3, pads: [
+        { a: -(L / 2 - 2.2), b: 0, ha: 0.9, hb: 0.9, round: true, role: 'gnd' },
+        { a: L / 2 - 2.2, b: 0, ha: 0.9, hb: 0.9, round: true, role: 'pwr' },
+      ] };
+    }
+    case 'piezo':
+      // A bare piezo disc on a foam ring, its two wires soldered to pads beyond its +a edge.
+      return { prefix: 'BZ', hl: 11.5, hw: 10.3, h: 3.4, pads: [-2.54, 2.54].map((b, i) => ({ a: 10.3, b, ha: 0.8, hb: 0.8, round: true, role: (i ? 'gnd' : 'pwr') as Pad['role'], out: [1, 0] as [number, number] })) };
     case 'axial': {
       const [L, D, pitch] = size;
       return { prefix: 'R', hl: pitch / 2 + 1, hw: D / 2 + 0.6, h: D + 0.6, pads: two(pitch / 2 + 1, D, 0.8, 0.8, pitch / 2, ['sig', 'sig'], true).map((p, i) => ({ ...p, a: i ? Math.max(p.a, L / 2 + 1) : Math.min(p.a, -L / 2 - 1) })) };
@@ -317,6 +369,8 @@ function shape(kind: string, size: readonly number[]): Foot {
       return { prefix: 'C', hl: D / 2 + 0.4, hw: 1.8, h: D + 2, pads: two(D, 2, 0.7, 0.7, 1.27, ['pwr', 'gnd'], true) };
     }
     case 'coin':
+      // Size 1 is the through-hole holder: drilled pins for its clip and for the contact under the cell.
+      if (size[0] === 1) return { prefix: 'BT', hl: 11.5, hw: 10.8, h: 4.2, pads: [{ a: -10.6, b: 0, ha: 0.9, hb: 0.9, round: true, role: 'pwr' }, { a: 10.6, b: 0, ha: 0.9, hb: 0.9, round: true, role: 'pwr' }, { a: 0, b: 0, ha: 1.0, hb: 1.0, round: true, role: 'gnd' }] };
       return { prefix: 'BT', hl: 11.5, hw: 10.8, h: 4.2, pads: [{ a: -11, b: 0, ha: 1.2, hb: 1.4, role: 'pwr' }, { a: 11, b: 0, ha: 1.2, hb: 1.4, role: 'pwr' }, { a: 0, b: 0, ha: 3, hb: 3, round: true, role: 'gnd' }] };
     case 'tp':
       return { prefix: 'TP', hl: size[0] / 2 + 0.3, hw: size[0] / 2 + 0.3, h: 0, pads: [{ a: 0, b: 0, ha: size[0] / 2, hb: size[0] / 2, round: true, role: 'sig' }] };

@@ -4,7 +4,7 @@
  * sides that have their backs to the sun shaded. Sizes follow `footprints.ts`.
  */
 import { axes, type Part } from './board';
-import { footprint, LED, RES, to92Ring, type LocalPad } from './footprints';
+import { CELLS, DIP_SEAT, footprint, LED, RES, to92Ring, ZIF_SHIFT, zifHalf, type LocalPad } from './footprints';
 import { letter, measure } from './lettering';
 import { LOD, shows } from './lod';
 import { hash } from './rng';
@@ -48,9 +48,9 @@ function lines(out: Solid, layer: LayerId, pen: number, list: number[][], closed
 /**
  * Gull-wing leads from the body's side out to each pad: two edges and a toe for each, or a
  * band along each row where single leads would close up on paper. `edge` is the body's half
- * size along a and b, `zl` the height the leads leave the body at.
+ * size along a and b, `zl` the height the leads leave the body at, `floor` the height their toes rest on.
  */
-function leads(B: Build, f: Frame, pads: LocalPad[], edge: [number, number], zl: number, out: Solid, pitch: number, drop = false): void {
+function leads(B: Build, f: Frame, pads: LocalPad[], edge: [number, number], zl: number, out: Solid, pitch: number, drop = false, floor = 0): void {
   if (!B.set.leads) return;
   const single = shows(B.cam, LOD.lead, pitch);
   const rows = new Map<string, LocalPad[]>();
@@ -72,15 +72,15 @@ function leads(B: Build, f: Frame, pads: LocalPad[], edge: [number, number], zl:
       const ts = list.map(along);
       const t0 = Math.min(...ts) - width(list[0]) / 2, t1 = Math.max(...ts) + width(list[0]) / 2;
       const toe = pos(list[0]) + half(list[0]) * 0.6;
-      lines(out, 'leads', LINEWORK, [[...pt(e0, t0, zl), ...pt(e0 + 0.25, t0, zl), ...pt(drop ? toe : e0 + 0.5, t0, 0.05), ...pt(toe, t0, 0.05), ...pt(toe, t1, 0.05), ...pt(drop ? toe : e0 + 0.5, t1, 0.05), ...pt(e0 + 0.25, t1, zl), ...pt(e0, t1, zl)], [...pt(e0 + 0.25, t0, zl), ...pt(e0 + 0.25, t1, zl)]]);
+      lines(out, 'leads', LINEWORK, [[...pt(e0, t0, zl), ...pt(e0 + 0.25, t0, zl), ...pt(drop ? toe : e0 + 0.5, t0, floor + 0.05), ...pt(toe, t0, floor + 0.05), ...pt(toe, t1, floor + 0.05), ...pt(drop ? toe : e0 + 0.5, t1, floor + 0.05), ...pt(e0 + 0.25, t1, zl), ...pt(e0, t1, zl)], [...pt(e0 + 0.25, t0, zl), ...pt(e0 + 0.25, t1, zl)]]);
       continue;
     }
     for (const p of list) {
       const t = along(p), w = width(p) / 2;
       const toe = pos(p) + half(p) * 0.6;
       const knee = drop ? toe : e0 + 0.45;
-      const side = (d: number) => [...pt(e0, t + d, zl), ...pt(e0 + 0.2, t + d, zl), ...pt(knee, t + d, 0.06), ...pt(toe, t + d, 0.06)];
-      lines(out, 'leads', LINEWORK, [side(-w), side(w), [...pt(toe, t - w, 0.06), ...pt(toe, t + w, 0.06)], [...pt(e0 + 0.2, t - w, zl), ...pt(e0 + 0.2, t + w, zl)]]);
+      const side = (d: number) => [...pt(e0, t + d, zl), ...pt(e0 + 0.2, t + d, zl), ...pt(knee, t + d, floor + 0.06), ...pt(toe, t + d, floor + 0.06)];
+      lines(out, 'leads', LINEWORK, [side(-w), side(w), [...pt(toe, t - w, floor + 0.06), ...pt(toe, t + w, floor + 0.06)], [...pt(e0 + 0.2, t - w, zl), ...pt(e0 + 0.2, t + w, zl)]]);
     }
   }
 }
@@ -273,6 +273,108 @@ function leadedBody(B: Build, f: Frame, pads: LocalPad[], body: number[], z0: nu
     }
   }
   legs(B, f, pads, z0, out);
+}
+
+/** The direction the camera looks in, in board mm: from the viewer into the scene. */
+function viewOf(B: Build): [number, number, number] {
+  const { cam } = B;
+  return [cam.sb * cam.ca, cam.cb * cam.ca, -cam.sa];
+}
+
+/**
+ * A round rod from `p0` to `p1` (board mm, heights already scaled) at any slant, tapering from
+ * `r0` to `r1`: the half towards the viewer goes into the depth buffer, its outline runs along
+ * both sides and round its far end, and its shadow is the band it covers.
+ */
+function rod(B: Build, p0: number[], p1: number[], r0: number, r1: number, out: Solid, layer: LayerId = 'parts'): void {
+  const view = viewOf(B);
+  let [dx, dy, dz] = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-6) return;
+  [dx, dy, dz] = [dx / len, dy / len, dz / len];
+  // Across the rod and the line of sight, so the outline runs along ±e1.
+  let e1 = [dy * view[2] - dz * view[1], dz * view[0] - dx * view[2], dx * view[1] - dy * view[0]];
+  if (Math.hypot(e1[0], e1[1], e1[2]) < 1e-6) e1 = [-dy, dx, 0];
+  const m1 = Math.hypot(e1[0], e1[1], e1[2]) || 1;
+  e1 = e1.map((v) => v / m1);
+  const e2 = [dy * e1[2] - dz * e1[1], dz * e1[0] - dx * e1[2], dx * e1[1] - dy * e1[0]];
+  const n = segments(B, Math.max(r0, r1));
+  const ring = (c: number[], r: number, t: number) => [0, 1, 2].map((i) => c[i] + r * (Math.cos(t) * e1[i] + Math.sin(t) * e2[i]));
+  const A: number[] = [], Bn: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * Math.PI * 2;
+    A.push(...ring(p0, r0, t));
+    Bn.push(...ring(p1, r1, t));
+  }
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, t = ((i + 0.5) / n) * Math.PI * 2;
+    const nv = [0, 1, 2].reduce((sum, c) => sum + (Math.cos(t) * e1[c] + Math.sin(t) * e2[c]) * view[c], 0);
+    if (nv < 0) out.faces.push([[...A.slice(i * 3, i * 3 + 3), ...A.slice(j * 3, j * 3 + 3), ...Bn.slice(j * 3, j * 3 + 3), ...Bn.slice(i * 3, i * 3 + 3)]]);
+  }
+  for (const sgn of [1, -1]) out.lines.push({ pen: LINEWORK, layer, pts: [...ring(p0, r0, sgn > 0 ? 0 : Math.PI), ...ring(p1, r1, sgn > 0 ? 0 : Math.PI)] });
+  if (dx * view[0] + dy * view[1] + dz * view[2] < 0) out.faces.push([Bn]);
+  out.lines.push({ pen: LINEWORK, layer, pts: Bn, closed: true });
+  if (B.set.shadows) (out.shade ??= []).push([[...ring(p0, r0, 0), ...ring(p1, r1, 0), ...ring(p1, r1, Math.PI), ...ring(p0, r0, Math.PI)]]);
+}
+
+/**
+ * A dome over an upright round top at height `z`: radius `r`, height `h`. Its faces go into the
+ * depth buffer and its outline is drawn where it turns away from the viewer, from rim to rim.
+ */
+function dome(B: Build, cx: number, cy: number, r: number, z: number, h: number, out: Solid, layer: LayerId = 'parts'): void {
+  const n = segments(B, r), m = 4;
+  const pt = (t: number, phi: number) => [cx + r * Math.cos(phi) * Math.cos(t), cy + r * Math.cos(phi) * Math.sin(t), z + h * Math.sin(phi)];
+  for (let j = 0; j < m; j++) {
+    const f0 = (j / m) * (Math.PI / 2), f1 = ((j + 1) / m) * (Math.PI / 2);
+    for (let i = 0; i < n; i++) {
+      const t0 = (i / n) * Math.PI * 2, t1 = ((i + 1) / n) * Math.PI * 2;
+      out.faces.push([j === m - 1 ? [...pt(t0, f0), ...pt(t1, f0), ...pt(0, f1)] : [...pt(t0, f0), ...pt(t1, f0), ...pt(t1, f1), ...pt(t0, f1)]]);
+    }
+  }
+  // The outline is the half of a great circle of the unit sphere square to the view, stretched to the dome.
+  const v = viewOf(B);
+  const w = [v[0] / r, v[1] / r, v[2] / h];
+  let a = [w[1], -w[0], 0];
+  const ma = Math.hypot(a[0], a[1]) || 1;
+  a = [a[0] / ma, a[1] / ma, 0];
+  let b = [w[1] * a[2] - w[2] * a[1], w[2] * a[0] - w[0] * a[2], w[0] * a[1] - w[1] * a[0]];
+  const mb = Math.hypot(b[0], b[1], b[2]) || 1;
+  b = b.map((c) => (c / mb) * (b[2] < 0 ? -1 : 1));
+  const pts: number[] = [];
+  for (let i = 0; i <= n / 2; i++) {
+    const s = (i / Math.floor(n / 2)) * Math.PI;
+    const u = [0, 1, 2].map((c) => Math.cos(s) * a[c] + Math.sin(s) * b[c]);
+    pts.push(cx + r * 1.003 * u[0], cy + r * 1.003 * u[1], z + h * 1.003 * Math.max(0, u[2]));
+  }
+  out.lines.push({ pen: LINEWORK, layer, pts });
+}
+
+/** A DIP socket `hl` long: two rails under the rows of legs with a contact in each, joined at the ends. */
+function dipSocket(B: Build, f: Frame, hl: number, pads: LocalPad[], out: Solid): void {
+  const z = DIP_SEAT * B.set.heightScale;
+  const holes = shows(B.cam, LOD.pin, 2.54) ? pads.map((pad) => circle(X(f, pad.a, pad.b), Y(f, pad.a, pad.b), 0.45, 10)) : [];
+  for (const side of [-1, 1]) {
+    const rail = box(f, 0, side * 3.81, hl, 1.25);
+    prism(B, rail, 0, z, { pen: LINEWORK }, out);
+    const mine = holes.filter((_, i) => pads[i].b * side > 0);
+    lines(out, 'parts', LINEWORK, mine.map((h) => at(h, z + 0.001)), true);
+    darkTop(B, rail, z, out, mine);
+  }
+  for (const sgn of [-1, 1]) prism(B, box(f, sgn * (hl - 0.6), 0, 0.6, 2.56), 0, z * 0.8, { pen: LINEWORK }, out);
+}
+
+/** A DIP's top: the notch at pin one's end, its lettering and the dark hatching round them. */
+function dipTop(B: Build, f: Frame, hl: number, hw: number, H: number, p: Part, out: Solid): void {
+  const k = B.set.heightScale;
+  const top = box(f, 0, 0, hl - 0.18, hw - 0.18);
+  const notch: number[] = [];
+  for (let i = 0; i <= 8; i++) {
+    const t = -Math.PI / 2 + (i / 8) * Math.PI;
+    notch.push(X(f, -hl + 0.18 + Math.cos(t) * 0.8, Math.sin(t) * 0.8), Y(f, -hl + 0.18 + Math.cos(t) * 0.8, Math.sin(t) * 0.8));
+  }
+  out.lines.push({ pen: LINEWORK, layer: 'parts', pts: at(notch, H * k + 0.001) });
+  const holes = p.label ? marking(B, f, p.label, hl - 0.18, hw - 0.18, H * k, out) : [];
+  darkTop(B, top, H * k, out, [notch, ...holes]);
 }
 
 /** The solid for a part on the board. */
@@ -788,18 +890,159 @@ export function model(B: Build, p: Part): Solid {
     case 'dip': {
       const n = s[0] / 2;
       const hl = (n * 2.54) / 2 + 0.4;
-      const z0 = 0.5, H = 4;
+      // In a socket the chip sits higher, its legs ending in the socket's contacts.
+      const seat = s[1] === 1 ? DIP_SEAT : 0;
+      if (seat) dipSocket(B, f, hl + 0.8, foot.pads, out);
+      const z0 = 0.5 + seat, H = 4 + seat;
       moulded(B, f, hl, 3.2, z0, H, out, { ...p, label: undefined }, false);
-      const top = box(f, 0, 0, hl - 0.18, 3.02);
-      const notch: number[] = [];
-      for (let i = 0; i <= 8; i++) {
-        const t = -Math.PI / 2 + (i / 8) * Math.PI;
-        notch.push(X(f, -hl + 0.18 + Math.cos(t) * 0.8, Math.sin(t) * 0.8), Y(f, -hl + 0.18 + Math.cos(t) * 0.8, Math.sin(t) * 0.8));
+      dipTop(B, f, hl, 3.2, H, p, out);
+      leads(B, f, foot.pads, [hl, 3.2], (1.7 + seat) * k, out, 2.54, true, seat * k);
+      break;
+    }
+    case 'zif': {
+      const [N, filled] = s;
+      const hl = zifHalf(N), hw = 9, zb = 7 * k, zt = 8.2 * k;
+      const span = ((N / 2 - 1) * 2.54) / 2;
+      prism(B, box(f, 0, 0, hl, hw), 0, zb, { pen: LINEWORK }, out);
+      // The sliding plate over the contacts, with a hole for each pin when it stands empty.
+      const plate = box(f, ZIF_SHIFT, 0, span + 1.6, hw - 0.9);
+      prism(B, plate, zb, zt, { pen: LINEWORK }, out);
+      const holes: number[][] = [];
+      if (!filled && shows(B.cam, LOD.pin, 2.54))
+        for (const pad of foot.pads) holes.push(box(f, pad.a, pad.b, 0.45, 0.45));
+      lines(out, 'parts', LINEWORK, holes.map((h) => at(h, zt + 0.001)), true);
+      darkTop(B, plate, zt, out, holes);
+      // The lever pivots at the −a end of the +b side: down along the side when locked, upright when open.
+      const pivot = -hl + 2.5, lb = hw + 0.6, lz = 4 * k;
+      rod(B, P3(f, pivot, hw - 0.1, lz), P3(f, pivot, lb + 0.5, lz), 1.4, 1.4, out);
+      if (filled) {
+        rod(B, P3(f, pivot, lb, lz), P3(f, hl - 3.6, lb, lz), 0.55, 0.55, out);
+        rod(B, P3(f, hl - 3.8, lb, lz), P3(f, hl - 0.8, lb, lz), 0.75, 0.75, out);
+        // A 600 mil DIP seated on the plate, its legs in the holes.
+        const g: Frame = { ...f, x: X(f, ZIF_SHIFT, 0), y: Y(f, ZIF_SHIFT, 0) };
+        const hc = ((N / 2) * 2.54) / 2 + 0.4, zc = zt / k;
+        moulded(B, g, hc, 6.6, zc + 0.5, zc + 4.2, out, { ...p, label: undefined }, false);
+        dipTop(B, g, hc, 6.6, zc + 4.2, p, out);
+        leads(B, g, foot.pads.map((q) => ({ ...q, a: q.a - ZIF_SHIFT })), [hc, 6.6], (zc + 1.7) * k, out, 2.54, true, zt);
+      } else {
+        rod(B, P3(f, pivot, lb, lz), P3(f, pivot, lb, lz + 12 * k), 0.55, 0.55, out);
+        rod(B, P3(f, pivot, lb, lz + 11.5 * k), P3(f, pivot, lb, lz + 14.5 * k), 0.75, 0.75, out);
       }
-      out.lines.push({ pen: LINEWORK, layer: 'parts', pts: at(notch, H * k + 0.001) });
-      const holes = p.label ? marking(B, f, p.label, hl - 0.18, 3.02, H * k, out) : [];
-      darkTop(B, top, H * k, out, [notch, ...holes]);
-      leads(B, f, foot.pads, [hl, 3.2], 1.7 * k, out, 2.54, true);
+      break;
+    }
+    case 'led-th': {
+      // On its legs a millimetre up: the flange with its flat by the cathode, then the body and its dome.
+      const D = s[0], F = D + 0.8, r = D / 2;
+      const z0 = 1 * k, zf = 2 * k, zd = foot.h * k - r * k;
+      const flange: number[] = [];
+      const nf = segments(B, F / 2);
+      for (let i = 0; i < nf; i++) {
+        const t = (i / nf) * Math.PI * 2;
+        const a = Math.min(Math.cos(t) * F / 2, F / 2 - 0.45), b = Math.sin(t) * F / 2;
+        flange.push(X(f, a, b), Y(f, a, b));
+      }
+      leadedBody(B, f, foot.pads, flange, z0, zf, out);
+      cylinder(B, p.x, p.y, r, zf, zd, { pen: LINEWORK, top: false }, out);
+      dome(B, p.x, p.y, r, zd, r * k, out);
+      // The lead frame shows through the clear epoxy: the anvil under the dome.
+      if (shows(B.cam, LOD.terminal, r))
+        lines(out, 'tops', TOPS, [[...P3(f, r * 0.15, -r * 0.35, zd + r * k * 0.93), ...P3(f, r * 0.15, r * 0.35, zd + r * k * 0.93)]]);
+      break;
+    }
+    case 'pot': {
+      // The body and its bushing stand on the board; the knurled shaft rises from the bushing.
+      const zb = 6.8 * k, zu = 10.8 * k, zt = foot.h * k;
+      const cx = X(f, 0, 0.9), cy = Y(f, 0, 0.9);
+      const body = box(f, 0, 0.9, 4.9, 4.9);
+      prism(B, body, 0, zb, { pen: LINEWORK }, out);
+      darkTop(B, body, zb, out, [circle(cx, cy, 3.8, segments(B, 3.8))]);
+      cylinder(B, cx, cy, 3.5, zb, zu, { pen: LINEWORK }, out);
+      if (shows(B.cam, LOD.fin, 0.8)) for (const z of [0.25, 0.5, 0.75]) lines(out, 'parts', LINEWORK, [at(circle(cx, cy, 3.51, segments(B, 3.5)), zb + (zu - zb) * z)], true);
+      cylinder(B, cx, cy, 3, zu, zt, { pen: LINEWORK }, out);
+      if (shows(B.cam, LOD.fin, 1)) {
+        for (let i = 0; i < 18; i++) {
+          const t = (i / 18) * Math.PI * 2;
+          const x = cx + Math.cos(t) * 3.01, y = cy + Math.sin(t) * 3.01;
+          out.lines.push({ pen: LINEWORK, layer: 'parts', pts: [x, y, zt - 4.5 * k, x, y, zt] });
+        }
+        lines(out, 'tops', TOPS, [at(box(f, 0, 0.9, 2.3, 0.35), zt + 0.001)], true);
+      }
+      if (B.set.leads) for (const pad of foot.pads.slice(0, 3))
+        out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, pad.a, -4, 1.2 * k), ...P3(f, pad.a, pad.b, 1.2 * k), ...P3(f, pad.a, pad.b, 0)] });
+      break;
+    }
+    case 'toggle': {
+      // A metal body, the nut on its threaded bushing, and the bat leaning one way or the other.
+      const zb = 8 * k, zn = 9.2 * k, zt = 13 * k;
+      const body = box(f, 0, 0, 4, 3.3);
+      prism(B, body, 0, zb, { pen: LINEWORK }, out);
+      if (shows(B.cam, LOD.terminal, 0.6)) lines(out, 'parts', LINEWORK, [at(box(f, 0, 0, 3.4, 2.7), zb + 0.001)], true);
+      const hex: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        const t = Math.PI / 6 + (i * Math.PI) / 3;
+        hex.push(X(f, 3.3 * Math.cos(t), 3.3 * Math.sin(t)), Y(f, 3.3 * Math.cos(t), 3.3 * Math.sin(t)));
+      }
+      prism(B, hex, zb, zn, { pen: LINEWORK }, out);
+      cylinder(B, p.x, p.y, 2.5, zn, zt, { pen: LINEWORK }, out);
+      if (shows(B.cam, LOD.fin, 0.8)) for (const z of [0.33, 0.66]) lines(out, 'parts', LINEWORK, [at(circle(p.x, p.y, 2.51, segments(B, 2.5)), zn + (zt - zn) * z)], true);
+      const side = p.seed % 2 ? 1 : -1, lean = (22 * Math.PI) / 180, L = 9.5;
+      rod(B, P3(f, 0, 0, zt - 0.4 * k), P3(f, side * L * Math.sin(lean), 0, zt + L * Math.cos(lean) * k), 0.85, 1.25, out);
+      break;
+    }
+    case 'tact-ra': {
+      // Lying with its plunger out over the board's edge at +a.
+      const z = foot.h * k, body = box(f, -1, 0, 3, 3);
+      prism(B, body, 0, z, { pen: LINEWORK }, out);
+      const plate = box(f, -1, 0, 2.6, 2.6);
+      if (shows(B.cam, LOD.terminal, 0.6)) lines(out, 'parts', LINEWORK, [at(plate, z + 0.001)], true);
+      darkTop(B, body, z, out, [plate], TOP_MM * 1.3);
+      prism(B, box(f, 3.2, 0, 1.2, 1.25), 0.5 * k, 3 * k, { pen: LINEWORK }, out);
+      break;
+    }
+    case 'cell': {
+      // The tray, its end walls and low rails, the cell lying in it with its button at +a and the spring at −a.
+      const [L, W, D] = CELLS[s[0] ? 1 : 0];
+      const hl = L / 2, hw = W / 2, r = D / 2, wall = 1.2, zf = 1 * k, zc = zf + r;
+      const tray = box(f, 0, 0, hl, hw);
+      prism(B, tray, 0, zf, { pen: LINEWORK }, out);
+      darkTop(B, tray, zf, out, [], TOP_MM * 1.3);
+      for (const sgn of [-1, 1]) prism(B, box(f, sgn * (hl - wall / 2), 0, wall / 2, hw), zf, zc + r * 0.5, { pen: LINEWORK }, out);
+      for (const sgn of [-1, 1]) prism(B, box(f, 0, sgn * (hw - 0.6), hl - wall, 0.6), zf, zc - r * 0.25, { pen: LINEWORK }, out);
+      const a1 = hl - wall - 1, a0 = a1 - (s[0] ? 64.5 : 49.5);
+      lying(B, f, a0, a1, r, zc, out);
+      lying(B, f, a1, a1 + 1, r * 0.38, zc, out);
+      band(B, f, a1 - 2, r, zc, out);
+      if (shows(B.cam, LOD.terminal, 0.8)) {
+        const aw = -hl + wall, turns = 4, per = segments(B, r * 0.55), pts: number[] = [];
+        for (let i = 0; i <= turns * per; i++) {
+          const u = i / (turns * per), t = 2 * Math.PI * u * turns, rad = r * (0.6 - 0.25 * u);
+          pts.push(...P3(f, aw + (a0 - aw) * u, rad * Math.cos(t), zc + rad * Math.sin(t)));
+        }
+        lines(out, 'parts', LINEWORK, [pts]);
+      }
+      break;
+    }
+    case 'piezo': {
+      // A foam ring under the brass disc, the ceramic disc on top, and a wire from each to its pad.
+      const cx = X(f, -1.2, 0), cy = Y(f, -1.2, 0);
+      const zb = 2 * k, zm = 2.25 * k, zc = 2.5 * k;
+      cylinder(B, cx, cy, 9, 0, zb, { pen: LINEWORK, top: false }, out);
+      cylinder(B, cx, cy, 10, zb, zm, { pen: LINEWORK }, out);
+      const ceramic = circle(cx, cy, 7, segments(B, 7));
+      darkTop(B, circle(cx, cy, 10, segments(B, 10)), zm, out, [ceramic], TOP_MM * 1.4);
+      cylinder(B, cx, cy, 7, zm, zc, { pen: LINEWORK }, out);
+      if (shows(B.cam, LOD.terminal, 0.6)) lines(out, 'parts', LINEWORK, [at(circle(cx, cy, 6.4, segments(B, 6.4)), zc + 0.001)], true);
+      const joints: [number, number, number][] = [[3.8, -2.54, zc], [7.6, 2.54, zm]];
+      joints.forEach(([a, b, z], i) => {
+        cylinder(B, X(f, a, b), Y(f, a, b), 0.6, z, z + 0.3 * k, { pen: LINEWORK, cast: false }, out);
+        if (!B.set.leads) return;
+        const pad = foot.pads[i], pts: number[] = [];
+        for (let j = 0; j <= 12; j++) {
+          const t = j / 12, aa = a + (pad.a - a) * t, zz = (1 - t) * (1 - t) * (z + 0.3 * k) + 2 * t * (1 - t) * (zc + 1.5 * k);
+          pts.push(...P3(f, aa, b, zz));
+        }
+        out.lines.push({ pen: LINEWORK, layer: 'leads', pts });
+      });
       break;
     }
     case 'axial': {

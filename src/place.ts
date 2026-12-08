@@ -116,6 +116,9 @@ const PINNED: Partial<Record<PinKindId, Spec>> = {
   encoder: { kind: 'encoder', size: [] },
   display: { kind: 'seven-segment', size: [] },
   sounder: { kind: 'sounder', size: [] },
+  piezo: { kind: 'piezo', size: [] },
+  pot: { kind: 'pot', size: [] },
+  toggle: { kind: 'toggle', size: [] },
   coax: { kind: 'coax', size: [] },
   header: { kind: 'header', size: [8, 2] },
   testLoop: { kind: 'loop-tp', size: [] },
@@ -132,7 +135,11 @@ const EDGE_PARTS: Partial<Record<PinKindId, Spec>> = {
   jst: { kind: 'jst', size: [4] },
   ffc: { kind: 'ffc', size: [] },
   edgeHeader: { kind: 'header', size: [8, 1] },
+  edgeButton: { kind: 'tact-ra', size: [] },
 };
+
+/** Logic-site accessories a board carries only one of, by the group they count in: one buzzer of either kind. */
+const ONE_PER_BOARD: Record<string, string> = { sounder: 'buzzer', piezo: 'buzzer', encoder: 'encoder', 'radio-module': 'radio-module' };
 
 /** Connectors that sit back from the edge by half a millimetre rather than standing out over it. */
 const FLUSH = new Set(['sdslot', 'terminal', 'jst', 'ffc']);
@@ -229,8 +236,14 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         const pick = rnd();
         return pick < 0.28 ? { kind: 'film', size: [] } : { kind: 'disc', size: [pick < 0.64 ? 5 : 6] };
       }
+      if (cls === LED) return { kind: 'led-th', size: [rnd() < 0.5 ? 3 : 5] };
     }
     return { kind: 'chip', size: [...CHIPS[size], cls] };
+  };
+  /** A through-hole processor: a 40- or 28-pin DIP, often in a socket, now and then locked in a ZIF socket. */
+  const oldProcessor = (span: number): Spec => {
+    const pins = span > 15 ? 40 : 28, r = rnd();
+    return r < 0.15 ? { kind: 'zif', size: [pins, 1] } : { kind: 'dip', size: r < 0.55 ? [pins, 1] : [pins] };
   };
   const transistor = (): Spec => era > 0 && rnd() < era ? { kind: 'to92', size: [] } : { kind: 'sot', size: [3] };
 
@@ -311,12 +324,12 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const pinPart = (pin: PlacedPin): boolean => {
     const old = era > 0 && rnd() < era;
     const single = PINNED[pin.kind];
-    if (single) return !!nearPin(pin, single);
+    if (single) return !!nearPin(pin, single.kind === 'coin' && old ? { ...single, size: [1] } : single);
     switch (pin.kind) {
       case 'processor':
         // The largest that has room near the pin.
         for (const proc of PROCESSORS) {
-          const s: Spec = old ? { kind: 'dip', size: [proc.span > 15 ? 40 : 28] } : { ...proc, size: [...proc.size] };
+          const s: Spec = old ? oldProcessor(proc.span) : { ...proc, size: [...proc.size] };
           s.label = label(2);
           s.sink = sinksAt(pin.x, pin.y) && !old && proc.span >= 17;
           const h = nearPin(pin, s, [0]);
@@ -326,6 +339,16 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
           }
         }
         return false;
+      case 'zif': {
+        // Mostly holding a chip; an empty one stands with its lever up.
+        const h = nearPin(pin, { kind: 'zif', size: [40, rnd() < 0.7 ? 1 : 0], label: label(2) });
+        if (h) beside(h, passive(CAP), null, h.rot ? [1, 3] : [0, 2], 0.5);
+        return !!h;
+      }
+      case 'battery': {
+        const big = rnd() < 0.4;
+        return !!(nearPin(pin, { kind: 'cell', size: [big ? 1 : 0] }) || (big && nearPin(pin, { kind: 'cell', size: [0] })));
+      }
       case 'logicChip': {
         const h = nearPin(pin, old ? { kind: 'dip', size: [14], label: label(1) } : { kind: 'gull', size: [...GULLS['SOIC-14']], label: label(1) });
         if (h) beside(h, passive(CAP), null, h.rot ? [1, 3] : [0, 2], 0.5);
@@ -474,6 +497,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
             ? [{ kind: 'rj45', size: [] }, { kind: 'usba', size: [] }, { kind: 'usbc', size: [] }, { kind: 'sdslot', size: [] }]
             : [{ kind: 'usbc', size: [] }, { kind: 'jst', size: [2 + Math.floor(pick * 5)] }, { kind: 'header', size: [4 + Math.floor(pick * 7), 1] }];
         if (z !== POWER && pick < 1 - era) options.push({ kind: 'ffc', size: [] });
+        if (z !== POWER && z !== CORE) options.push({ kind: 'tact-ra', size: [] });
         const s = options[Math.floor(rnd() * options.length)];
         const f0 = footprint(s.kind, s.size);
         let placed: Part | null = null;
@@ -544,7 +568,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     for (const proc of PROCESSORS) {
       if (proc.span * proc.span > area * 1.1 || placedHere >= 3) continue;
       const old = era > 0 && rnd() < era * 0.8;
-      const s: Spec = old ? { kind: 'dip', size: [proc.span > 15 ? 40 : 28] } : { ...proc, size: [...proc.size] };
+      const s: Spec = old ? oldProcessor(proc.span) : { ...proc, size: [...proc.size] };
       s.label = label(2);
       s.sink = sinksAt(patch.x, patch.y) && !old && proc.span >= 17 && patch.dark > 0.45 - density * 0.1;
       let host: Part | null = null;
@@ -591,6 +615,12 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         const tall = old || (big && rnd() < 0.5);
         const s: Spec = tall ? { kind: 'to220', size: [], label: label(1), sink: sinksAt(x, y) && f > 0.6 } : { kind: 'dpak', size: [], label: label(1), sink: false };
         near(x, y, 6, (px, py) => !!(host = put(s, px, py, Math.floor(rnd() * 4) as Part['rot'], [POWER, CORE], { need: 0.5 })));
+        if (!host) continue;
+      } else if (old && kind >= 0.9) {
+        // A battery holder with its cell, an 18650 where the block is dark and there is room.
+        const s: Spec = { kind: 'cell', size: [big && rnd() < 0.5 ? 1 : 0] };
+        const rot = (rnd() < 0.5 ? 0 : 1) as Part['rot'];
+        near(x, y, 8, (px, py) => !!(host = put(s, px, py, rot, [POWER, CORE], { need: 0.5 })));
         if (!host) continue;
       }
       // Bulk capacitors beside it, or a bank of them on their own.
@@ -639,14 +669,16 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     if (pick < 0.12 + 0.1 * era && put({ kind: 'seven-segment', size: [] }, x, y, rot, [LOGIC, CORE])) return;
     const old = era > 0 && rnd() < era;
     let accessory: string | undefined;
-    if (old && pick >= 0.22 && pick < 0.35) accessory = pick < 0.29 ? 'opto-slot' : 'sounder';
+    if (old && pick >= 0.22 && pick < 0.35) accessory = pick < 0.29 ? 'opto-slot' : pick < 0.32 ? 'sounder' : 'piezo';
     if (pick >= 0.35 && pick < 0.46) accessory = old ? 'encoder' : 'radio-module';
-    if (accessory && !fittedOnce.has(accessory) && put({ kind: accessory, size: [] }, x, y, rot, [LOGIC, CORE])) {
-      if (accessory !== 'opto-slot') fittedOnce.add(accessory);
+    if (old && pick >= 0.46 && pick < 0.56) accessory = pick < 0.51 ? 'pot' : 'toggle';
+    const once = accessory && ONE_PER_BOARD[accessory];
+    if (accessory && !(once && fittedOnce.has(once)) && put({ kind: accessory, size: [] }, x, y, rot, [LOGIC, CORE])) {
+      if (once) fittedOnce.add(once);
       return;
     }
     const s: Spec = old
-      ? { kind: 'dip', size: [8 + 2 * Math.floor(rnd() * 5)], label: label(1) }
+      ? { kind: 'dip', size: rnd() < 0.25 ? [8 + 2 * Math.floor(rnd() * 5), 1] : [8 + 2 * Math.floor(rnd() * 5)], label: label(1) }
       : f < 0.25 && rnd() < 0.6
         ? { kind: 'sot', size: [[3, 5, 6][Math.floor(rnd() * 3)]] }
         : rnd() < 0.2

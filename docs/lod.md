@@ -17,7 +17,7 @@ Sizes go through `cam.size()`: the zoom, then Detail on top (Detail 2 keeps thin
 | `pin` | 2.54 mm | 1.4 mm | Header pins standing up as posts rather than lines |
 | `pinOne` | 0.6 mm | 0.9 mm | The pin-one dimple |
 | `marking` | 1.2 mm | 2.2 mm | Lettering on package tops: its cap height |
-| `fin` | 1.5 mm | 1.1 mm | Heat sink fins: the gap between two |
+| `fin` | 1.5 mm | 1.1 mm | Heat sink fins, and the knurls and threads of shafts and bushings: the gap between two |
 | `vent` | 4 mm | 3 mm | The scored vent on a capacitor can |
 | `trace` | 0.25 mm | 0.9 mm | Traces as two edges rather than one line |
 | `pad` | 0.5 mm | 0.8 mm | Pads as outlines |

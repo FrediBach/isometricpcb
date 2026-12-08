@@ -1,30 +1,30 @@
 {
   "counts": {
-    "parts": 337,
-    "pads": 1646,
-    "traces": 310,
-    "vias": 238
+    "parts": 344,
+    "pads": 1579,
+    "traces": 338,
+    "vias": 252
   },
   "pens": {
     "Shadows": {
-      "strokes": 3629,
-      "ink": 4700
+      "strokes": 3541,
+      "ink": 4630
     },
     "Copper": {
-      "strokes": 4947,
-      "ink": 17960
+      "strokes": 5065,
+      "ink": 18440
     },
     "Silkscreen": {
-      "strokes": 816,
-      "ink": 2760
+      "strokes": 849,
+      "ink": 2920
     },
     "Packages": {
-      "strokes": 1245,
-      "ink": 8170
+      "strokes": 1152,
+      "ink": 7450
     },
     "Linework": {
-      "strokes": 2956,
-      "ink": 12610
+      "strokes": 2878,
+      "ink": 12490
     }
   },
   "features": {
@@ -33,48 +33,48 @@
       "ink": 1210
     },
     "connectors": {
-      "strokes": 18,
-      "ink": 260
+      "strokes": 12,
+      "ink": 150
     },
     "designators": {
-      "strokes": 660,
-      "ink": 2210
+      "strokes": 689,
+      "ink": 2280
     },
     "leads": {
-      "strokes": 1013,
-      "ink": 1510
+      "strokes": 944,
+      "ink": 1550
     },
     "pads": {
-      "strokes": 2291,
-      "ink": 4720
+      "strokes": 2251,
+      "ink": 4690
     },
     "parts": {
-      "strokes": 1861,
-      "ink": 9610
+      "strokes": 1863,
+      "ink": 9600
     },
     "pour": {
-      "strokes": 2429,
-      "ink": 11270
+      "strokes": 2560,
+      "ink": 11630
     },
     "shadeWalls": {
-      "strokes": 1881,
-      "ink": 2030
+      "strokes": 1804,
+      "ink": 1990
     },
     "shadows": {
-      "strokes": 1748,
-      "ink": 2660
+      "strokes": 1737,
+      "ink": 2640
     },
     "silkscreen": {
-      "strokes": 156,
-      "ink": 550
+      "strokes": 160,
+      "ink": 640
     },
     "tops": {
-      "strokes": 1293,
-      "ink": 8330
+      "strokes": 1196,
+      "ink": 7590
     },
     "traces": {
-      "strokes": 223,
-      "ink": 1850
+      "strokes": 249,
+      "ink": 1950
     }
   }
 }

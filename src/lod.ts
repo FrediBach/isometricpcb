@@ -32,7 +32,7 @@ export const LOD = {
   pin: { m: 2.54, mm: 1.4, what: 'Header pins standing up: their pitch' },
   pinOne: { m: 0.6, mm: 0.9, what: 'The pin-one dimple on a package top: its diameter' },
   marking: { m: 1.2, mm: 2.2, what: 'Lettering on package tops: its cap height' },
-  fin: { m: 1.5, mm: 1.1, what: 'Heat sink fins: the gap between two' },
+  fin: { m: 1.5, mm: 1.1, what: 'Heat sink fins, and the knurls and threads of shafts and bushings: the gap between two' },
   vent: { m: 4, mm: 3, what: 'The scored vent on a capacitor can: its diameter' },
   // Copper
   trace: { m: 0.25, mm: 0.9, what: 'Traces drawn as two edges rather than one line: their width' },
