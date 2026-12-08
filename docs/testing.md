@@ -15,6 +15,7 @@ npm run test:update    # accept changed goldens, after looking at them
 | --- | --- |
 | `board.test.ts` | The board fits the drawing area at many turns, tilts and proportions and is as large as it can be; without its edge it runs past the drawing; its outline. Every kind of part: its pads lie within its courtyard, and turned each way it draws as a finite solid within its courtyard |
 | `layout.test.ts` | The board rules on nine pictures and settings (the astronaut, a gradient square on, a disc in through-hole, stripes past the edge, a dense close landscape, and masks and pins of every kind on a board and past the edge): parts, traces and vias exist; quarter turns and no overlapping courtyards; parts on the board but connectors, which face out over the edge they stand on; unique designators with their kind's letter; traces at multiples of 45° but where they leave a pad, on the board and never crossing another net; vias clear of each other; the same settings giving the same board and another seed another. And a darker picture lays down a busier board |
+| `art.test.ts` | Reading SVGs: path data with compact arc flags, shapes, transforms, style sheets, `use`, knockouts, and refusing text-only and empty files. Board art lies where it is put at the size asked, turns anticlockwise, and a board laid out round it in copper and in silkscreen past the edge keeps every part, trace, via and hole off it |
 | `masks-pins.test.ts` | Masks and pins in links keep what is valid; a mask's value inside, outside, inverted, at half amount and across its feather; switches; tints colour only inside; pins on a board get outcomes, and part, edge and block pins land where asked |
 | `plot.test.ts` | Joining and ordering strokes, SVG output and `recolor()`, reading pens back with `layersOf()`, machine coordinates and G-code |
 | `panels.test.ts` | Sets of sheets: layout, clipping to each sheet, planning and each sheet's own SVG |
@@ -23,7 +24,7 @@ npm run test:update    # accept changed goldens, after looking at them
 
 ## Drawing tests (`test/render/`)
 
-`drawings.test.ts` draws whole boards as the worker does from pictures: the astronaut (`lab/images`), a transparent logo with Preserve empty space, and pictures made in code (`test/support/pictures.ts`): a gradient on a board past the sheet, a disc in through-hole, a white cross over two sheets, humanized, with buses following lines, and a landscape steered by masks (a tint, local settings, a block) and pins. For each:
+`drawings.test.ts` draws whole boards as the worker does from pictures: the astronaut (`lab/images`), a transparent logo with Preserve empty space, and pictures made in code (`test/support/pictures.ts`): a gradient on a board past the sheet, a disc in through-hole, a white cross over two sheets, humanized, with buses following lines, a landscape steered by masks (a tint, local settings, a block) and pins, and a landscape laid out round an SVG logo in the copper (`test/support/art.ts`). For each:
 
 - its golden (below),
 - every stroke is finite and on the sheet,
@@ -38,6 +39,6 @@ At the end it draws the first case again and requires the identical SVG, which c
 
 ## Labs
 
-- `npm run draw`: boards from pictures, with PNGs, close-ups, plan and squint views and numbers ([likeness.md](likeness.md#the-draw-lab)). Use `--name` to keep a run and compare before and after a change.
+- `npm run draw`: boards from pictures, with PNGs, close-ups, plan and squint views and numbers ([likeness.md](likeness.md#the-draw-lab)). Use `--name` to keep a run and compare before and after a change, and `--art file.svg` to lay board art on each picture.
 - `npm run calibrate`: each zone's tone at each zoom; `--write` updates `src/materials.ts` ([likeness.md](likeness.md#calibration)).
 - `node lab/view.mjs <file.svg> [px per mm]`: paint any finished SVG to PNG.

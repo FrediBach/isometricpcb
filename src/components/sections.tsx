@@ -1,9 +1,11 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import { CheckIcon, CopyIcon, LockIcon, LockOpenIcon, ShuffleIcon, Undo2Icon, WandSparklesIcon } from 'lucide-react';
 import { Segmented } from '@/components/ui/segmented';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import type { PictureState } from '../app/use-picture';
+import type { ArtworkState } from '../app/use-artwork';
+import { ArtWell } from './art-well';
 import { circuitPreview, FORMAT, isDefault, MONO_INK, type BoolKey } from '../app/model';
 import { useSettings } from '../app/settings-context';
 import { useNativeChange } from '../app/use-native-change';
@@ -67,6 +69,117 @@ export function ToneSection() {
   );
 }
 
+type ArtworkSectionProps = {
+  artwork: ArtworkState;
+  picture: PictureState;
+  /** The board, or the drawing area when the board runs past it, mm. */
+  rect: [number, number, number, number];
+  onFile: (file: File) => void;
+  onRemove: () => void;
+};
+
+const TEXT_KEY = 'shrink-0 text-[12px] underline underline-offset-4 hover:text-foreground';
+
+/** What the art well says while there is no artwork on hand, with a key to choose one. */
+function ArtPrompt({ artwork, onChoose }: { artwork: ArtworkState; onChoose: () => void }) {
+  const text = artwork.reading ? 'Reading the SVG…' : artwork.missing ? 'This drawing used an SVG that isn’t stored in this browser.' : 'Drop an SVG, or choose one';
+  return (
+    <div className="mb-3 grid place-items-center gap-2.5 rounded-md border border-dashed border-input px-4 py-5 text-center">
+      <p className="m-0 text-xs leading-relaxed text-pretty text-muted-foreground">{text}</p>
+      {!artwork.reading && (
+        <button type="button" className="rounded-[4px] border border-input bg-background px-3 py-1.5 text-[13px] font-medium transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50" onClick={onChoose}>
+          Choose…
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The artwork's name, its layer, size, turn and line width. */
+function ArtSettings({ onChoose, onRemove }: { onChoose: () => void; onRemove: () => void }) {
+  const { set, change } = useSettings();
+  return (
+    <>
+      <p className="-mt-1.5 mb-3 flex items-baseline justify-between gap-3">
+        <span className="readout min-w-0 flex-1 truncate text-[11px] text-muted-foreground" title={set.artName}>{set.artName || 'Artwork'}</span>
+        <button type="button" className={TEXT_KEY} onClick={onChoose}>Choose another</button>
+        <button type="button" className={TEXT_KEY} onClick={onRemove}>Remove</button>
+      </p>
+      <Segmented
+        aria-label="Art layer"
+        value={set.artLayer}
+        onValueChange={(v) => change('artLayer', v)}
+        className="mb-4 flex w-full"
+        items={[
+          { value: 'copper', label: 'Copper' },
+          { value: 'silk', label: 'Silkscreen' },
+        ]}
+      />
+      <NumberSetting name="artSize" label="Size" min={0.05} max={1.5} step={0.01} />
+      <NumberSetting name="artTurn" label="Turn" min={-180} max={180} step={1} />
+      <NumberSetting name="artLine" label="Line width" min={0.25} max={4} step={0.05} hint="Stroke widths as a share of the SVG’s own." />
+      <KeyGrid className="mt-0 mb-3">
+        <BoolSetting name="artFill" label="Solid fills" />
+      </KeyGrid>
+    </>
+  );
+}
+
+/** An SVG laid into the copper or silkscreen as graphics, which the board is laid out round. */
+export function ArtworkSection({ artwork, picture, rect, onFile, onRemove }: ArtworkSectionProps) {
+  const { set, change } = useSettings();
+  const input = useRef<HTMLInputElement>(null);
+  const [over, setOver] = useState(false);
+  const choose = () => input.current?.click();
+  const art = artwork.art;
+  function drop(e: DragEvent): void {
+    e.preventDefault();
+    setOver(false);
+    const file = e.dataTransfer.files[0];
+    if (file) onFile(file);
+  }
+  return (
+    <FoldingSection index={5} title="Board art" summary={set.art ? `${set.artName || 'Artwork'}${SEP}${set.artLayer === 'silk' ? 'silkscreen' : 'copper'}` : 'None'}>
+      <input
+        ref={input}
+        type="file"
+        accept=".svg,image/svg+xml"
+        className="hidden"
+        aria-hidden
+        tabIndex={-1}
+        onChange={(e) => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
+          if (file) onFile(file);
+        }}
+      />
+      <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop} className={cn('rounded-md', over && 'bg-muted')}>
+        {set.art && art ? (
+          <ArtWell
+            svg={art.svg}
+            picture={picture.picture && picture.url ? { url: picture.url, w: picture.picture.w, h: picture.picture.h } : null}
+            rect={rect}
+            set={set}
+            onMove={(x, y) => {
+              change('artX', x);
+              change('artY', y);
+            }}
+          />
+        ) : (
+          <ArtPrompt artwork={artwork} onChoose={choose} />
+        )}
+      </div>
+      {artwork.error && (
+        <p role="alert" className="-mt-1.5 mb-3 text-xs leading-relaxed text-destructive">
+          {artwork.error}
+        </p>
+      )}
+      {set.art && <ArtSettings onChoose={choose} onRemove={onRemove} />}
+      <Hint className="mb-0">Graphics in the copper or silkscreen, wired to nothing: parts and traces keep clear and the board is laid out round them. Dark shapes lay copper or ink, light shapes painted over them cut it away. Convert text to outlines first. Drag the artwork to move it. Like the image, it stays in this browser.</Hint>
+    </FoldingSection>
+  );
+}
+
 /** The board itself: its size and view, and how it is laid out. */
 type MasksSectionProps = {
   /** Where the picture lies; null while there is none. */
@@ -109,7 +222,7 @@ export function PinsSection({ selected, onSelect, onAdd, outcomes }: PinsSection
 export function BoardSection() {
   const { set } = useSettings();
   return (
-    <FoldingSection index={5} title="Board" summary={[FORMAT.zoom(set.zoom), FORMAT.bearing(set.bearing), FORMAT.tilt(set.tilt), FORMAT.era(set.era)].join(SEP)}>
+    <FoldingSection index={6} title="Board" summary={[FORMAT.zoom(set.zoom), FORMAT.bearing(set.bearing), FORMAT.tilt(set.tilt), FORMAT.era(set.era)].join(SEP)}>
       <NumberSetting name="zoom" label="Scale" min={0} max={1000} step={1} hint="Sheet millimetres per board millimetre. A smaller scale makes a bigger board with more parts, which follows finer detail in the image." />
       <NumberSetting name="bearing" label="Rotation" min={0} max={359} step={1} hint="Turns the board under the view. At 0° its long edge faces you square on." />
       <NumberSetting name="tilt" label="Tilt" min={20} max={70} step={1} hint="How high you look from. Lower is more dramatic, higher shows more of the picture." />
@@ -169,7 +282,7 @@ const LAYER_KEYS: [BoolKey, string][] = [
 export function PartsSection() {
   const { set } = useSettings();
   return (
-    <FoldingSection index={6} title="Parts and copper" summary={`${LAYER_KEYS.filter(([k]) => set[k]).length} of ${LAYER_KEYS.length} layers`}>
+    <FoldingSection index={7} title="Parts and copper" summary={`${LAYER_KEYS.filter(([k]) => set[k]).length} of ${LAYER_KEYS.length} layers`}>
       <Caption>Component mix</Caption>
       <NumberSetting name="smallParts" label="Small parts" min={0} max={2} step={0.05} />
       <NumberSetting name="mediumParts" label="Medium parts" min={0} max={2} step={0.05} />
@@ -190,7 +303,7 @@ export function PartsSection() {
 export function DrawingSection() {
   const { set } = useSettings();
   return (
-    <FoldingSection index={7} title="Drawing detail" summary={`${FORMAT.detail(set.detail)} detail${set.humanize ? SEP + FORMAT.humanize(set.humanize) + ' humanized' : ''}`}>
+    <FoldingSection index={8} title="Drawing detail" summary={`${FORMAT.detail(set.detail)} detail${set.humanize ? SEP + FORMAT.humanize(set.humanize) + ' humanized' : ''}`}>
       <NumberSetting name="detail" label="Detail" min={0.25} max={2} step={0.05} hint="How close the hatching and textures are, and how small a thing can be before it is left out." />
       <NumberSetting name="humanize" label="Humanize" min={0} max={1} step={0.01} hint="From precise linework to a loose hand sketch, with wobbly lines and imperfect starts and stops." />
     </FoldingSection>
@@ -200,7 +313,7 @@ export function DrawingSection() {
 export function LightSection() {
   const { set } = useSettings();
   return (
-    <FoldingSection index={8} title="Light" summary={set.shadows ? `Sun ${FORMAT.sunAngle(set.sunAngle)} at ${FORMAT.sunHeight(set.sunHeight)}` : 'No shadows'}>
+    <FoldingSection index={9} title="Light" summary={set.shadows ? `Sun ${FORMAT.sunAngle(set.sunAngle)} at ${FORMAT.sunHeight(set.sunHeight)}` : 'No shadows'}>
       <KeyGrid className="mt-0 mb-4">
         <BoolSetting name="shadows" label="Shadows" />
         <BoolSetting name="shadeWalls" label="Shade sides" />
@@ -218,7 +331,7 @@ export function SheetSection() {
   const several = set.panelCols * set.panelRows > 1;
   const sheets = several ? `${set.panelCols} × ${set.panelRows} ${SHEETS[set.sheet].label}` : SHEETS[set.sheet].label;
   return (
-    <FoldingSection index={9} title="Sheet" summary={[sheets, set.landscape ? 'landscape' : 'portrait', FORMAT.margin(set.margin)].join(SEP)}>
+    <FoldingSection index={10} title="Sheet" summary={[sheets, set.landscape ? 'landscape' : 'portrait', FORMAT.margin(set.margin)].join(SEP)}>
       <div className="mb-4 flex gap-2">
         <Select value={set.sheet} onValueChange={(v) => change('sheet', v as SheetId)}>
           <SelectTrigger aria-label="Sheet size" className="h-9 min-w-0 flex-1 rounded-md bg-card">
@@ -346,7 +459,7 @@ export function PensSection({ onPalette, onPen, onPenCommit }: PensSectionProps)
 
   return (
     <FoldingSection
-      index={10}
+      index={11}
       title="Pens"
       summary={
         <span className="inline-flex items-center gap-2">
@@ -495,7 +608,7 @@ type SeedProps = { onSeed: (seed: number) => void };
 export function SeedSection(props: SeedProps) {
   const { set } = useSettings();
   return (
-    <FoldingSection index={11} title="Seed" summary={String(set.seed)}>
+    <FoldingSection index={12} title="Seed" summary={String(set.seed)}>
       <SeedControls {...props} />
     </FoldingSection>
   );
@@ -554,7 +667,7 @@ export function ResetSettings({ onReset }: { onReset: () => void }) {
     <p className="mt-0 mb-0 flex min-h-12 items-center justify-between gap-3 border-t text-[12px]">
       {asking && !clean ? (
         <>
-          <span className="text-muted-foreground">Reset every setting? The image stays.</span>
+          <span className="text-muted-foreground">Reset every setting? The image and board art stay.</span>
           <span className="flex gap-3">
             <button type="button" className="underline underline-offset-4" onClick={() => setAsking(false)}>Cancel</button>
             <button

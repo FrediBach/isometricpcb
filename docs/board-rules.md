@@ -59,6 +59,13 @@ Patches smaller than their zone's least area are merged into the zone they borde
 - Hatched copper at 33° on the sheet, from every other line to twice the usual, with 0.35 mm clearance round every pad, trace, via, hole and fiducial, and none under shadows.
 - Where it lies and how close comes from each cell's pour value: the pour blocks start with it, the darker blocks get it round their parts where they're dark, and tuning moves it towards the picture ([likeness.md](likeness.md)). Lines come and go one at a time, so the pour has no hard edge.
 
+## Board art
+
+- An SVG laid into the copper or the silkscreen as graphics, as designers add logos and easter eggs to real boards. Nothing is wired to it.
+- Its place and size follow the picture (`artX`, `artY`, `artSize` of the shorter side of the picture that shows), turned by `artTurn`; strokes keep the SVG's widths times `artLine`, never thinner than 0.12 mm.
+- Dark paint lays copper or ink; light paint painted over it cuts it away again, so knockouts read as they do in the SVG. Fills are hatched closely as solid copper or ink (Solid fills), or only outlined.
+- Its dark shapes, grown by 0.5 mm, are ground no part, mounting hole, trace, via or lettering may use; the pour keeps its 0.35 mm clearance round it. A corner it claims gets no mounting hole. Parts may still stand inside its open shapes.
+
 ## Silkscreen
 
 - Two lines along the long sides of chip passives, crystals and inductors; a box round packages and connectors with a pin-one dot outside the corner by the first pad; a box with its plus corners cut and a plus by a can; a circle with the minus half hatched for radial electrolytics; a box with a cathode band for diodes. A plus marks the anode of a tantalum capacitor. A circle with a flat on the cathode side for through-hole LEDs, a circle round a piezo disc, and a box with a plus at the plus end for a battery holder.

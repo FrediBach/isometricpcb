@@ -16,6 +16,7 @@ import { topPaths } from '@/recipes';
 import { remapTarget, TARGET_CELL } from '@/image-read';
 import { blur, coverage, inked, likeness, oklab } from '@/image-tone';
 import { paint } from './png';
+import { readSvg } from '@/art';
 
 /** A picture from a PNG file. */
 export function pictureFile(file: string, name: string): Picture {
@@ -26,10 +27,13 @@ export function pictureFile(file: string, name: string): Picture {
 
 export type Result = { scene: Scene; svg: string; ms: number; stats: ReturnType<typeof planDrawing>['stats']; likeness: number; ssim: number; counts: Record<string, number>; ink: Record<string, number>; sheet: Buffer; closeups: Buffer[]; plan: Buffer; squint: Buffer };
 
-/** Draw a picture with some settings changed from the defaults. */
-export function pictureScene(pic: Picture, more: Partial<Settings>, circuits = false): Scene {
+/** Draw a picture with some settings changed from the defaults, and an SVG file laid on it as board art if one is named. */
+export function pictureScene(pic: Picture, more: Partial<Settings>, circuits = false, artFile?: string): Scene {
   const set: Settings = { ...structuredClone(DEFAULT_SETTINGS), image: pic.id, imageName: pic.name, ...more };
-  return boardScene(pic, set, undefined, circuits);
+  if (!artFile) return boardScene(pic, set, undefined, circuits);
+  const svg = readFileSync(artFile, 'utf8');
+  const art = { id: createHash('sha256').update(svg).digest('hex').slice(0, 16), geometry: readSvg(svg) };
+  return boardScene(pic, { ...set, art: art.id }, undefined, circuits, art);
 }
 
 /** Render one review view of a board already laid out. */

@@ -20,6 +20,7 @@ import { COPPER, LINEWORK, SHADOWS, SILK, layerPen, sunBearing, type LayerId } f
 import type { Scene } from './scene';
 import { circle, newSolid, prism, segments, type Build, type Solid } from './solid';
 import { PART_KEYS } from './image-masks';
+import type { BoardArt } from './art';
 
 export type Counts = { parts: number; pads: number; traces: number; vias: number };
 export type Drawing = { pens: number[][][]; counts: Counts };
@@ -34,6 +35,8 @@ const POUR_MM = 1.05;
 const SHADOW_MM = 0.95;
 /** How far the silkscreen keeps in from the board's edge, mm. */
 const SILK_EDGE = 0.4;
+/** Spacing of the hatching that fills board art, as solid copper or ink, mm on paper. */
+const ART_MM = 0.5;
 
 /** Reports where the drawing has got to; called often, so keep it cheap. */
 export type OnStage = (p: StageProgress) => void;
@@ -89,6 +92,9 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
   for (const d of drops) for (const r of [d.ring, ...strokeRings([...d.ring, d.ring[0], d.ring[1]], CLEARANCE)]) paper.fillMask(M.clear, [r]);
   for (const [x, y] of board.fiducials) paper.fillMask(M.clear, [circle(x, y, 1.5, 16)]);
   const plan = board.plan;
+  // Board art: its own mask, painted in order so light shapes cut dark ones away; clear of the pour.
+  const art = board.art && artMask(paper, board.art, wide);
+  if (board.art) for (const r of artClearance(board.art)) paper.fillMask(M.clear, [r]);
 
 
   // Solids: the board's edge and the parts that can show in the drawing area.
@@ -191,6 +197,7 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
       paper.line3(COPPER, flat(circle(x, y, 1.5, 24)), paper.seen, true);
     }
   });
+  if (board.art && art) withPen('artwork', () => drawArt(paper, board.art!, art, onBoard, M.inner));
   if (anywhere('silkscreen')) withPen('silkscreen', () => {
     const test: Test = (x, y, d) => !paper.on(M.clear, x, y) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
     for (const l of board.silk) {
@@ -201,7 +208,7 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
     }
   });
   if (anywhere('silkscreen')) withPen('designators', () => {
-    const test: Test = (x, y, d) => !paper.on(M.copper, x, y) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
+    const test: Test = (x, y, d) => !paper.on(M.copper, x, y) && !(art && paper.on(art.mask, x, y)) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
     paper.fine(() => {
       for (const t of board.text) {
         if (!switchAt('silkscreen', t.x, t.y)) continue;
@@ -275,6 +282,54 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
     });
   }
   return { pens: paper.pens, counts };
+}
+
+/** Board art's mask, and the rings whose edges outline it: fills, and strokes wide enough to draw as two edges. */
+type ArtMask = { mask: Uint8Array; rings: number[][] };
+
+/** Paint the artwork into a mask of its own, shape by shape, light paint clearing what dark paint laid. */
+function artMask(paper: Paper, art: BoardArt, wide: (w: number) => boolean): ArtMask {
+  const mask = paper.mask();
+  const rings: number[][] = [];
+  for (const s of art.shapes) {
+    if (s.fill) {
+      paper.fillMask(mask, s.rings, s.fill === 'dark' ? 1 : 0);
+      rings.push(...s.rings);
+    }
+    if (s.stroke && wide(s.width))
+      for (const l of s.lines)
+        for (const r of strokeRings(l, s.width / 2)) {
+          paper.fillMask(mask, [r], s.stroke === 'dark' ? 1 : 0);
+          rings.push(r);
+        }
+  }
+  return { mask, rings };
+}
+
+/** Rings that keep the pour and the silkscreen off the artwork's dark shapes, by the copper's clearance. */
+function artClearance(art: BoardArt): number[][] {
+  const out: number[][] = [];
+  for (const s of art.shapes) {
+    if (s.fill === 'dark') for (const r of s.rings) out.push(r, ...strokeRings([...r, r[0], r[1]], CLEARANCE));
+    if (s.stroke === 'dark') for (const l of s.lines) out.push(...strokeRings(l, s.width / 2 + CLEARANCE));
+  }
+  return out;
+}
+
+/**
+ * Board art on the board's surface: the outline of what its mask holds, closely hatched as solid
+ * copper or ink, and strokes too thin to draw as two edges as single lines.
+ */
+function drawArt(paper: Paper, art: BoardArt, M: ArtMask, onBoard: (x: number, y: number) => boolean, inner: Uint8Array): void {
+  const { cam } = paper;
+  const silk = art.layer === 'silk';
+  const pen = silk ? SILK : COPPER;
+  const where = silk ? (x: number, y: number) => paper.on(inner, x, y) : onBoard;
+  if (art.hatch) paper.hatchGround(pen, silk ? 147 : 33, cam.gap(ART_MM), (x, y) => paper.on(M.mask, x, y) && where(x, y));
+  outline(paper, pen, M.rings, M.mask, where);
+  const wide = (w: number) => shows(cam, LOD.trace, w);
+  const thin: Test = (x, y, d) => !paper.on(M.mask, x, y) && where(x, y) && paper.seen(x, y, d);
+  for (const s of art.shapes) if (s.stroke === 'dark' && !wide(s.width)) for (const l of s.lines) paper.line3(pen, flat(l), thin);
 }
 
 /** A plan's pour at a board position, read smoothly between cell centres; 0 off the plan. */

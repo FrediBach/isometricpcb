@@ -8,6 +8,7 @@
 import { BARE, axes, type Part, type Plan, type Text } from './board';
 import { to92Ring } from './footprints';
 import { measure } from './lettering';
+import type { ArtKeep } from './art';
 
 export type Silk = { silk: number[][]; text: Text[] };
 
@@ -24,8 +25,11 @@ function loop(cx: number, cy: number, r: number, n: number): number[] {
   return out;
 }
 
-/** Outlines, designators and lettering for the placed parts. `designators` can say, by where a part stands, whether it gets one. */
-export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, name: string, seed: number, zoom: number, designators: boolean | ((x: number, y: number) => boolean)): Silk {
+/**
+ * Outlines, designators and lettering for the placed parts. `designators` can say, by where a
+ * part stands, whether it gets one. Lettering keeps off ground `art` keeps.
+ */
+export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, name: string, seed: number, zoom: number, designators: boolean | ((x: number, y: number) => boolean), art?: ArtKeep): Silk {
   const silk: number[][] = [];
   const text: Text[] = [];
   const rect = (x0: number, y0: number, x1: number, y1: number) => silk.push([x0, y0, x1, y0, x1, y1, x0, y1, x0, y0]);
@@ -151,7 +155,7 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
       for (const [tx, ty] of options) {
         const box: Box = [tx - w / 2 - 0.1, ty - 0.1, tx + w / 2 + 0.1, ty + h + 0.1];
         if (box[0] < -hw + 0.5 || box[2] > hw - 0.5 || box[1] < -hh + 0.5 || box[3] > hh - 0.5) continue;
-        if (taken.some((t) => overlaps(t, box))) continue;
+        if (taken.some((t) => overlaps(t, box)) || art?.hits(...box)) continue;
         taken.push(box);
         text.push({ text: p.ref, x: tx, y: ty, dx: 1, dy: 0, h, align: 'center' });
         break;
@@ -160,7 +164,7 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
   }
 
   // The board's name in its biggest clear stretch of bare board, with a revision under it.
-  const spot = largestBare(plan, taken);
+  const spot = largestBare(plan, taken, art);
   if (spot) {
     const [x0, y0, x1, y1] = spot;
     const title = name.toUpperCase();
@@ -182,8 +186,8 @@ function plus(out: number[][], x: number, y: number, r: number): void {
   out.push([x - r, y, x + r, y], [x, y - r, x, y + r]);
 }
 
-/** The largest rectangle of bare board cells clear of every part, in board mm, or null. */
-function largestBare(plan: Plan, taken: Box[]): Box | null {
+/** The largest rectangle of bare board cells clear of every part and the artwork, in board mm, or null. */
+function largestBare(plan: Plan, taken: Box[], art?: ArtKeep): Box | null {
   const { W, H, cell, x0, y0 } = plan;
   const open = new Uint8Array(W * H);
   for (let j = 0; j < H; j++)
@@ -191,7 +195,7 @@ function largestBare(plan: Plan, taken: Box[]): Box | null {
       const k = j * W + i;
       if (plan.zone[k] !== BARE || plan.weight[k] <= 0) continue;
       const b: Box = [x0 + i * cell, y0 + j * cell, x0 + (i + 1) * cell, y0 + (j + 1) * cell];
-      if (!taken.some((t) => overlaps(t, b))) open[k] = 1;
+      if (!taken.some((t) => overlaps(t, b)) && !art?.hits(...b)) open[k] = 1;
     }
   // Largest rectangle in a histogram, row by row, preferring wide ones as lettering is.
   const heights = new Int32Array(W);

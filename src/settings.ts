@@ -32,6 +32,24 @@ export type Settings = {
   /** Things pinned to the picture that the board is laid out round (`src/image-pins.ts`). */
   imagePins: ImagePin[];
 
+  /** Content id of the stored SVG laid on the board as art (see `src/app/art-store.ts`); empty for none. */
+  art: string;
+  /** Name of the artwork, from its file name. */
+  artName: string;
+  /** Which layer the artwork is drawn on: copper, or silkscreen ink. */
+  artLayer: 'copper' | 'silk';
+  /** Middle of the artwork, as fractions of the picture's width and height. */
+  artX: number;
+  artY: number;
+  /** The artwork's longer side, as a share of the shorter side of the picture that shows. */
+  artSize: number;
+  /** How far the artwork is turned, degrees anticlockwise. */
+  artTurn: number;
+  /** Stroke widths as a share of the SVG's own. */
+  artLine: number;
+  /** Hatch the artwork's filled shapes closely, as solid copper or ink; off, only their outlines. */
+  artFill: boolean;
+
   /** Text on the board's silkscreen; empty uses the image's name. */
   boardName: string;
   /** Sheet millimetres per board millimetre. */
@@ -165,6 +183,16 @@ export const DEFAULT_SETTINGS: Settings = {
   imageMasks: [],
   imagePins: [],
 
+  art: '',
+  artName: '',
+  artLayer: 'copper',
+  artX: 0.5,
+  artY: 0.5,
+  artSize: 0.4,
+  artTurn: 0,
+  artLine: 1,
+  artFill: true,
+
   boardName: '',
   zoom: 2,
   bearing: 30,
@@ -230,7 +258,7 @@ export function mmPerUnit(s: Pick<Settings, 'zoom'>): number {
 export const LAYERS = {
   board: 'Board edge and holes', parts: 'Part bodies', leads: 'Leads and pins', tops: 'Package tops',
   heatsinks: 'Heat sinks', connectors: 'Connectors', traces: 'Traces', pads: 'Pads and vias', pour: 'Ground pour',
-  silkscreen: 'Silkscreen', designators: 'Designators', shadows: 'Shadows', shadeWalls: 'Shaded sides', margin: 'Frame and margin notes',
+  silkscreen: 'Silkscreen', designators: 'Designators', artwork: 'Board art', shadows: 'Shadows', shadeWalls: 'Shaded sides', margin: 'Frame and margin notes',
 } as const;
 export type LayerId = keyof typeof LAYERS;
 

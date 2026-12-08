@@ -24,6 +24,7 @@ import { activePins, isBlock, PIN_KINDS, pinsKey, placePins, type PinOutcomes, t
 import { apply, pictureMap, type PictureMap } from './image-map';
 import { tintKey, tintPicture } from './image-tint';
 import { hash, sequence } from './rng';
+import { ART_KEYS, placeArt, type ArtSource, type BoardArt } from './art';
 
 /**
  * The settings masks vary over the drawing: on the board's own grid (board mm), and on the
@@ -35,7 +36,7 @@ export type SceneMasks = { board?: MaskField; sheet?: MaskField };
 export type Scene = { set: Settings; cam: Camera; target: Target; board: Board; masks?: SceneMasks; /** The picture with its masks' tints, when any tints it. */ tinted?: Picture };
 
 /** What steers a layout beside the settings: the masks' field over the board, and the pins. */
-export type Steer = { field?: MaskField; pins: PlacedPin[]; blocks: { id: string; zone: number; x: number; y: number }[] };
+export type Steer = { field?: MaskField; pins: PlacedPin[]; blocks: { id: string; zone: number; x: number; y: number }[]; /** Artwork the board is laid out round. */ art?: BoardArt };
 
 /** Mask settings drawn on the target's grid rather than the board's. */
 const SHEET_KEYS = ['imageHatching', 'imageHighlight'] as const satisfies readonly MaskKey[];
@@ -60,9 +61,13 @@ let tinted: { key: string; picture: Picture } | null = null;
 let read: { key: string; target: Target } | null = null;
 let laid: { key: string; board: Board } | null = null;
 let fields: { key: string; board?: MaskField; sheet?: MaskField } | null = null;
+let artwork: { key: string; art: BoardArt } | null = null;
 
-/** Lay out the board for a picture, reusing the last target and layout where the settings allow. */
-export function boardScene(pic: Picture, set: Settings, note: (text: string) => void = () => {}, circuits = false): Scene {
+/**
+ * Lay out the board for a picture, reusing the last target and layout where the settings allow.
+ * `art` is the artwork `set.art` names, when there is one to lay the board out round.
+ */
+export function boardScene(pic: Picture, set: Settings, note: (text: string) => void = () => {}, circuits = false, art?: ArtSource): Scene {
   const cam = new Camera(set);
   const size = boardSize(cam, set, set.boardEdge ? boardAspect(pic) : undefined);
   const layoutSet = circuits ? {...set,pour:true,mono:false} : set;
@@ -88,9 +93,18 @@ export function boardScene(pic: Picture, set: Settings, note: (text: string) => 
     return { id: p.id, zone: ZONES.indexOf(PIN_KINDS[p.kind].zone!), x, y };
   });
   const reserved = routingCutoff(set, circuits);
-  const layoutKey = keyOf(pic, layoutSet, LAYOUT) + JSON.stringify([circuits, reserved]) + masksKey(set.imageMasks, [...READ_KEYS, ...LAYOUT_KEYS], true) + tint + pinsKey(set.imagePins);
-  if (laid?.key !== layoutKey) laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits, { field: masks.board, pins, blocks }) };
+  const laidArt = boardArt(set, map, size, art);
+  const layoutKey = keyOf(pic, layoutSet, LAYOUT) + JSON.stringify([circuits, reserved, laidArt ? ART_KEYS.map((k) => set[k]) : null]) + masksKey(set.imageMasks, [...READ_KEYS, ...LAYOUT_KEYS], true) + tint + pinsKey(set.imagePins);
+  if (laid?.key !== layoutKey) laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits, { field: masks.board, pins, blocks, art: laidArt }) };
   return { set, cam, target, board: laid.board, masks, tinted: tinted?.picture };
+}
+
+/** The artwork on the board, placed again only when it, its settings, the board or the view change. */
+function boardArt(set: Settings, map: PictureMap, size: [number, number], art?: ArtSource): BoardArt | undefined {
+  if (!set.art || art?.id !== set.art) return undefined;
+  const key = JSON.stringify([ART_KEYS.map((k) => set[k]), map, size]);
+  if (artwork?.key !== key) artwork = { key, art: placeArt(art.geometry, set, map, size) };
+  return artwork.art;
 }
 
 /** The masks' fields over the board and over the target, made again only when the masks, the board or the view change. */
@@ -138,6 +152,7 @@ export function onBoard(cam: Camera, pic: Pick<Picture, 'w' | 'h'>, [hw, hh]: [n
 export function layout(cam: Camera, target: Target, set: Settings, note: (text: string) => void = () => {}, force?: (plan: Plan) => void, size = boardSize(cam, set), circuits = false, steer: Steer = { pins: [], blocks: [] }): Board {
   const [hw, hh] = size;
   const field = steer.field;
+  const art = steer.art;
   const r = set.boardEdge ? Math.min(set.cornerRadius, hw * 0.3, hh * 0.3) : 0;
   note('Planning the blocks');
   const plan = planBoard(hw, hh, cam, target, set, circuits, field);
@@ -166,7 +181,7 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
       }
     : {};
   const quiet: Settings = { ...set, ...canonical, frame: false, marginalia: false, humanize: 0, imagePreserveSpace: false };
-  const base = { hw, hh, r, thickness: THICKNESS, edge: set.boardEdge, outline: boardOutline(hw, hh, r), plan };
+  const base = { hw, hh, r, thickness: THICKNESS, edge: set.boardEdge, outline: boardOutline(hw, hh, r), plan, art };
   const measure = (placed: Placement) => {
     const traces = placed.assemblies.flatMap((g) =>
       g.connections.flatMap((c) => {
@@ -177,7 +192,7 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
     return drawnTone(drawing.pens, target, quiet);
   };
   const populate = (): Board => {
-    const placed = place(hw, hh, plan, set, set.boardEdge, circuits ? { cam, flow, target, measure } : undefined, field, steer.pins, outcomes);
+    const placed = place(hw, hh, plan, set, set.boardEdge, circuits ? { cam, flow, target, measure } : undefined, field, steer.pins, outcomes, art?.keep);
     reseed(placed.parts, steer.pins, outcomes);
     const cutoff = routingCutoff(set, circuits);
     const space = cutoff === null ? undefined : new ImageSpace(target, cutoff, set.penWidth);
@@ -195,10 +210,11 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
       flow,
       placed.assemblies,
       keepClear,
-      field
+      field,
+      art?.keep
     );
     const designate = field?.varies('designators') ? (x: number, y: number) => field.on('designators', x, y) : set.designators;
-    const silk = silkscreen(hw, hh, placed.parts, plan, boardName(set), set.seed, set.zoom, designate);
+    const silk = silkscreen(hw, hh, placed.parts, plan, boardName(set), set.seed, set.zoom, designate, art?.keep);
     return { ...base, ...placed, ...routed, pour: [], ...silk };
   };
 

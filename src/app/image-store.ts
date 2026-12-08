@@ -31,6 +31,11 @@ export async function pictureId(rgba: Uint8ClampedArray, w: number, h: number): 
   new DataView(data.buffer).setUint32(0, w);
   new DataView(data.buffer).setUint32(4, h);
   data.set(rgba, 8);
+  return contentId(data);
+}
+
+/** The first 16 hex digits of the SHA-256 of some bytes: a content id. */
+export async function contentId(data: Uint8Array): Promise<string> {
   // Pages served over plain http (a dev server on the LAN) have no SubtleCrypto; two FNV-1a hashes do there.
   if (!globalThis.crypto?.subtle) {
     const fnv = (seed: number) => {
@@ -40,7 +45,7 @@ export async function pictureId(rgba: Uint8ClampedArray, w: number, h: number): 
     };
     return fnv(0x811c9dc5) + fnv(0x2c1b3c6d);
   }
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data as Uint8Array<ArrayBuffer>));
   return [...digest.slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 

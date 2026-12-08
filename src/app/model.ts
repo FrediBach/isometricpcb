@@ -31,7 +31,7 @@ export function loadSettings(): Settings {
   const parts = location.hash.slice(1).split('/');
   const seed = Number(parts[0]);
   if (parts[0] && Number.isFinite(seed) && seed > 0) {
-    s = { ...s, ...shared(DEFAULT_SETTINGS), ...fromQuery(parts.slice(1).join('/')), seed: Math.round(seed), image: s.image, imageName: s.imageName };
+    s = { ...s, ...shared(DEFAULT_SETTINGS), ...fromQuery(parts.slice(1).join('/')), seed: Math.round(seed), image: s.image, imageName: s.imageName, art: s.art, artName: s.artName };
   }
   return validate(s);
 }
@@ -46,8 +46,10 @@ export function validate(raw: Settings): Settings {
   const s: Settings = { ...d };
   for (const k of Object.keys(d) as (keyof Settings)[]) if (k in raw) (s as Record<string, unknown>)[k] = raw[k];
   s.image = typeof s.image === 'string' && /^([0-9a-f]{16})?$/.test(s.image) ? s.image : '';
-  for (const k of ['imageName', 'imageCreator', 'boardName'] as const) s[k] = typeof s[k] === 'string' ? s[k].slice(0, 80) : '';
+  s.art = typeof s.art === 'string' && /^([0-9a-f]{16})?$/.test(s.art) ? s.art : '';
+  for (const k of ['imageName', 'imageCreator', 'boardName', 'artName'] as const) s[k] = typeof s[k] === 'string' ? s[k].slice(0, 80) : '';
   s.imageFit = oneOf(s.imageFit, ['fill', 'fit'], d.imageFit);
+  s.artLayer = oneOf(s.artLayer, ['copper', 'silk'], d.artLayer);
   s.traceCorners = oneOf(s.traceCorners, ['angled', 'curved'], d.traceCorners);
   const f = Array.isArray(s.imageFocus) ? s.imageFocus : [];
   s.imageFocus = [within(f[0], 0, 1, 0.5), within(f[1], 0, 1, 0.5)];
@@ -68,6 +70,7 @@ export function validate(raw: Settings): Settings {
 /** Each number setting's range. */
 const RANGES: [NumberKey | 'margin' | 'panelCols' | 'panelRows' | 'panelGap' | 'cornerRadius', number, number][] = [
   ['imageLight', -1, 1], ['imageContrast', 0.5, 2], ['imageColour', 0, 1], ['imageHatching', 0, 1], ['imageHighlight', 0, 1], ['likeness', 0, 1],
+  ['artX', 0, 1], ['artY', 0, 1], ['artSize', 0.05, 1.5], ['artTurn', -180, 180], ['artLine', 0.25, 4],
   ['zoom', ZOOM_MIN, ZOOM_MAX], ['bearing', 0, 359], ['tilt', 15, 80], ['heightScale', 0.25, 3], ['cornerRadius', 0, 10],
   ['era', 0, 1], ['density', -1, 1], ['smallParts', 0, 2], ['mediumParts', 0, 2], ['largeParts', 0, 2], ['routing', 0, 12], ['contours', 0, 1], ['traceWidth', 0.5, 2], ['bundling', 0, 1], ['meanders', 0, 1], ['blockSize', 0.5, 2], ['detail', 0.25, 2], ['humanize', 0, 1],
   ['margin', 0, 60], ['panelCols', 1, PANELS_MAX], ['panelRows', 1, PANELS_MAX], ['panelGap', 0, PANEL_GAP_MAX],
@@ -86,17 +89,17 @@ export function persist(set: Settings): void {
 
 /** Every setting back to its default, with the same image. */
 export function defaultsAt(set: Settings): Settings {
-  return { ...structuredClone(DEFAULT_SETTINGS), image: set.image, imageName: set.imageName };
+  return { ...structuredClone(DEFAULT_SETTINGS), image: set.image, imageName: set.imageName, art: set.art, artName: set.artName };
 }
 
-/** Whether anything but the image differs from the defaults. */
+/** Whether anything but the image and artwork differs from the defaults. */
 export function isDefault(set: Settings): boolean {
   const d = defaultsAt(set);
   return toQuery(set) === toQuery(d) && set.seed === d.seed && set.speed === d.speed;
 }
 
 /** Keys that belong to this machine or the picture rather than the drawing, or that the path carries. */
-const UNSHARED = new Set<keyof Settings>(['image', 'imageName', 'seed', 'speed']);
+const UNSHARED = new Set<keyof Settings>(['image', 'imageName', 'art', 'artName', 'seed', 'speed']);
 const SHARED = (Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]).filter((k) => !UNSHARED.has(k));
 
 function shared(set: Settings): Partial<Settings> {
@@ -184,13 +187,18 @@ export function selectPicture(set: Settings, pic: { id: string; name: string }):
 export const toSlider = (zoom: number) => Math.round((Math.log(zoom / ZOOM_MIN) / Math.log(ZOOM_MAX / ZOOM_MIN)) * 1000);
 export const fromSlider = (v: number) => Math.round(ZOOM_MIN * (ZOOM_MAX / ZOOM_MIN) ** (v / 1000) * 20) / 20;
 
-export type NumberKey = 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'smallParts' | 'mediumParts' | 'largeParts' | 'routing' | 'contours' | 'traceWidth' | 'bundling' | 'meanders' | 'blockSize' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius';
-export type BoolKey = 'imagePreserveSpace' | 'boardEdge' | 'pour' | 'silkscreen' | 'designators' | 'heatsinks' | 'mountingHoles' | 'leads' | 'topHatch' | 'teardrops' | 'shadows' | 'shadeWalls' | 'frame' | 'marginalia' | 'mono' | 'customLayerPens' | 'customBackground';
-const BOOL_KEYS: (BoolKey | 'landscape')[] = ['imagePreserveSpace', 'boardEdge', 'pour', 'silkscreen', 'designators', 'heatsinks', 'mountingHoles', 'leads', 'topHatch', 'teardrops', 'shadows', 'shadeWalls', 'frame', 'marginalia', 'mono', 'customLayerPens', 'customBackground', 'landscape'];
+export type NumberKey = 'artX' | 'artY' | 'artSize' | 'artTurn' | 'artLine' | 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'smallParts' | 'mediumParts' | 'largeParts' | 'routing' | 'contours' | 'traceWidth' | 'bundling' | 'meanders' | 'blockSize' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius';
+export type BoolKey = 'artFill' | 'imagePreserveSpace' | 'boardEdge' | 'pour' | 'silkscreen' | 'designators' | 'heatsinks' | 'mountingHoles' | 'leads' | 'topHatch' | 'teardrops' | 'shadows' | 'shadeWalls' | 'frame' | 'marginalia' | 'mono' | 'customLayerPens' | 'customBackground';
+const BOOL_KEYS: (BoolKey | 'landscape')[] = ['artFill', 'imagePreserveSpace', 'boardEdge', 'pour', 'silkscreen', 'designators', 'heatsinks', 'mountingHoles', 'leads', 'topHatch', 'teardrops', 'shadows', 'shadeWalls', 'frame', 'marginalia', 'mono', 'customLayerPens', 'customBackground', 'landscape'];
 
 const percent = (v: number) => `${Math.round(v * 100)}%`;
 
 export const FORMAT: Record<NumberKey, (v: number) => string> = {
+  artX: percent,
+  artY: percent,
+  artSize: percent,
+  artTurn: (v) => `${Math.round(v)}°`,
+  artLine: (v) => `${v.toFixed(2)}×`,
   imageLight: (v) => (v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2)),
   imageContrast: (v) => `${v.toFixed(2)}×`,
   imageColour: percent,

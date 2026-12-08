@@ -6,13 +6,15 @@ The visual rules are in [DESIGN.md](../DESIGN.md). This is how the interface is 
 
 `App.tsx` holds the settings (`Settings`, `src/settings.ts`) in React state and in a ref (`live`) the renderer reads without waiting for a render. The picture lives in `app/use-picture.ts`: it loads the stored picture when `set.image` changes (`app/image-store.ts`, normalised to at most 1024 px and kept in Cache Storage under a content id), reads a new file, and hands the renderer the one on hand.
 
+The board art lives in `app/use-artwork.ts` in the same way: `set.art` is its content id, and `app/art-store.ts` checks a chosen SVG by reading it with `readSvg()` and keeps its source in Cache Storage under a hash of it.
+
 ## Changing a setting
 
 Every control calls `useSettings().change(key, value, fromSlider)`. It commits the new settings, persists them, and schedules a drawing: at once for keys and selectors, 220 ms after the last move for sliders. Background colour only recolours the finished SVG. Pen colours go through `setPens()`/`recolorPens()`, which recolour the SVG and ask the worker to score it again, but never redraw.
 
 ## Renderer (`app/renderer.ts`)
 
-One job at a time on the worker, always the latest settings next. It sends the picture only when the worker doesn't have it (the worker keeps the last two, and asks again if it lost it), forwards progress to the status line and the progress card, and turns `done` into a `RenderResult`: the SVG, stats, counts, the board's size, its plan for the Plan view, and its likeness through the pens it was drawn with.
+One job at a time on the worker, always the latest settings next. It sends the picture only when the worker doesn't have it (the worker keeps the last two, and asks again if it lost it), and the board art's SVG source likewise (until it has loaded, the board is laid out without it), forwards progress to the status line and the progress card, and turns `done` into a `RenderResult`: the SVG, stats, counts, the board's size, its plan for the Plan view, and its likeness through the pens it was drawn with.
 
 ## Progress
 
@@ -33,7 +35,7 @@ The UUNA TEK 3.0 runs GRBL 1.1 on a DrawCore board. The pen hangs on a Z axis wi
 
 `app/model.ts`:
 
-- `persist()` writes the settings to `localStorage` (`isometricpcb:settings`) and to the URL hash: `#seed/key=value&…`, every setting that differs from `DEFAULT_SETTINGS`. Masks and pins go in as JSON, numbers to four places; `validate()` reads them back through `validMasks()` and `validPins()`, which drop anything malformed. The picture's id and name and the plot speed stay out: a link carries the drawing's settings, not the picture, which stays in the browser it was chosen in.
+- `persist()` writes the settings to `localStorage` (`isometricpcb:settings`) and to the URL hash: `#seed/key=value&…`, every setting that differs from `DEFAULT_SETTINGS`. Masks and pins go in as JSON, numbers to four places; `validate()` reads them back through `validMasks()` and `validPins()`, which drop anything malformed. The picture's and board art's ids and names and the plot speed stay out: a link carries the drawing's settings, not the picture or the artwork, which stay in the browser they were chosen in.
 - `loadSettings()` merges defaults ← saved ← hash, then `validate()` keeps known values only and numbers in range. A hash resets every shared setting to its default first, so the receiver's own saved settings don't leak into a shared drawing; it keeps the receiver's picture.
 - Pasting a link into an open tab fires `hashchange`, and `App` reloads to read it.
 
@@ -49,15 +51,16 @@ The Sheet section's **Sheets across** and **Sheets down** (1–4 each) split the
 2. **Image tone**: Brightness, Contrast, Colour, Likeness, Hatching from image, Preserve empty space and its Highlight cutoff.
 3. **Masks** (`components/mask-panel.tsx`): ellipses, rectangles and polygons over the picture, each asking for a block, changing settings inside it, or tinting the picture before it is read. See [Masks and pins](#masks-and-pins).
 4. **Pins** (`components/pin-panel.tsx`): blocks, parts, edge connectors, mounting holes and part seeds pinned to the picture, each marked *no room* when the layout couldn't honour it.
-5. **Board**: Scale (a log dial from 1:1 to 8:1), Rotation, Tilt, Whole board, Corner radius, Technology, Density, Block size, Routing, Buses follow image lines; under Traces, Corners (Angled or Curved), Trace width, Bundling, Length tuning and Teardrops.
-6. **Parts and copper**: relative weights for small, medium and large footprints, part height, and the layers (Ground pour, Silkscreen, Designators, Heat sinks, Mounting holes, Leads and pins, Dark package tops).
-7. **Drawing detail**: Detail, Humanize.
-8. **Light**: Shadows, Shade sides, Sun direction, Sun height.
-9. **Sheet**: size and orientation, sets of sheets, background, margin, frame and margin notes, creator credit.
-10. **Pens**: palettes (`palettes.ts`), the five pens with locks, Harmonise (`harmony.ts`), Undo and Copy, pen width, one black pen, custom layer pens.
-11. **Seed**: the number and Shuffle.
+5. **Board art** (`ArtworkSection`): an SVG dropped or chosen, shown in the art well (`components/art-well.tsx`) over the picture as it will lie, dark paint in ink and light paint cutting it away; drag it or use the arrow keys to move it. Copper | Silkscreen, Size, Turn, Line width and Solid fills, with Choose another and Remove.
+6. **Board**: Scale (a log dial from 1:1 to 8:1), Rotation, Tilt, Whole board, Corner radius, Technology, Density, Block size, Routing, Buses follow image lines; under Traces, Corners (Angled or Curved), Trace width, Bundling, Length tuning and Teardrops.
+7. **Parts and copper**: relative weights for small, medium and large footprints, part height, and the layers (Ground pour, Silkscreen, Designators, Heat sinks, Mounting holes, Leads and pins, Dark package tops).
+8. **Drawing detail**: Detail, Humanize.
+9. **Light**: Shadows, Shade sides, Sun direction, Sun height.
+10. **Sheet**: size and orientation, sets of sheets, background, margin, frame and margin notes, creator credit.
+11. **Pens**: palettes (`palettes.ts`), the five pens with locks, Harmonise (`harmony.ts`), Undo and Copy, pen width, one black pen, custom layer pens.
+12. **Seed**: the number and Shuffle.
 
-Below them, Reset to defaults keeps the picture.
+Below them, Reset to defaults keeps the picture and the board art.
 
 The title block (`components/title-block.tsx`) records the board's name (editable in place: it is lettered on the silkscreen and in the margin), the sheet, the scale and the pens with a palette menu.
 

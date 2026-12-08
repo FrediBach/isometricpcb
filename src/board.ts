@@ -8,6 +8,7 @@ import type { Assembly } from './recipes';
 import type { Camera } from './camera';
 import type { Settings } from './settings';
 import type { PinOutcomes } from './image-pins';
+import type { BoardArt } from './art';
 import { rounded } from './solid';
 
 /** The functional blocks a board is planned in, roughly from the lightest on paper to the darkest. */
@@ -111,6 +112,8 @@ export type Board = {
   text: Text[];
   /** What became of each pin in the layout. */
   pins?: PinOutcomes;
+  /** Graphics laid in the copper or silkscreen, which nothing is wired to and everything keeps clear of. */
+  art?: BoardArt;
 };
 
 export const THICKNESS = 1.6;

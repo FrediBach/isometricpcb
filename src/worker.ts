@@ -12,6 +12,7 @@ import { partCounts } from './part-mix';
 import { boardScene } from './scene';
 import { ZONES, type Zone } from './board';
 import type { PinOutcomes } from './image-pins';
+import { readSvg, type ArtSource } from './art';
 
 /** Strokes and ink (mm) per tally name (`traces`, `tops`) in a drawing. */
 export type Features = Record<string, [strokes: number, ink: number]>;
@@ -23,7 +24,7 @@ export type PlanView = { W: number; H: number; zone: Uint8Array; corners: [numbe
  * drawing again with new pens.
  */
 export type Job =
-  | { kind: 'draw'; id: number; set: Settings; picture?: Picture; circuits?: boolean }
+  | { kind: 'draw'; id: number; set: Settings; picture?: Picture; circuits?: boolean; /** The SVG `set.art` names, if the worker hasn't been sent it. */ art?: { id: string; svg: string } }
   | { kind: 'score'; id: number; set: Settings };
 export type Reply =
   | { id: number; kind: 'scored'; likeness: Likeness | null }
@@ -34,6 +35,20 @@ export type Reply =
 /** Pictures sent, the last two used, by id. */
 const pictures = new Map<string, Picture>();
 const PICTURES = 2;
+/** Artworks sent, read, the last two used, by id. */
+const artworks = new Map<string, ArtSource>();
+
+/** The artwork a drawing asks for, read from its SVG when it is sent; undefined if the worker hasn't got it. */
+function artwork(id: string, sent?: { id: string; svg: string }): ArtSource | undefined {
+  if (!id) return undefined;
+  const art = sent?.id === id ? { id, geometry: readSvg(sent.svg) } : artworks.get(id);
+  if (!art) return undefined;
+  artworks.delete(id);
+  artworks.set(id, art);
+  while (artworks.size > PICTURES) artworks.delete(artworks.keys().next().value!);
+  return art;
+}
+
 /** The last drawing's pen coverage and target, to score it again when the pens change. */
 let scored: { cov: Float32Array[]; target: Target } | null = null;
 
@@ -103,7 +118,7 @@ self.onmessage = async (e: MessageEvent<Job>) => {
     }
     const t0 = performance.now();
     report({ stage: 'layout' });
-    const scene = boardScene(pic, set, (note) => report({ stage: 'layout', note }), job.circuits);
+    const scene = boardScene(pic, set, (note) => report({ stage: 'layout', note }), job.circuits, artwork(set.art, job.art));
     const filed = new Map<string, number[][]>();
     const drawing = render(scene, report, filed);
     report({ stage: 'plan', note: 'Joining strokes, ordering pens' });

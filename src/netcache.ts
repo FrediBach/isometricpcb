@@ -78,3 +78,6 @@ export const bytes = async (r: Response): Promise<ArrayBuffer | null> => (r.head
 
 /** Images the user drew from, normalised (see `src/app/image-store.ts`): up to about 4 MB each. */
 export const IMAGES: Store = { name: 'isometricpcb-images-v1', maxEntries: 8 };
+
+/** SVG artwork laid on boards (see `src/app/art-store.ts`): its name and source. */
+export const ARTWORK: Store = { name: 'isometricpcb-art-v1', maxEntries: 16 };

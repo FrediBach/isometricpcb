@@ -8,6 +8,7 @@ import type { Settings } from '../settings';
 import type { PinOutcomes } from '../image-pins';
 import type { Features, Job, PlanView, Reply } from '../worker';
 import { STAGE_LABEL, type StageProgress } from './stages';
+import type { StoredArt } from './art-store';
 
 export type RenderStatus = { text: string; state: 'idle' | 'working' | 'error'; progress?: StageProgress };
 
@@ -63,11 +64,15 @@ export class Renderer {
   private scoring = new Map<number, (l: Likeness | null) => void>();
   /** Ids of the pictures the worker has, least recently used first, kept in step with its own list. */
   private sent: string[] = [];
+  /** Ids of the artworks the worker has, kept in step with its own list as pictures are. */
+  private sentArt: string[] = [];
 
   constructor(
     private settings: () => Settings,
     /** The picture to draw from, once it is loaded. */
     private picture: () => Picture | null,
+    /** The board art to lay out round, once it is loaded. */
+    private artwork: () => StoredArt | null,
     private onStatus: (s: RenderStatus) => void,
     private onResult: (r: RenderResult) => void,
   ) {
@@ -109,6 +114,7 @@ export class Renderer {
       this.busy = false;
       this.cancelQueries();
       this.sent = [];
+      this.sentArt = [];
       this.onStatus({ text: 'The drawing failed. Try another image or setting.', state: 'error' });
     };
   }
@@ -143,6 +149,12 @@ export class Renderer {
       transfer.push(job.picture.rgba.buffer);
     }
     this.sent = [...this.sent.filter((id) => id !== pic.id), pic.id].slice(-PICTURES);
+    // The artwork goes as its SVG, read on the worker; until it has loaded here, the board is laid out without it.
+    const art = this.artwork();
+    if (set.art && art?.id === set.art) {
+      if (!this.sentArt.includes(art.id)) job.art = { id: art.id, svg: art.svg };
+      this.sentArt = [...this.sentArt.filter((id) => id !== art.id), art.id].slice(-PICTURES);
+    }
     this.worker.postMessage(job, transfer);
   }
 

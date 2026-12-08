@@ -20,6 +20,7 @@ import { toneAt, type Target } from './image-read';
 import type { Flow } from './route';
 import type { MaskField } from './image-masks';
 import { PIN_KINDS, type PinKindId, type PinOutcomes, type PlacedPin } from './image-pins';
+import type { ArtKeep } from './art';
 
 const GRID = 1.27;
 /** Occupancy cells, mm. */
@@ -48,6 +49,14 @@ class Occupancy {
   take(x0: number, y0: number, x1: number, y1: number): void {
     const [i0, j0, i1, j1] = this.span(x0, y0, x1, y1);
     for (let j = j0; j <= j1; j++) this.taken.fill(1, j * this.W + i0, j * this.W + i1 + 1);
+  }
+  /** Take every cell that touches ground the artwork keeps. */
+  keepOff(art: ArtKeep): void {
+    for (let j = 0; j < this.H; j++)
+      for (let i = 0; i < this.W; i++) {
+        const x = -this.hw + i * RES_MM, y = -this.hh + j * RES_MM;
+        if (art.hits(x, y, x + RES_MM, y + RES_MM)) this.taken[j * this.W + i] = 1;
+      }
   }
 }
 
@@ -156,10 +165,11 @@ const VARY_SALT = 6833;
 /**
  * Lay out the parts of a board over its plan. `masks` can set Technology, Density, Likeness, the
  * part mix and heat sinks for parts of the board. `pins` are placed first, each at the free spot
- * nearest it, and `outcomes` records which found room.
+ * nearest it, and `outcomes` records which found room. Nothing is placed on ground `art` keeps.
  */
-export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean, guidance?: { cam: Camera; flow: Flow; target: Target; measure?: (placed: Placement) => Float32Array }, masks?: MaskField, pins: readonly PlacedPin[] = [], outcomes: PinOutcomes = {}): Placement {
+export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean, guidance?: { cam: Camera; flow: Flow; target: Target; measure?: (placed: Placement) => Float32Array }, masks?: MaskField, pins: readonly PlacedPin[] = [], outcomes: PinOutcomes = {}, art?: ArtKeep): Placement {
   const occ = new Occupancy(hw, hh);
+  if (art) occ.keepOff(art);
   let rnd = sequence(set.seed * 7919 + 17);
   const parts: Part[] = [];
   const pads: Pad[] = [];
@@ -327,6 +337,8 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     const inset = Math.min(4, Math.min(hw, hh) * 0.12);
     for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       const x = sx * (hw - inset), y = sy * (hh - inset);
+      // Board art may claim a corner.
+      if (!occ.free(x - 3.6, y - 3.6, x + 3.6, y + 3.6)) continue;
       holes.push({ x, y, r: 1.6, ring: 3 });
       occ.take(x - 3.6, y - 3.6, x + 3.6, y + 3.6);
     }

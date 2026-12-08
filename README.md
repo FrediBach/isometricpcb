@@ -28,6 +28,8 @@ The connected-circuit preview is available at `/?circuits=1`. Its Plan view show
 
 **Copper.** Traces routed octilinearly on a fine grid, drawn as one line or, where they are wide enough on paper, as two edges joined into one outline; pads and vias as rings with their drill; traces that bundle into channels, neck down at close pins and can turn on arcs instead of 45° corners; meanders that tune bus lines to equal length; optional teardrops; buses of parallel traces between staggered rows of vias; fan-outs with dog-bone vias; ground pour hatched with clearance round every pad, trace and via, and stitched with vias.
 
+**Board art.** Your own SVG (a logo, a signature, an easter egg) laid into the copper or the silkscreen as graphics, wired to nothing: dark shapes lay solid copper or ink, light shapes painted over them cut it away, and the board is placed and routed round it.
+
 **Silkscreen.** Outlines as fabs print them (two lines along a chip's long sides, a box with a pin-one dot round a package, a cut-corner box and a plus by a can's plus side, a hatched minus half for radial capacitors, a cathode band), reference designators set beside their parts where there's room, and the board's name and revision in its largest stretch of bare board.
 
 **Light.** Cast shadows hatched on the board, sides that have their backs to the sun shaded, round sides shaded across their curve.
@@ -49,10 +51,11 @@ See [docs/likeness.md](docs/likeness.md).
 1. Drop an image on the well, choose one, or try the sample photograph.
 2. Adjust **Image tone** (brightness, contrast, likeness) and the **Board** (scale, rotation, tilt, technology, density, routing, and how traces are laid).
 3. Draw **Masks** over the picture to ask for a block, change settings in one place, or tint the picture there; add **Pins** to put a processor, a connector on an edge, a mounting hole or a block exactly where you want it.
-4. Use **Image**, **Squint** and **Plan** in the toolbar to compare the drawing with the picture, see its tone from a step away, and see the blocks it was laid out in.
-5. **Download SVG**, or **Pen Plot** to stream G-code to a GRBL plotter.
+4. Add **Board art**: an SVG laid into the copper or silkscreen, dragged into place on the picture, which parts and traces keep clear of.
+5. Use **Image**, **Squint** and **Plan** in the toolbar to compare the drawing with the picture, see its tone from a step away, and see the blocks it was laid out in.
+6. **Download SVG**, or **Pen Plot** to stream G-code to a GRBL plotter.
 
-Links carry the settings, masks, pins and seed, not the picture.
+Links carry the settings, masks, pins and seed, not the picture or the board art.
 
 ## Developing
 

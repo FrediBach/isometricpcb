@@ -6,6 +6,7 @@
  *   npm run draw                                     the lab pictures with the defaults
  *   npm run draw -- --images astronaut --set zoom=4,bearing=0
  *   npm run draw -- --closeups 210,150,60            close-ups: centre x, y and width, mm
+ *   npm run draw -- --art logo.svg --set artLayer=silk   an SVG laid on the board as art
  */
 import { mkdirSync, writeFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -26,6 +27,7 @@ const outDir = path.join(here, 'out', name);
 mkdirSync(outDir, { recursive: true });
 const parse = (v) => (v === 'true' ? true : v === 'false' ? false : Number.isFinite(Number(v)) && v !== '' ? Number(v) : v);
 const more = Object.fromEntries((opt('set', '') || '').split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => [k, parse(v)]));
+const artFile = opt('art', '') ? path.resolve(opt('art', '')) : undefined;
 const closeups = (opt('closeups', '') || '').split(';').filter(Boolean).map((c) => c.split(',').map(Number));
 const dir = opt('dir', path.join(here, 'images'));
 const images = (opt('images', '') || readdirSync(dir).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4)).join(',')).split(',');
@@ -50,7 +52,7 @@ for (const image of sampleOnly ? [] : images) {
   const preset = image === 'typographic-art' || image === 'lines-wallpaper'
     ? { sheet: 'a3', landscape: true, bearing: 0, tilt: 70, zoom: image === 'typographic-art' ? 4.55 : 1, penWidth: 0.35, imageFit: 'fit', boardName: 'PCB' } : image === 'logo' ? { imagePreserveSpace: true } : {};
   const start = performance.now();
-  const scene = lab.pictureScene(pic, { ...preset, ...more }, circuits);
+  const scene = lab.pictureScene(pic, { ...preset, ...more }, circuits, artFile);
   const layoutMs = performance.now() - start;
   const runs = scene.board.traces.map(({ pts }) => lab.polylineLength(pts));
   const traceRuns = { longestMm: runs.reduce((max, mm) => Math.max(max, mm), 0), over40mm: runs.filter(mm => mm >= 40).length };

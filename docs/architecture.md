@@ -30,6 +30,8 @@ App.tsx ── settings ──► Renderer ── Job ──► boardScene()   r
 6. **Silkscreen** (`silkscreen()` in `src/silk.ts`).
 7. **Tuning** (`src/tune.ts`): three passes of drawing the board, measuring its tone, and moving each cell's pour towards the picture.
 
+**Board art** (`src/art.ts`) is an SVG laid into the copper or silkscreen as graphics. The main thread checks and stores it (`app/art-store.ts`, Cache Storage, like the picture) and the worker reads its source again with `readSvg()`, which needs no DOM. `placeArt()` lays it on the board through the picture's map and makes an `ArtKeep`: its dark shapes grown by 0.5 mm on a 0.25 mm grid. Placement takes that ground before anything else, the router blocks it, and designators and the board's name keep off it; nothing is wired to it. Its settings are part of the `LAYOUT` key only while the artwork is on hand.
+
 **Masks and pins** steer every step. `pictureMap()` (`src/image-map.ts`) gives affine maps between picture pixels, sheet mm and board mm. Tints (`src/image-tint.ts`) change the picture before it is read, and are part of the `LOOK` key. Each mask's settings become a `MaskField` (`src/image-masks.ts`): every changed setting's value on a grid, mixed from the drawing's own value through each mask's feathered outline. Reading uses one on the target's grid for brightness and contrast; zoning, placement, routing, silkscreen, tuning and drawing read one on a board-mm grid; hatching and preserved space read one on the target's grid. Asked-for blocks (masks' and block pins') pull the plan's cells towards them; other pins (`placePins()` in `src/image-pins.ts`) are placed after the mounting holes, each from its own random stream, so one pin doesn't reshuffle the rest of the board. The board carries each pin's outcome (`Board.pins`). The masks' and pins' keys are part of the `LAYOUT` key; masks that change only drawing settings redraw.
 
 `render()` (`src/render.ts`) then draws the board; see [render-pipeline.md](render-pipeline.md).
@@ -51,6 +53,7 @@ One intermediate render measures tone with the Classic pens and the pour hidden.
 | `place.ts`, `footprints.ts` | Placement; every kind of part's pads, courtyard and height |
 | `route.ts` | Octilinear routing on a grid, vias, buses, stitching |
 | `silk.ts` | Outlines, designators, the board's name |
+| `art.ts` | Board art: reading an SVG, laying it on the board, the ground it keeps |
 | `tune.ts` | Measuring a drawing's tone and tuning the pour |
 | `render.ts` | The pass order of one drawing; masks, shadows, copper, silkscreen, parts |
 | `models.ts` | Every kind of part as a solid |

@@ -5,8 +5,9 @@ import { defaultsAt, loadSettings, persist, selectPicture, slug } from './app/mo
 import { Renderer, scoreLook, type RenderResult, type RenderStatus } from './app/renderer';
 import { SettingsContext, type Change } from './app/settings-context';
 import { usePicture, type PictureState } from './app/use-picture';
+import { useArtwork } from './app/use-artwork';
 import { AboutDialog } from './components/about-dialog';
-import { BoardSection, DrawingSection, ImageSection, LightSection, MasksSection, PartsSection, PensSection, PinsSection, ResetSettings, SeedSection, SheetSection, ToneSection } from './components/sections';
+import { ArtworkSection, BoardSection, DrawingSection, ImageSection, LightSection, MasksSection, PartsSection, PensSection, PinsSection, ResetSettings, SeedSection, SheetSection, ToneSection } from './components/sections';
 import { Preview, Stats, Toolbar, type Overlay, type Zoom } from './components/stage';
 import { TitleBlock } from './components/title-block';
 import { fitImage } from './image-fit';
@@ -80,6 +81,9 @@ export function App() {
   // The picture the board is drawn from; a stored one is loaded when its id turns up, then drawn.
   const picture = usePicture(set.image, result?.tinted, () => schedule(0));
   const currentPicture = picture.current;
+  // The board art, loaded as the picture is.
+  const artwork = useArtwork(set.art, () => schedule(0));
+  const currentArt = artwork.current;
 
   /** Score the drawing on show again for new pens or paper; it needn't be drawn again. */
   const rescore = useCallback(() => {
@@ -118,6 +122,19 @@ export function App() {
     if (!p) return;
     if (p.id !== live.current.image) setResult(null);
     commit(selectPicture(live.current, p));
+    schedule(0);
+  }
+
+  /** Read an SVG file, keep it, and lay the board out round it. */
+  async function chooseArt(file: File): Promise<void> {
+    const a = await artwork.choose(file);
+    if (!a) return;
+    commit({ ...live.current, art: a.id, artName: a.name });
+    schedule(0);
+  }
+
+  function removeArt(): void {
+    commit({ ...live.current, art: '', artName: '' });
     schedule(0);
   }
 
@@ -188,14 +205,14 @@ export function App() {
   }, [full]);
 
   useEffect(() => {
-    const r = new Renderer(() => live.current, currentPicture, setStatus, setResult);
+    const r = new Renderer(() => live.current, currentPicture, currentArt, setStatus, setResult);
     renderer.current = r;
     schedule(0);
     return () => {
       renderer.current = null;
       r.dispose();
     };
-  }, [currentPicture, schedule]);
+  }, [currentPicture, currentArt, schedule]);
 
   const { rect, overlay: imageOverlay, map, area } = placement(set, picture);
 
@@ -210,6 +227,7 @@ export function App() {
           <ToneSection />
           <MasksSection map={map} selected={editing.maskId} onSelect={editing.selectMask} />
           <PinsSection selected={editing.pinId} onSelect={editing.selectPin} onAdd={editing.addPin} outcomes={result?.pins} />
+          <ArtworkSection artwork={artwork} picture={picture} rect={rect} onFile={(f) => void chooseArt(f)} onRemove={removeArt} />
           <BoardSection />
           <PartsSection />
           <DrawingSection />

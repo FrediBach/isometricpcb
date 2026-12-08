@@ -12,6 +12,7 @@ import { topPaths, type Assembly } from './recipes';
 import { CAP } from './footprints';
 import { hash, sequence } from './rng';
 import type { Settings } from './settings';
+import type { ArtKeep } from './art';
 
 /** Direction steps of the octilinear grid, counter-clockwise from +x. */
 const DX = [1, 1, 0, -1, -1, -1, 0, 1];
@@ -305,7 +306,7 @@ function dirOf(v?: [number, number]): number {
 }
 
 /** Wire up the placed parts and lay buses down the routing blocks. */
-export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes: { x: number; y: number; ring: number }[], plan: Plan, set: Settings, flow?: Flow, assemblies: Assembly[] = [], keepClear?: (x: number, y: number) => boolean, masks?: MaskField): Routed {
+export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes: { x: number; y: number; ring: number }[], plan: Plan, set: Settings, flow?: Flow, assemblies: Assembly[] = [], keepClear?: (x: number, y: number) => boolean, masks?: MaskField, art?: ArtKeep): Routed {
   const p = Math.max(0.3, Math.round(Math.min(1, 1.5 / set.zoom) * 20) / 20);
   const grid = new Grid(hw, hh, p);
   // Trace widths as Trace width asks, and how strongly new traces keep beside laid ones.
@@ -393,6 +394,8 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       const z = c < 0 ? BARE : plan.zone[c];
       const k = j * grid.W + i;
       if (keepClear && !grid.owner[k] && keepClear(grid.x(i), grid.y(j))) grid.owner[k] = -1;
+      // Board art is wired to nothing, and copper keeps clear of it.
+      if (art && !grid.owner[k] && art.hits(grid.x(i) - grid.p / 2, grid.y(j) - grid.p / 2, grid.x(i) + grid.p / 2, grid.y(j) + grid.p / 2)) grid.owner[k] = -1;
       grid.cost[k] = z === TRACES ? 0.75 : z === BARE ? 1.6 - 0.4 * (c < 0 ? 0 : plan.fill[c]) : z === POUR ? 1.3 : 1;
     }
 

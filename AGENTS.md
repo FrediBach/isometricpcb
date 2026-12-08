@@ -28,6 +28,7 @@ node lab/view.mjs test/out/<case>.svg   # paint a finished SVG to PNG
 - `src/zones.ts`: the plan, matching each cell's zone and fill to the picture. `src/materials.ts`: each zone's calibrated tone, written by the calibration lab.
 - `src/place.ts`: placement. `src/footprints.ts`: every kind of part's pads, courtyard, height and designator letter.
 - `src/route.ts`: the octilinear router, vias, buses, stitching. `src/silk.ts`: silkscreen.
+- `src/art.ts`: board art: an SVG read without a DOM, laid on the board, and the ground it keeps (`ArtKeep`) that placement, routing and lettering stay off. `src/app/art-store.ts`, `use-artwork.ts`, `components/art-well.tsx`: storing and placing it.
 - `src/tune.ts`: drawing, measuring and tuning the pour.
 - `src/render.ts`: pass order for one drawing. `src/models.ts`: the parts as solids. `src/solid.ts`: prisms, cylinders, shading, face hatching.
 - `src/raster.ts`: `Paper` holds the depth buffer, masks, hidden-line tracing and per-pen output. `src/camera.ts`: the camera.

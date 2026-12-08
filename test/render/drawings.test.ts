@@ -19,6 +19,8 @@ import { DEFAULT_SETTINGS, PEN_NAMES, type Settings } from '@/settings';
 import { newMask } from '@/image-masks';
 import { newPin } from '@/image-pins';
 import { pinClock } from '../support/clock';
+import { LOGO } from '../support/art';
+import { readSvg } from '@/art';
 import { fixturePicture, PICTURES } from '../support/pictures';
 
 pinClock();
@@ -26,7 +28,7 @@ pinClock();
 const OUT = path.resolve(import.meta.dirname, '../out');
 mkdirSync(OUT, { recursive: true });
 
-type Case = { circuits?: boolean; id: string; what: string; picture: () => Picture; more: Partial<Settings> };
+type Case = { circuits?: boolean; /** SVG laid on the board as art. */ art?: string; id: string; what: string; picture: () => Picture; more: Partial<Settings> };
 
 const CASES: Case[] = [
   { id: 'astronaut', what: 'The app as it opens, with the photograph the labs use', picture: () => fixturePicture('astronaut'), more: {} },
@@ -47,6 +49,7 @@ const CASES: Case[] = [
       imagePins: [newPin('processor', [], 0.6, 0.4), { ...newPin('usbc', [], 1, 0.6), id: 'p2' }, { ...newPin('hole', [], 0.1, 0.1), id: 'p3' }],
     },
   },
+  { id: 'board-art', art: LOGO, what: 'An SVG logo in the copper with a knockout, a stroke and a dot, the board laid out round it', picture: PICTURES.landscape, more: { artX: 0.45, artY: 0.5, artSize: 0.45, artTurn: 10, density: 0.5 } },
   { id: 'cross-panels', what: 'Bright lines as buses, over two sheets, humanized', picture: PICTURES.cross, more: { panelCols: 2, humanize: 0.5, contours: 1 } },
 ];
 
@@ -55,7 +58,8 @@ type Sheet = { svg: string; pens: number[][][]; sheet: [number, number]; likenes
 function draw(c: Case): Sheet {
   const pic = c.picture();
   const set: Settings = { ...structuredClone(DEFAULT_SETTINGS), image: pic.id, imageName: pic.name, ...c.more };
-  const scene = boardScene(pic, set, undefined, c.circuits);
+  const art = c.art ? { id: 'a0a0a0a0a0a0a0a0', geometry: readSvg(c.art) } : undefined;
+  const scene = boardScene(pic, art ? { ...set, art: art.id } : set, undefined, c.circuits, art);
   const tally = new Map<string, number[][]>();
   const drawing = render(scene, undefined, tally);
   const { svg } = planDrawing(drawing.pens, set, scene.cam.layout);
