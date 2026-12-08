@@ -39,10 +39,12 @@ export async function zip(entries: ZipEntry[], now = new Date()): Promise<Blob> 
   const parts: BlobPart[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
-  for (const e of entries) {
+  // Compress every entry at once, then lay them out in order.
+  const raws = entries.map((e) => utf8.encode(e.text));
+  const packs = await Promise.all(raws.map(deflate));
+  for (const [i, e] of entries.entries()) {
     const name = utf8.encode(e.name);
-    const raw = utf8.encode(e.text);
-    const packed = await deflate(raw);
+    const raw = raws[i], packed = packs[i];
     const method = packed && packed.length < raw.length ? 8 : 0;
     const body = method ? packed! : raw;
     const crc = crc32(raw);

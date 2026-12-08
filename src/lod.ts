@@ -1,5 +1,4 @@
 import { REF_NIB, type Camera } from './camera';
-import { hash } from './rng';
 
 /**
  * Level of detail, one rule per kind of thing.
@@ -45,8 +44,6 @@ export const LOD = {
   fiducial: { m: 1, mm: 1.5, what: 'Fiducial marks: their diameter' },
 } satisfies Record<string, Rule>;
 
-export type RuleId = keyof typeof LOD;
-
 /** Fades a kind of thing out over one doubling of zoom: thresholds run from ×0.71 to ×1.41. */
 const FADE = 1;
 
@@ -57,16 +54,6 @@ const FADE = 1;
  */
 export function shows(cam: Camera, rule: Rule, m = rule.m, h = 0.5): boolean {
   return cam.size(m) >= rule.mm * 2 ** ((h - 0.5) * FADE);
-}
-
-/** Like `shows()`, with the fade keyed on a place: an integer key, the seed and a salt for this decision. */
-export function showsAt(cam: Camera, rule: Rule, m: number, key: readonly [number, number], seed: number, salt: number): boolean {
-  return shows(cam, rule, m, hash(key[0], key[1], seed, salt));
-}
-
-/** A size in board mm widened, up to `grow` times, until it is at least the rule's size on paper. */
-export function atLeast(cam: Camera, rule: Rule, m: number, grow = 2): number {
-  return Math.max(m, Math.min(m * grow, rule.mm / cam.lod));
 }
 
 /** Board mm between repeated things that keep at least `mm` apart on paper; never closer than `m`. */

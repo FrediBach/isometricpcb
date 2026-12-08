@@ -1106,8 +1106,3 @@ function canTop(B: Build, f: Frame, r: number, z: number, out: Solid, seed: numb
   }
 }
 
-/** A part's designator letter. */
-export function prefixOf(p: Part): string {
-  return footprint(p.kind, p.size).prefix;
-}
-

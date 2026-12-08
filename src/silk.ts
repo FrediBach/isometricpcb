@@ -5,7 +5,7 @@
  * name and revision in its largest stretch of bare board. Lines are cut back from copper when
  * drawn. See docs/board-rules.md.
  */
-import { BARE, type Part, type Plan, type Text } from './board';
+import { BARE, axes, type Part, type Plan, type Text } from './board';
 import { to92Ring } from './footprints';
 import { measure } from './lettering';
 
@@ -13,6 +13,16 @@ export type Silk = { silk: number[][]; text: Text[] };
 
 type Box = [number, number, number, number];
 const overlaps = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+
+/** Packages whose box carries a pin-one dot. */
+const PIN_ONE = new Set<Part['kind']>(['gull', 'qfn', 'bga', 'sot', 'dip', 'zif', 'header', 'sot223', 'sip', 'trimmer', 'dip-switch', 'seven-segment', 'radio-module', 'reflective-sensor']);
+
+/** A closed circle of `n` segments, its last point on its first. */
+function loop(cx: number, cy: number, r: number, n: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i <= n; i++) out.push(cx + Math.cos((i / n) * Math.PI * 2) * r, cy + Math.sin((i / n) * Math.PI * 2) * r);
+  return out;
+}
 
 /** Outlines, designators and lettering for the placed parts. `designators` can say, by where a part stands, whether it gets one. */
 export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, name: string, seed: number, zoom: number, designators: boolean | ((x: number, y: number) => boolean)): Silk {
@@ -35,7 +45,7 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
           silk.push([x - hx, y - hy * 0.45, x - hx, y + hy * 0.45], [x + hx, y - hy * 0.45, x + hx, y + hy * 0.45]);
         }
         if (p.kind === 'tantalum') {
-          const [ux, uy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot];
+          const [ux, uy] = axes(p.rot);
           plus(silk, x - ux * (hx + 0.6), y - uy * (hy + 0.6), 0.4);
         }
         break;
@@ -48,7 +58,7 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
       }
       case 'can': {
         // A box with its plus corners cut, and a plus beyond its plus end (the first pad, at −a).
-        const [ux, uy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot];
+        const [ux, uy] = axes(p.rot);
         const la = p.rot % 2 ? hy : hx;
         const c = Math.min(hx, hy) * 0.35;
         silk.push([x - hx + c, y - hy, x + hx - c, y - hy, x + hx, y - hy + c, x + hx, y + hy - c, x + hx - c, y + hy, x - hx + c, y + hy, x - hx, y + hy - c, x - hx, y - hy + c, x - hx + c, y - hy]);
@@ -64,11 +74,9 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
       case 'coin': {
         // A circle, and for an electrolytic its minus half (the second pad, at +a) hatched.
         const r = Math.min(hx, hy);
-        const ring: number[] = [];
-        for (let i = 0; i <= 32; i++) ring.push(x + Math.cos((i / 32) * Math.PI * 2) * r, y + Math.sin((i / 32) * Math.PI * 2) * r);
-        silk.push(ring);
+        silk.push(loop(x, y, r, 32));
         if (p.kind === 'radial') {
-          const [ux, uy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot];
+          const [ux, uy] = axes(p.rot);
           for (let k = 1; k < 5; k++) {
             const d = (k / 5) * r;
             const half = Math.sqrt(Math.max(0, r * r - d * d)) * 0.95;
@@ -80,7 +88,7 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
       case 'led-th': {
         // A circle with a flat on the cathode side, at the part's +a end, as the flange has.
         const r = Math.min(hx, hy);
-        const [ux, uy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot];
+        const [ux, uy] = axes(p.rot);
         const ring: number[] = [];
         for (let i = 0; i <= 32; i++) {
           const t = (i / 32) * Math.PI * 2;
@@ -92,16 +100,14 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
       }
       case 'piezo': {
         // A circle round the disc, which stands back from the pads at +a.
-        const [ux, uy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot];
-        const ring: number[] = [];
-        for (let i = 0; i <= 40; i++) ring.push(x - ux * 1.2 + Math.cos((i / 40) * Math.PI * 2) * 10.3, y - uy * 1.2 + Math.sin((i / 40) * Math.PI * 2) * 10.3);
-        silk.push(ring);
+        const [ux, uy] = axes(p.rot);
+        silk.push(loop(x - ux * 1.2, y - uy * 1.2, 10.3, 40));
         break;
       }
       case 'cell': {
         // A box, and a plus inside it at the plus end (+a).
         rect(x - hx, y - hy, x + hx, y + hy);
-        const [ux, uy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot];
+        const [ux, uy] = axes(p.rot);
         const la = p.rot % 2 ? hy : hx;
         plus(silk, x + ux * (la - 5), y + uy * (la - 5), 0.9);
         break;
@@ -109,7 +115,7 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
       case 'diode': {
         rect(x - hx, y - hy, x + hx, y + hy);
         // The cathode band, at the part's +a end.
-        const [ux, uy] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot];
+        const [ux, uy] = axes(p.rot);
         const bx = x + ux * hx * 0.7, by = y + uy * hy * 0.7;
         silk.push(ux ? [bx, y - hy, bx, y + hy] : [x - hx, by, x + hx, by]);
         break;
@@ -117,13 +123,11 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
       default: {
         rect(x - hx, y - hy, x + hx, y + hy);
         // Pin one: a dot outside the corner nearest the first pad.
-        if (['gull', 'qfn', 'bga', 'sot', 'dip', 'zif', 'header', 'sot223', 'sip', 'trimmer', 'dip-switch', 'seven-segment', 'radio-module', 'reflective-sensor'].includes(p.kind)) {
-          const [ux, uy, vx, vy] = [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]][p.rot];
+        if (PIN_ONE.has(p.kind)) {
+          const [ux, uy, vx, vy] = axes(p.rot);
           const la = p.rot % 2 ? hy : hx, lb = p.rot % 2 ? hx : hy;
           const cx = x - ux * (la + 0.6) - vx * (lb - 0.2), cy = y - uy * (la + 0.6) - vy * (lb - 0.2);
-          const dot: number[] = [];
-          for (let i = 0; i <= 10; i++) dot.push(cx + Math.cos((i / 10) * Math.PI * 2) * 0.25, cy + Math.sin((i / 10) * Math.PI * 2) * 0.25);
-          silk.push(dot);
+          silk.push(loop(cx, cy, 0.25, 10));
         }
       }
     }

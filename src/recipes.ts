@@ -123,7 +123,7 @@ export function localRecipes(): Recipe[] {
   return [
     {
       name: 'controller',
-      nets: ['XIN','XOUT','XIN','XOUT','VDD'],
+      nets: ['XIN', 'XOUT', 'XIN', 'XOUT', 'VDD'],
       sites: controller,
       wires: [
         wire(controller, [0, 2], [1, 0], true),
@@ -135,7 +135,7 @@ export function localRecipes(): Recipe[] {
     },
     {
       name: 'clock',
-      nets: ['XIN','XOUT','XIN','XOUT','VDD'],
+      nets: ['XIN', 'XOUT', 'XIN', 'XOUT', 'VDD'],
       sites,
       wires: [
         wire(sites, [0, 0], [1, 0], true),
@@ -148,7 +148,7 @@ export function localRecipes(): Recipe[] {
     { name: 'logic', sites: [logic, sites[4]], wires: [wire([logic, sites[4]], [0, 7], [1, 0], true)] },
     {
       name: 'power filter',
-      nets: ['VIN','SW','VOUT','VOUT'],
+      nets: ['VIN', 'SW', 'VOUT', 'VOUT'],
       sites: power,
       wires: [
         wire(power, [4, 1], [0, 2], true, 0.5),
@@ -159,20 +159,23 @@ export function localRecipes(): Recipe[] {
     },
     {
       name: 'adjustment',
-      nets: ['HIGH','LOW','WIPER'],
+      nets: ['HIGH', 'LOW', 'WIPER'],
       sites: adjust,
       wires: [wire(adjust, [0, 0], [1, 1], true), wire(adjust, [0, 2], [2, 1], true), wire(adjust, [0, 1], [3, 0], true)],
     },
-    { name: 'backup supply', nets:['VBAT','VBAT'], sites: backup, wires: [wire(backup, [0, 1], [2, 0]), wire(backup, [2, 0], [1, 7])] },
+    { name: 'backup supply', nets: ['VBAT', 'VBAT'], sites: backup, wires: [wire(backup, [0, 1], [2, 0]), wire(backup, [2, 0], [1, 7])] },
     { name: 'configuration', sites: config, wires: Array.from({ length: 4 }, (_, k) => wire(config, [0, k + 4], [1, k], true)) },
   ];
 }
 
+/** Recipes wired as a bus: both ends of each wire escape along the recipe's own x axis. */
+const BUSES = new Set(['pin bus', 'input channels', 'buffered bus', 'crossing']);
+
 /** Bind the recipe terminals and spare anchor ports to the placed pads. */
 export function bindRecipe(recipe: Recipe, connections: Wire[], placed: Part[], pads: Pad[], first: number, rot: Rot): Assembly {
   const [u, v] = axes(rot);
-  const links = connections.map(({ from, to, pts, width, bridge },i) => ({
-    signal:recipe.nets?.[i] ?? `N${i+1}`,
+  const links = connections.map(({ from, to, pts, width, bridge }, i) => ({
+    signal: recipe.nets?.[i] ?? `N${i + 1}`,
     from: placed[from[0]].pads[from[1]],
     to: placed[to[0]].pads[to[1]],
     pts,
@@ -184,12 +187,14 @@ export function bindRecipe(recipe: Recipe, connections: Wire[], placed: Part[], 
     for (const i of [2, 3]) for (const k of placed[i].pads) pads[k].role = 'gnd';
     pads[placed[2].pads[1]].role = pads[placed[3].pads[0]].role = 'sig';
   }
-  if (recipe.name === 'pin bus' || recipe.name === 'input channels' || recipe.name === 'buffered bus' || recipe.name === 'crossing')
-    for (const c of links.filter((c) => placed[0].pads.includes(c.from) || recipe.name === 'crossing')) {
+  if (BUSES.has(recipe.name)) {
+    const anchor = new Set(placed[0].pads);
+    for (const c of links.filter((c) => anchor.has(c.from) || recipe.name === 'crossing')) {
       pads[c.from].out = [u, v];
       pads[c.to].out = [-u, -v];
       pads[c.from].role = pads[c.to].role = 'sig';
     }
+  }
   if (recipe.name === 'buffered bus') pads[placed[0].pads[0]].out = undefined;
   const wired = new Set(links.flatMap((w) => [w.from, w.to]));
   const ports = placed.flatMap((p) => p.pads).filter((k) => !wired.has(k) && pads[k].role !== 'nc');

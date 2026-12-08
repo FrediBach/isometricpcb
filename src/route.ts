@@ -24,13 +24,16 @@ export const POWER_TRACE = 0.5;
 /** A supply branch that can leave a drilled pad on the signal routing grid, in board mm. */
 const SUPPLY_BRANCH = 0.35;
 const THROUGH_HOLE = new Set(['axial', 'disc', 'film', 'photoresistor', 'seven-segment', 'opto-slot', 'sounder', 'encoder', 'loop-tp', 'radial', 'dip', 'header', 'to92', 'to220', 'sip', 'dip-switch', 'toroid', 'trimmer', 'led-th', 'zif', 'pot', 'toggle', 'tact-ra', 'cell', 'piezo']);
+/** Two-ended parts whose pads escape straight out from the body's centre. */
+const TWO_ENDED = new Set(['chip', 'crystal', 'diode', 'can', 'coin']);
 const PASSIVE_PARTS = new Set(['chip', 'led-th', 'axial', 'disc', 'film', 'photoresistor', 'tantalum', 'tp', 'loop-tp']);
 const VIA: [number, number] = [0.6, 0.3];
 
 /** Where image lines run across the board: a unit direction and how clearly, per plan cell. */
 export type Flow = { dx: Float32Array; dy: Float32Array; strength: Float32Array };
 
-export type RoutingReport = { completed: [number,number][]; unresolved: [number,number][] };
+/** The pad pairs the router joined and those it could not. */
+export type RoutingReport = { completed: [number, number][]; unresolved: [number, number][] };
 export type Routed = { traces: Trace[]; vias: Via[]; routingReport?: RoutingReport };
 
 /** The routing grid: which net owns each cell, or -1 where nothing may go. */
@@ -360,7 +363,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
         // Header rows escape across the short axis, including the pins in the middle.
         out = part.rot % 2 ? [pad.x < part.x ? -1 : 1, 0] : [0, pad.y < part.y ? -1 : 1];
       }
-      if (!out && (hole || ['chip', 'crystal', 'diode', 'can', 'coin'].includes(part.kind))) {
+      if (!out && (hole || TWO_ENDED.has(part.kind))) {
         const dx = pad.x - part.x,
           dy = pad.y - part.y;
         if (Math.abs(dx) + Math.abs(dy) > 0.1) out = Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)];
@@ -386,8 +389,8 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     for (let i = 0; i < grid.W; i++) {
       const c = cellAt(plan, grid.x(i), grid.y(j));
       const z = c < 0 ? BARE : plan.zone[c];
-      const k=j*grid.W+i;
-      if(keepClear && !grid.owner[k] && keepClear(grid.x(i),grid.y(j))) grid.owner[k]=-1;
+      const k = j * grid.W + i;
+      if (keepClear && !grid.owner[k] && keepClear(grid.x(i), grid.y(j))) grid.owner[k] = -1;
       grid.cost[k] = z === TRACES ? 0.75 : z === BARE ? 1.6 - 0.4 * (c < 0 ? 0 : plan.fill[c]) : z === POUR ? 1.3 : 1;
     }
 
@@ -449,7 +452,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     return main;
   };
 
-  const routingReport:RoutingReport | undefined = keepClear ? {completed:[],unresolved:[]} : undefined;
+  const routingReport: RoutingReport | undefined = keepClear ? { completed: [], unresolved: [] } : undefined;
   /** Wire pad a to pad b. */
   const connect = (a: number, b: number, width = sig, budget = Infinity): boolean => {
     const A = pads[a], Bp = pads[b];
@@ -459,8 +462,11 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     if (start === undefined) return false;
     const r = clearance(width, p), n = neck(r);
     const path = grid.search(start, dirOf(A.out), net, to, [Bp.x, Bp.y], r, reachOf(Math.hypot(A.x - Bp.x, A.y - Bp.y)), budget, n, n);
-    if (!path) { routingReport?.unresolved.push([a,b]);return false; }
-    routingReport?.completed.push([a,b]);
+    if (!path) {
+      routingReport?.unresolved.push([a, b]);
+      return false;
+    }
+    routingReport?.completed.push([a, b]);
     const t = layNecked(path, net, width, r, n, n, [A.x, A.y], [Bp.x, Bp.y]);
     if (t >= 0 && width === sig && A.role === 'sig') pinToPin.push(t);
     grid.join(net, to);

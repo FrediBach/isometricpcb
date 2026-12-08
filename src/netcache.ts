@@ -76,8 +76,5 @@ export async function write(store: Store, key: string, body: BodyInit | null, ty
 /** Body bytes, or null for an entry stored as empty. */
 export const bytes = async (r: Response): Promise<ArrayBuffer | null> => (r.headers.get('x-empty') === '1' ? null : r.arrayBuffer());
 
-const DAY = 86400000;
-export const TTL = { day: DAY, month: 30 * DAY };
-
 /** Images the user drew from, normalised (see `src/app/image-store.ts`): up to about 4 MB each. */
 export const IMAGES: Store = { name: 'isometricpcb-images-v1', maxEntries: 8 };
