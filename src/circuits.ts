@@ -4,7 +4,7 @@ import { footprint } from './footprints';
 import type { Target } from './image-read';
 import type { Camera } from './camera';
 import type { Flow } from './route';
-import { strokePaths } from './strokes';
+import { straightRuns, strokePaths } from './strokes';
 import {
   bindRecipe,
   localRecipes,
@@ -92,7 +92,8 @@ export function assemble(
   );
   const recipes = localRecipes();
   const bundles: Recipe[] = [];
-  const extraRouting = Math.max(0, (set.routing - 2) / 2);
+  const extraRouting = Math.min(1, Math.max(0, (set.routing - 2) / 2));
+  const longRouting = Math.max(0, (set.routing - 4) / 8);
   const lanes = Math.max(1, Math.round(4 * Math.min(1, set.routing) + 4 * extraRouting));
   for (let n = lanes; n >= 1; n--) {
     for (const length of [32, 16, 8])
@@ -163,7 +164,7 @@ export function assemble(
   // Walking a medial line gives a stepped route even where a letter curves away from a grid axis.
   const pathStep = pitch * Math.max(1, Math.ceil(Math.max(-plan.x0, -plan.y0) / (210 * pitch)));
   const paths = strokePaths(-plan.x0, -plan.y0, pathStep, dark);
-  function fitStroke(path: number[], start: number, end: number): boolean {
+  function fitStroke(path: number[], start: number, end: number, dx = 0, dy = 0): boolean {
     const pts = path.slice(start, end + 2);
     const last = pts.length - 2;
     const x = pts[0],
@@ -176,7 +177,7 @@ export function assemble(
     const sites = [site('tp', [1.15], 0, 0), site('tp', [1.15], pts[last] / pitch, pts[last + 1] / pitch)];
     // A strip too thin for a package can still carry a measured supply line between test pads.
     const recipe = { name: 'test rail', sites, wires: [{ from: [0, 0] as Terminal, to: [1, 0] as Terminal, pts, width: 0.5 }] };
-    return fit(recipe, x, y, 0);
+    return fit(recipe, x + dx, y + dy, 0);
   }
   // Score both arms against the flanks before choosing which bundle continues on top.
   const tone = (x: number, y: number) => {
@@ -207,10 +208,40 @@ export function assemble(
       .sort((a, b) => b.score - a.score);
     junctions.slice(0, 80).some(({ x, y, rot }) => crossings.some((r) => fit(r, x, y, rot)));
   }
+  // Reserve parallel, pad-to-pad runs while there is still room to cross several blocks.
+  if (longRouting > 0 && candidates.length) {
+    const span = Math.max(-plan.x0, -plan.y0) * 2;
+    const longest = Math.max(8, Math.round(span * (0.25 + 0.6 * longRouting) / pitch));
+    const trials = Math.min(candidates.length, 320);
+    const budget = Math.ceil(longRouting * 12);
+    let placed = 0;
+    for (const fraction of [1, 0.65, 0.4]) {
+      const length = Math.max(8, Math.round(longest * fraction));
+      const banks = [3, 2, 1].flatMap(n => [0.45, -0.45, 0, 0.85, -0.85].map(slope => bus(n, length, Math.round(slope * length))));
+      for (let t = 0; t < trials && placed < budget; t++) {
+        const { k } = candidates[Math.floor(t * candidates.length / trials)];
+        const x = Math.round((plan.x0 + ((k % W) + 0.5) * cell) / pitch) * pitch;
+        const y = Math.round((plan.y0 + (Math.floor(k / W) + 0.5) * cell) / pitch) * pitch;
+        if (!free(x - 1, y - 1, x + 1, y + 1)) continue;
+        const first = turn(Math.round(Math.atan2(flow.dy[k], flow.dx[k]) / (Math.PI / 2)) + 4);
+        if (banks.some(bank => [0, 2, 1, 3].some(d => fit(bank, x, y, turn(first + d))))) placed++;
+      }
+      if (placed === budget) break;
+    }
+  }
   function layRails(path: number[]) {
     for (let start = 0; start + 6 < path.length;) {
-      let end = Math.min(path.length - 2, start + 48);
+      let end = Math.min(path.length - 2, start + 48 + 2 * Math.round(72 * longRouting));
       while (end >= start + 6 && !fitStroke(path, start, end)) end -= 2;
+      if (longRouting > 0 && end - start >= 16) {
+        const dx = path[end] - path[start], dy = path[end + 1] - path[start + 1];
+        const alongX = Math.abs(dx) >= Math.abs(dy);
+        for (let lane = 1; lane <= Math.ceil(3 * longRouting); lane++)
+          for (const side of [-1, 1]) {
+            const offset = pitch * 2 * lane * side;
+            fitStroke(path, start, end, alongX ? 0 : offset, alongX ? offset : 0);
+          }
+      }
       start = end >= start + 6 ? end + 4 : start + 2;
     }
   }
@@ -220,6 +251,26 @@ export function assemble(
   for (const [i, path] of paths.entries()) {
     if (extraRouting && path.length >= 16 && hash(i, set.seed, 6727) < extraRouting) layRails(path);
     else later.push(path);
+  }
+  // Find uninterrupted strips in the remaining picture. Try the longest first and recheck
+  // each strip against copper reserved since the scan, including both terminal courtyards.
+  if (longRouting > 0 && set.smallParts > 0) {
+    const nx = Math.floor(-plan.x0 / pathStep), ny = Math.floor(-plan.y0 / pathStep);
+    const minLength = Math.max(10, Math.max(nx, ny) * pathStep * 0.22);
+    const runs = straightRuns(nx, ny, pathStep, minLength, (x, y) => dark(x, y) && free(x - 0.8, y - 0.8, x + 0.8, y + 0.8));
+    let made = 0;
+    const limit = Math.ceil(Math.min(32, Math.max(nx, ny)) * longRouting);
+    for (const { x, y, dx, dy, steps } of runs) {
+      for (const trim of [0, 1, 3]) {
+        if ((steps - 1 - 2 * trim) * Math.hypot(dx, dy) < minLength) break;
+        const end = steps - trim - 1;
+        if (fitStroke([x + trim * dx, y + trim * dy, x + end * dx, y + end * dy], 0, 2)) {
+          made++;
+          break;
+        }
+      }
+      if (made >= limit) break;
+    }
   }
   const earlyRails = groups.length - beforeRails;
   const stride = Math.max(1, Math.ceil(candidates.length / 3000));

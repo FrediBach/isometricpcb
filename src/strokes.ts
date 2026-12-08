@@ -67,3 +67,30 @@ export function strokePaths(hw: number, hh: number, step: number, ink: (x: numbe
     }
   return result.sort((a, b) => b.length - a.length);
 }
+
+/** Straight octilinear strips in open picture cells, longest first on a two-cell lane pitch. */
+export function straightRuns(nx: number, ny: number, pathStep: number, minLength: number, open: (x: number, y: number) => boolean) {
+  const runs: { x: number; y: number; dx: number; dy: number; steps: number; length: number }[] = [];
+  for (const [di, dj] of [[1, 0], [0, 1], [1, 1], [-1, 1]]) {
+    const scan = (i: number, j: number) => {
+      let steps = 0;
+      const dx = di * pathStep, dy = dj * pathStep;
+      const finish = () => {
+        const length = (steps - 1) * Math.hypot(dx, dy);
+        if (length >= minLength) runs.push({ x: (i - steps * di) * pathStep, y: (j - steps * dj) * pathStep, dx, dy, steps, length });
+        steps = 0;
+      };
+      while (Math.abs(i) <= nx && Math.abs(j) <= ny) {
+        const x = i * pathStep, y = j * pathStep;
+        if (open(x, y)) steps++;
+        else finish();
+        i += di;
+        j += dj;
+      }
+      finish();
+    };
+    if (dj) for (let i = -nx; i <= nx; i += 2) scan(i, -ny);
+    if (di) for (let j = -ny + (dj ? 1 : 0); j <= ny; j += 2) scan(-di * nx, j);
+  }
+  return runs.sort((a, b) => b.length - a.length);
+}

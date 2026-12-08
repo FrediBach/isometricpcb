@@ -79,7 +79,7 @@ export function BoardSection() {
       <NumberSetting name="era" label="Technology" min={0} max={1} step={0.01} hint="From surface-mount parts to through-hole parts in the manner of older boards: DIP chips, axial resistors, radial capacitors, regulators on heat sinks." />
       <NumberSetting name="density" label="Density" min={-1} max={1} step={0.01} hint="Pack parts more sparsely or more densely than the image alone asks for." />
       <NumberSetting name="blockSize" label="Block size" min={0.5} max={2} step={0.01} hint="Small blocks keep a patchwork of the image; large ones merge it into a few functional areas." />
-      <NumberSetting name="routing" label="Routing" min={0} max={4} step={0.01} hint={circuitPreview() ? "Above 200%, reserve longer image strokes for copper and try wider pin banks. 100% gives the usual wiring." : "Higher values wire more pins. Above 200%, traces run farther from their pads before reaching a via."} />
+      <NumberSetting name="routing" label="Routing" min={0} max={12} step={0.01} hint={circuitPreview() ? "Above 400%, reserve long pin-to-pin buses before placing local circuits. Higher values favour longer runs across the board." : "Higher values wire more pins. Above 400%, distant signal pins get first choice of a continuous top-side route."} />
       <NumberSetting name="contours" label="Buses follow image lines" min={0} max={1} step={0.01} hint="Run the buses in routing blocks along the image’s lines rather than the block’s longer side." />
     </FoldingSection>
   );

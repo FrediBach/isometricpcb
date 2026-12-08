@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PNG } from 'pngjs';
+export { polylineLength } from '@/plot';
 import { partCounts } from '@/part-mix';
 import { planDrawing } from '@/panels';
 import type { Picture } from '@/picture';

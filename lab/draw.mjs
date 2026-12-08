@@ -52,6 +52,8 @@ for (const image of sampleOnly ? [] : images) {
   const start = performance.now();
   const scene = lab.pictureScene(pic, { ...preset, ...more }, circuits);
   const layoutMs = performance.now() - start;
+  const runs = scene.board.traces.map(({ pts }) => lab.polylineLength(pts));
+  const traceRuns = { longestMm: runs.reduce((max, mm) => Math.max(max, mm), 0), over40mm: runs.filter(mm => mm >= 40).length };
   if (circuits) {
     const board=scene.board;
     const terminal=k=>{
@@ -78,7 +80,7 @@ for (const image of sampleOnly ? [] : images) {
     writeFileSync(file + '-squint.png', r.squint);
     r.closeups.forEach((b, i) => writeFileSync(file + '-close-' + (i + 1) + '.png', b));
     const { lifts, ink, seconds } = r.stats;
-    writeFileSync(file + '.json', JSON.stringify({ layoutMs, groups: scene.board.assemblies?.map(g => ({ kind: g.kind, connections: g.connections.length })), renderMs: r.ms, likeness: r.likeness, counts: r.counts, featureMm: r.ink, lifts, ink, seconds }, null, 2));
+    writeFileSync(file + '.json', JSON.stringify({ layoutMs, groups: scene.board.assemblies?.map(g => ({ kind: g.kind, connections: g.connections.length })), renderMs: r.ms, likeness: r.likeness, counts: r.counts, featureMm: r.ink, traceRuns, lifts, ink, seconds }, null, 2));
     const features = Object.entries(r.ink).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ');
     console.log(`${image}${suffix}: ${Math.round(r.ms)} ms, likeness ${(r.likeness * 100).toFixed(1)}, ssim ${r.ssim.toFixed(3)}, ${JSON.stringify(r.counts)}, board ${(r.scene.board.hw * 2).toFixed(0)}×${(r.scene.board.hh * 2).toFixed(0)} mm\n  ink: ${features}`);
   }

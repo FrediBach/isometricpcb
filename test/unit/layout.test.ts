@@ -13,6 +13,7 @@ const set = (pic: { id: string; name: string }, more: Partial<Settings> = {}): S
 
 const CASES: [string, () => ReturnType<typeof fixturePicture>, Partial<Settings>][] = [
   ['astronaut', () => fixturePicture('astronaut'), {}],
+  ['astronaut, long routing', () => fixturePicture('astronaut'), { routing: 12 }],
   ['gradient', PICTURES.gradient, { bearing: 0 }],
   ['disc, through-hole', PICTURES.disc, { era: 1, zoom: 3 }],
   ['stripes, past the edge', PICTURES.stripes, { boardEdge: false }],

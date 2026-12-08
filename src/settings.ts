@@ -48,7 +48,7 @@ export type Settings = {
   smallParts: number;
   mediumParts: number;
   largeParts: number;
-  /** How much is wired up, 0 to 4: 1 routes about as much as a real board shows on top. */
+  /** How much is wired up, 0 to 12: 1 routes about as much as a real board shows on top. */
   routing: number;
   /** How strongly lines in the image steer buses and long traces, 0 to 1. */
   contours: number;

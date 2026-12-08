@@ -92,10 +92,10 @@ class Grid {
   }
 
   /**
-   * The cheapest octilinear path from a cell to any cell of net `to`, for net `net` at clearance
+   * An octilinear path from a cell to any cell of net `to`, for net `net` at clearance
    * `r`, leaving the first cell in direction `dir0` if it is given; null if there's none in reach.
    */
-  search(start: number, dir0: number, net: number, to: number, goal: [number, number], r: number, reach: number): number[] | null {
+  search(start: number, dir0: number, net: number, to: number, goal: [number, number], r: number, reach: number, budget = Infinity): number[] | null {
     const { W, H } = this;
     this.gen++;
     const gen = this.gen;
@@ -137,9 +137,11 @@ class Grid {
       }
       return top;
     };
+    // A distant connection spends its search budget along the direction of its destination.
+    const heuristicWeight = Number.isFinite(budget) ? 1.4 : 0.75;
     const h = (i: number, j: number) => {
       const dx = Math.abs(i - gx), dy = Math.abs(j - gy);
-      return (Math.max(dx, dy) + 0.414 * Math.min(dx, dy)) * 0.75;
+      return (Math.max(dx, dy) + 0.414 * Math.min(dx, dy)) * heuristicWeight;
     };
     const dirs = dir0 >= 0 ? [dir0] : [0, 1, 2, 3, 4, 5, 6, 7];
     for (const d of dirs) {
@@ -150,7 +152,7 @@ class Grid {
       push(s, h(si, sj));
     }
     let expanded = 0;
-    const limit = (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * 6;
+    const limit = Math.min(budget, (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * 6);
     while (heap.length && expanded++ < limit) {
       const s = pop();
       const c = s >> 3, d = s & 7;
@@ -203,7 +205,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   const rnd = sequence(set.seed * 104729 + 3);
   const traces: Trace[] = [];
   const vias: Via[] = [];
-  const amount = set.routing;
+  const amount = Math.min(4, set.routing);
   if (amount <= 0) return { traces, vias };
 
   // Clear of the board's edge and its holes.
@@ -239,7 +241,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   });
   // Open the pad's outward edge through the clearance rim of its own courtyard.
   // The body stays blocked. Copper is committed only when the subsequent search succeeds.
-  if (keepClear)
+  if (keepClear || set.routing > 4)
     for (const pad of pads) {
       const part = parts[pad.part];
       let out = pad.out;
@@ -260,7 +262,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
           y = grid.y(j),
           c = j * grid.W + i;
         if (Math.abs(x) >= hw - edge || Math.abs(y) >= hh - edge || Math.abs(x - part.x) > part.cx || Math.abs(y - part.y) > part.cy) continue;
-        if (grid.owner[c] === -1 && !keepClear(x, y)) grid.owner[c] = 0;
+        if (grid.owner[c] === -1 && !keepClear?.(x, y)) grid.owner[c] = 0;
       }
     }
 
@@ -304,14 +306,14 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
 
   const routingReport:RoutingReport | undefined = keepClear ? {completed:[],unresolved:[]} : undefined;
   /** Wire pad a to pad b. */
-  const connect = (a: number, b: number, width = SIGNAL): boolean => {
+  const connect = (a: number, b: number, width = SIGNAL, budget = Infinity): boolean => {
     const A = pads[a], Bp = pads[b];
     const net = grid.root(A.net), to = grid.root(Bp.net);
     if (net === to) return true;
     const start = padCells[a][0];
     if (start === undefined) return false;
     const r = width >= 0.45 ? 1 : 0;
-    const path = grid.search(start, dirOf(A.out), net, to, [Bp.x, Bp.y], r, reachOf(Math.hypot(A.x - Bp.x, A.y - Bp.y)));
+    const path = grid.search(start, dirOf(A.out), net, to, [Bp.x, Bp.y], r, reachOf(Math.hypot(A.x - Bp.x, A.y - Bp.y)), budget);
     if (!path) { routingReport?.unresolved.push([a,b]);return false; }
     routingReport?.completed.push([a,b]);
     lay(path, net, width, r, [A.x, A.y], [Bp.x, Bp.y]);
@@ -412,12 +414,48 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
 
   for (let i = 0; i < bound.length; i++) if (bound[i]) for (const c of padCells[i]) grid.owner[c] = -1;
 
+  // Spend a bounded search on distant signal pins before local fan-outs close their exits.
+  if (set.routing > 4) {
+    const strength = (set.routing - 4) / 8;
+    const span = 2 * Math.max(hw, hh);
+    const ports: number[] = [];
+    for (const part of parts) {
+      const signals = part.pads.filter(k => !used[k] && pads[k].role === 'sig' && grid.owner[padCells[k][0]] === pads[k].net);
+      if (signals.length) ports.push(signals[Math.floor(hash(signals[0], set.seed, 6741) * signals.length)]);
+    }
+    ports.sort((a, b) => hash(a, set.seed, 6743) - hash(b, set.seed, 6743));
+    const sample = ports.slice(0, 180);
+    const pairs = [];
+    const target = span * (0.22 + 0.55 * strength);
+    for (let i = 0; i < sample.length; i++)
+      for (let j = i + 1; j < sample.length; j++) {
+        const a = pads[sample[i]], b = pads[sample[j]];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance < target * 0.55) continue;
+        if (a.out && dx * a.out[0] + dy * a.out[1] < 0) continue;
+        if (b.out && dx * b.out[0] + dy * b.out[1] > 0) continue;
+        pairs.push({ a: sample[i], b: sample[j], error: Math.abs(distance - target) });
+      }
+    pairs.sort((a, b) => a.error - b.error);
+    const tried = new Set<number>();
+    let attempts = 0;
+    for (const { a, b } of pairs) {
+      if (tried.has(a) || tried.has(b)) continue;
+      tried.add(a);
+      tried.add(b);
+      connect(a, b, SIGNAL, 12000);
+      if (++attempts >= Math.ceil(48 * strength)) break;
+    }
+  }
+
   // Join spare ports of neighbouring assemblies before discretionary fan-outs occupy their exits.
   if (assemblies.length) {
     const bins = new Map<string, { pad: number; group: number }[]>();
     const reach = 8 + 4 * Math.max(0, amount - 2);
     assemblies.forEach((g, group) => {
       for (const k of g.ports) {
+        if (used[k]) continue;
         const a = pads[k],
           i = Math.floor(a.x / reach),
           j = Math.floor(a.y / reach);
@@ -535,7 +573,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       const g = cellOf(x, y);
       if (g >= 0 && grid.open(g, 2, gnd)) via(x, y, gnd, 0);
     }
-  if (assemblies.length) {
+  if (assemblies.length || set.routing > 4) {
     for (const pad of pads) pad.net = grid.root(pad.net);
     for (const trace of traces) trace.net = grid.root(trace.net);
     for (const v of vias) v.net = grid.root(v.net);

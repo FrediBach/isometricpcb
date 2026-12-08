@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { bus, bufferedBus, drivers, crossing, localRecipes, topPaths } from '@/recipes';
 import { sampleBoard } from '../../lab/samples';
 import { render } from '@/render';
+import { polylineLength } from '@/plot';
 import { planDrawing } from '@/panels';
 import { boardScene } from '@/scene';
 import { DEFAULT_SETTINGS } from '@/settings';
@@ -119,11 +120,16 @@ test('extra routing increases visible trace length on the astronaut', () => {
     const scene = boardScene(pic, { ...DEFAULT_SETTINGS, routing }, undefined, true);
     const tally = new Map<string, number[][]>();
     render(scene, undefined, tally);
-    let length = 0;
-    for (const line of tally.get('traces') ?? [])
-      for (let i = 2; i < line.length; i += 2)
-        length += Math.hypot(line[i] - line[i - 2], line[i + 1] - line[i - 1]);
-    return length;
+    return (tally.get('traces') ?? []).reduce((mm, line) => mm + polylineLength(line), 0);
   };
   expect(visibleLength(4)).toBeGreaterThan(visibleLength(1) * 1.1);
 });
+
+test.each([false, true])('long routing crosses distant board regions (circuits %s)', (circuits) => {
+  const pic = fixturePicture('astronaut');
+  const spans = (routing: number) => boardScene(pic, { ...DEFAULT_SETTINGS, routing }, undefined, circuits).board.traces.map(({ pts }) =>
+    Math.hypot(pts[pts.length - 2] - pts[0], pts[pts.length - 1] - pts[1]));
+  const before = spans(4), after = spans(12);
+  expect(Math.max(...after)).toBeGreaterThan(Math.max(...before) * 1.2);
+  expect(after.filter(mm => mm > 40).length).toBeGreaterThan(before.filter(mm => mm > 40).length);
+}, 20000);

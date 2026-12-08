@@ -14,7 +14,8 @@ export type PlotStats = {
 const JOIN_TOL = 0.03;
 const LIFT_SECONDS = 0.3;
 
-function length(l: number[]): number {
+/** Arc length of a polyline in its own coordinate space. */
+export function polylineLength(l: number[]): number {
   let s = 0;
   for (let i = 2; i < l.length; i += 2) s += Math.hypot(l[i] - l[i - 2], l[i + 1] - l[i - 1]);
   return s;
@@ -165,7 +166,7 @@ export function order(lines: number[][]): number[][] {
 
 /** Ink, travel, lifts and time (s) for one pen's strokes in plot order, at `speed` mm/s. */
 export function measure(lines: number[][], speed: number): Pick<PenStats, 'ink' | 'lifts' | 'travel' | 'seconds'> {
-  const ink = lines.reduce((s, l) => s + length(l), 0);
+  const ink = lines.reduce((s, l) => s + polylineLength(l), 0);
   const travel = lines.length ? travelOf(lines) : 0;
   return { ink, lifts: lines.length, travel, seconds: ink / speed + travel / (speed * 2) + lines.length * LIFT_SECONDS };
 }
