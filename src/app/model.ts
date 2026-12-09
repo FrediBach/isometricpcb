@@ -72,7 +72,7 @@ const RANGES: [NumberKey | 'margin' | 'panelCols' | 'panelRows' | 'panelGap' | '
   ['imageLight', -1, 1], ['imageContrast', 0.5, 2], ['imageColour', 0, 1], ['imageHatching', 0, 1], ['imageHighlight', 0, 1], ['likeness', 0, 1],
   ['artX', 0, 1], ['artY', 0, 1], ['artSize', 0.05, 1.5], ['artTurn', -180, 180], ['artLine', 0.25, 4],
   ['zoom', ZOOM_MIN, ZOOM_MAX], ['bearing', 0, 359], ['tilt', 15, 80], ['heightScale', 0.25, 3], ['cornerRadius', 0, 10],
-  ['era', 0, 1], ['density', -1, 1], ['smallParts', 0, 2], ['mediumParts', 0, 2], ['largeParts', 0, 2], ['routing', 0, 12], ['contours', 0, 1], ['traceWidth', 0.5, 2], ['bundling', 0, 1], ['meanders', 0, 1], ['blockSize', 0.5, 2], ['detail', 0.25, 2], ['humanize', 0, 1],
+  ['era', 0, 1], ['density', -1, 1], ['smallParts', 0, 2], ['mediumParts', 0, 2], ['largeParts', 0, 2], ['routing', 0, 12], ['contours', 0, 1], ['buses', 0, 1], ['traceWidth', 0.5, 2], ['bundling', 0, 1], ['meanders', 0, 1], ['blockSize', 0.5, 2], ['detail', 0.25, 2], ['humanize', 0, 1],
   ['margin', 0, 60], ['panelCols', 1, PANELS_MAX], ['panelRows', 1, PANELS_MAX], ['panelGap', 0, PANEL_GAP_MAX],
   ['sunAngle', 0, 359], ['sunHeight', 10, 80], ['penWidth', 0.1, 2], ['speed', 5, 200],
 ];
@@ -187,7 +187,7 @@ export function selectPicture(set: Settings, pic: { id: string; name: string }):
 export const toSlider = (zoom: number) => Math.round((Math.log(zoom / ZOOM_MIN) / Math.log(ZOOM_MAX / ZOOM_MIN)) * 1000);
 export const fromSlider = (v: number) => Math.round(ZOOM_MIN * (ZOOM_MAX / ZOOM_MIN) ** (v / 1000) * 20) / 20;
 
-export type NumberKey = 'artX' | 'artY' | 'artSize' | 'artTurn' | 'artLine' | 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'smallParts' | 'mediumParts' | 'largeParts' | 'routing' | 'contours' | 'traceWidth' | 'bundling' | 'meanders' | 'blockSize' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius';
+export type NumberKey = 'artX' | 'artY' | 'artSize' | 'artTurn' | 'artLine' | 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'smallParts' | 'mediumParts' | 'largeParts' | 'routing' | 'contours' | 'buses' | 'traceWidth' | 'bundling' | 'meanders' | 'blockSize' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius';
 export type BoolKey = 'artFill' | 'imagePreserveSpace' | 'boardEdge' | 'pour' | 'silkscreen' | 'designators' | 'heatsinks' | 'mountingHoles' | 'leads' | 'topHatch' | 'teardrops' | 'shadows' | 'shadeWalls' | 'frame' | 'marginalia' | 'mono' | 'customLayerPens' | 'customBackground';
 const BOOL_KEYS: (BoolKey | 'landscape')[] = ['artFill', 'imagePreserveSpace', 'boardEdge', 'pour', 'silkscreen', 'designators', 'heatsinks', 'mountingHoles', 'leads', 'topHatch', 'teardrops', 'shadows', 'shadeWalls', 'frame', 'marginalia', 'mono', 'customLayerPens', 'customBackground', 'landscape'];
 
@@ -216,6 +216,7 @@ export const FORMAT: Record<NumberKey, (v: number) => string> = {
   largeParts: percent,
   routing: percent,
   contours: percent,
+  buses: percent,
   traceWidth: (v) => `${v.toFixed(2)}×`,
   bundling: percent,
   meanders: percent,

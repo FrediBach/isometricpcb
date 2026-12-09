@@ -236,6 +236,7 @@ export function BoardSection() {
       <NumberSetting name="blockSize" label="Block size" min={0.5} max={2} step={0.01} hint="Small blocks keep a patchwork of the image; large ones merge it into a few functional areas." />
       <NumberSetting name="routing" label="Routing" min={0} max={12} step={0.01} hint={circuitPreview() ? "Above 400%, reserve long pin-to-pin buses before placing local circuits. Higher values favour longer runs across the board." : "Higher values wire more pins. Above 400%, distant signal pins get first choice of a continuous top-side route."} />
       <NumberSetting name="contours" label="Buses follow image lines" min={0} max={1} step={0.01} hint="Run the buses in routing blocks along the image’s lines rather than the block’s longer side." />
+      <NumberSetting name="buses" label="Spreading buses" min={0} max={1} step={0.01} hint="Share of chips and connectors that send a few pins out side by side, the lines then spreading to nearby parts and vias. Routing sets how many lines." />
       <TraceSettings />
     </FoldingSection>
   );

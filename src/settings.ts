@@ -76,6 +76,8 @@ export type Settings = {
   routing: number;
   /** How strongly lines in the image steer buses and long traces, 0 to 1. */
   contours: number;
+  /** Share of chips and connectors that send a bus out of a side, spreading to the parts round it, 0 to 1. */
+  buses: number;
   /** How traces turn: 45° corners, with any square corner mitred, or arcs as on hand-taped boards. */
   traceCorners: 'angled' | 'curved';
   /** Trace widths as a share of the usual 0.2 mm signal and 0.5 mm supply widths, 0.5 to 2. */
@@ -207,6 +209,7 @@ export const DEFAULT_SETTINGS: Settings = {
   largeParts: 1,
   routing: 1,
   contours: 0.5,
+  buses: 0.65,
   traceCorners: 'angled',
   traceWidth: 1,
   bundling: 0.5,

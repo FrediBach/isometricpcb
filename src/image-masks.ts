@@ -16,7 +16,7 @@ import type { Settings } from './settings';
 /** Settings a mask can set for its part of the picture, in the order the panel lists them. */
 export const MASK_KEYS = [
   'imageLight', 'imageContrast', 'likeness', 'imageHatching', 'imageHighlight',
-  'era', 'density', 'smallParts', 'mediumParts', 'largeParts', 'routing', 'contours',
+  'era', 'density', 'smallParts', 'mediumParts', 'largeParts', 'routing', 'contours', 'buses',
   'heightScale', 'pour', 'silkscreen', 'designators', 'heatsinks', 'leads', 'topHatch', 'shadeWalls',
   'humanize',
 ] as const;
@@ -28,7 +28,7 @@ export type MaskSwitch = (typeof MASK_SWITCHES)[number];
 /** Settings read with the picture, on the target's grid: the picture is read again only for these. */
 export const READ_KEYS = ['imageLight', 'imageContrast'] as const satisfies readonly MaskKey[];
 /** Settings the board is laid out with: it is laid out again only for these (and the masks' blocks). */
-export const LAYOUT_KEYS = ['likeness', 'era', 'density', 'smallParts', 'mediumParts', 'largeParts', 'routing', 'contours', 'heatsinks', 'designators', 'pour'] as const satisfies readonly MaskKey[];
+export const LAYOUT_KEYS = ['likeness', 'era', 'density', 'smallParts', 'mediumParts', 'largeParts', 'routing', 'contours', 'buses', 'heatsinks', 'designators', 'pour'] as const satisfies readonly MaskKey[];
 /** Settings each part is drawn with on its own, from where it stands. */
 export const PART_KEYS = ['heightScale', 'heatsinks', 'leads', 'topHatch', 'shadeWalls'] as const satisfies readonly MaskKey[];
 
@@ -91,6 +91,7 @@ export const MASK_RANGE: Record<MaskKey, [number, number]> = {
   largeParts: [0, 2],
   routing: [0, 12],
   contours: [0, 1],
+  buses: [0, 1],
   heightScale: [0.25, 3],
   pour: [0, 1],
   silkscreen: [0, 1],

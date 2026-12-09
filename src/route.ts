@@ -1023,10 +1023,13 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       return true;
     };
 
+    // Spreading buses where they lie, as masks may set them.
+    const busesAt = (x: number, y: number) => (masks?.varies('buses') ? masks.at('buses', x, y) : set.buses);
+    if ((masks?.varies('buses') ? masks.peak('buses') : set.buses) <= 0) return;
     const order = parts.map((_, i) => i).filter((i) => isChip(parts[i])).sort((u, v) => hash(u, set.seed, 6901) - hash(v, set.seed, 6901) || u - v);
     for (const pi of order) {
       const part = parts[pi];
-      if (!keep(6907, pi, 0.65, part.x, part.y)) continue;
+      if (hash(pi, set.seed, 6907) >= busesAt(part.x, part.y)) continue;
       const turn = Math.floor(hash(pi, set.seed, 6909) * 4);
       for (let t = 0; t < 4; t++) {
         const d = ((turn + t) % 4) * 2;

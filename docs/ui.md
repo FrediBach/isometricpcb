@@ -52,7 +52,7 @@ The Sheet section's **Sheets across** and **Sheets down** (1–4 each) split the
 3. **Masks** (`components/mask-panel.tsx`): ellipses, rectangles and polygons over the picture, each asking for a block, changing settings inside it, or tinting the picture before it is read. See [Masks and pins](#masks-and-pins).
 4. **Pins** (`components/pin-panel.tsx`): blocks, parts, edge connectors, mounting holes and part seeds pinned to the picture, each marked *no room* when the layout couldn't honour it.
 5. **Board art** (`ArtworkSection`): an SVG dropped or chosen, shown in the art well (`components/art-well.tsx`) over the picture as it will lie, dark paint in ink and light paint cutting it away; drag it or use the arrow keys to move it. Copper | Silkscreen, Size, Turn, Line width and Solid fills, with Choose another and Remove.
-6. **Board**: Scale (a log dial from 1:1 to 8:1), Rotation, Tilt, Whole board, Corner radius, Technology, Density, Block size, Routing, Buses follow image lines; under Traces, Corners (Angled or Curved), Trace width, Bundling, Length tuning and Teardrops.
+6. **Board**: Scale (a log dial from 1:1 to 8:1), Rotation, Tilt, Whole board, Corner radius, Technology, Density, Block size, Routing, Buses follow image lines, Spreading buses; under Traces, Corners (Angled or Curved), Trace width, Bundling, Length tuning and Teardrops.
 7. **Parts and copper**: relative weights for small, medium and large footprints, part height, and the layers (Ground pour, Silkscreen, Designators, Heat sinks, Mounting holes, Leads and pins, Dark package tops).
 8. **Drawing detail**: Detail, Humanize.
 9. **Light**: Shadows, Shade sides, Sun direction, Sun height.

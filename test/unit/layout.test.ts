@@ -16,7 +16,7 @@ const set = (pic: { id: string; name: string }, more: Partial<Settings> = {}): S
 /** Masks and pins of every stage: a dense through-hole patch, a power block, parts, connectors, a hole and a seed. */
 const STEERED: Partial<Settings> = {
   imageMasks: [
-    { ...newMask('ellipse', [], 300, 200), pts: [0.3, 0.4, 0.2, 0.25], values: { density: 1, era: 1 } },
+    { ...newMask('ellipse', [], 300, 200), pts: [0.3, 0.4, 0.2, 0.25], values: { density: 1, era: 1, buses: 1 } },
     { ...newMask('rect', [], 300, 200), id: 'm2', pts: [0.75, 0.65, 0.15, 0.2], zone: 'power', values: { pour: 0 } },
   ],
   imagePins: [
@@ -40,7 +40,7 @@ const CASES: [string, () => ReturnType<typeof fixturePicture>, Partial<Settings>
   ['landscape, dense and close', PICTURES.landscape, { density: 1, zoom: 4, routing: 2 }],
   ['landscape, masks and pins', PICTURES.landscape, STEERED],
   ['stripes, masks and pins past the edge', PICTURES.stripes, { ...STEERED, boardEdge: false }],
-  ['astronaut, tuned buses, wide traces', () => fixturePicture('astronaut'), { meanders: 1, bundling: 1, traceWidth: 1.6, routing: 2 }],
+  ['astronaut, tuned buses, wide traces', () => fixturePicture('astronaut'), { meanders: 1, bundling: 1, traceWidth: 1.6, routing: 2, buses: 1 }],
   ['landscape, curved and close', PICTURES.landscape, { traceCorners: 'curved', meanders: 1, zoom: 4, routing: 2 }],
 ];
 

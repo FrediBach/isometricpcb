@@ -41,7 +41,7 @@ The connected-circuit preview is available at `/?circuits=1`. Its Plan view show
 1. **Reading.** The picture is laid on the board in perspective and read into a target on a fine sheet grid: tone mapped into what pens on paper can reach, edges, orientation and thin lines.
 2. **Zoning.** The board's cells (about 2.5 mm on paper, on the 1.27 mm grid) each get a block whose calibrated range of tone matches the picture there: bare board, ground pour, routing, passives, logic, processor or power. Clear oriented lines favour routing, busy texture favours small parts, broad, even dark areas favour the big blocks. Neighbours prefer the same block, and patches too small for what a block holds are merged away.
 3. **Placement.** Holes and fiducials, connectors along busy edges, processors with their decoupling and crystal, power stages, chips in rows with their capacitors, arrays of passives. How full each block is follows the picture's tone.
-4. **Routing.** Decoupling to supply pins and ground vias, buses between facing sides of chips, fan-outs, buses down the routing blocks along the picture's lines, length tuning, stitching vias; then each trace's corners are mitred or curved.
+4. **Routing.** Decoupling to supply pins and ground vias, buses leaving chips side by side and spreading to nearby parts and vias, buses between facing sides of chips, fan-outs, buses down the routing blocks along the picture's lines, length tuning, stitching vias; then each trace's corners are mitred or curved.
 5. **Tuning.** The board is drawn, its tone measured over each cell as seen from across the room, and the ground pour closed up or opened out where it missed the picture. Three passes.
 
 See [docs/likeness.md](docs/likeness.md).

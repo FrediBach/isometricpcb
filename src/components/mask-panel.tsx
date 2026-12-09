@@ -37,6 +37,7 @@ const FIELDS: Record<DialKey, { label: string; min: number; max: number; step: n
   largeParts: { label: 'Large parts', min: 0, max: 2, step: 0.05 },
   routing: { label: 'Routing', min: 0, max: 12, step: 0.05 },
   contours: { label: 'Buses follow image lines', min: 0, max: 1, step: 0.01 },
+  buses: { label: 'Spreading buses', min: 0, max: 1, step: 0.01 },
   heightScale: { label: 'Part height', min: 0.25, max: 3, step: 0.05 },
   humanize: { label: 'Humanize', min: 0, max: 1, step: 0.01 },
 };
@@ -47,7 +48,7 @@ const SWITCHES: Record<MaskSwitch, string> = { pour: 'Ground pour', silkscreen: 
 /** The groups the mask's settings are listed in, as the panel's own sections group them. */
 const GROUPS: { caption: string; keys: MaskKey[] }[] = [
   { caption: 'Image tone', keys: ['imageLight', 'imageContrast', 'likeness', 'imageHatching', 'imageHighlight'] },
-  { caption: 'Board', keys: ['era', 'density', 'routing', 'contours'] },
+  { caption: 'Board', keys: ['era', 'density', 'routing', 'contours', 'buses'] },
   { caption: 'Parts and copper', keys: ['smallParts', 'mediumParts', 'largeParts', 'heightScale', 'pour', 'silkscreen', 'designators', 'heatsinks', 'leads', 'topHatch'] },
   { caption: 'Light and drawing detail', keys: ['shadeWalls', 'humanize'] },
 ];
