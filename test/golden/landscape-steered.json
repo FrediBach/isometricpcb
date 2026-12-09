@@ -1,30 +1,30 @@
 {
   "counts": {
-    "parts": 102,
-    "pads": 400,
-    "traces": 127,
-    "vias": 303
+    "parts": 109,
+    "pads": 426,
+    "traces": 143,
+    "vias": 276
   },
   "pens": {
     "Shadows": {
-      "strokes": 2137,
-      "ink": 7350
+      "strokes": 2227,
+      "ink": 7530
     },
     "Copper": {
-      "strokes": 2478,
-      "ink": 21270
+      "strokes": 2635,
+      "ink": 20540
     },
     "Silkscreen": {
-      "strokes": 221,
-      "ink": 840
+      "strokes": 250,
+      "ink": 880
     },
     "Packages": {
-      "strokes": 413,
-      "ink": 2070
+      "strokes": 436,
+      "ink": 2210
     },
     "Linework": {
-      "strokes": 1087,
-      "ink": 10870
+      "strokes": 1163,
+      "ink": 11220
     }
   },
   "features": {
@@ -33,11 +33,11 @@
       "ink": 1530
     },
     "connectors": {
-      "strokes": 45,
-      "ink": 310
+      "strokes": 28,
+      "ink": 230
     },
     "designators": {
-      "strokes": 183,
+      "strokes": 193,
       "ink": 580
     },
     "heatsinks": {
@@ -45,40 +45,40 @@
       "ink": 1590
     },
     "leads": {
-      "strokes": 158,
-      "ink": 240
+      "strokes": 210,
+      "ink": 310
     },
     "pads": {
-      "strokes": 865,
-      "ink": 2070
+      "strokes": 880,
+      "ink": 2090
     },
     "parts": {
-      "strokes": 662,
-      "ink": 3950
+      "strokes": 701,
+      "ink": 4310
     },
     "pour": {
-      "strokes": 1458,
-      "ink": 17670
+      "strokes": 1609,
+      "ink": 16310
     },
     "shadeWalls": {
-      "strokes": 1374,
-      "ink": 4580
+      "strokes": 1427,
+      "ink": 4680
     },
     "shadows": {
-      "strokes": 763,
-      "ink": 2770
+      "strokes": 800,
+      "ink": 2850
     },
     "silkscreen": {
-      "strokes": 38,
-      "ink": 250
+      "strokes": 57,
+      "ink": 310
     },
     "tops": {
-      "strokes": 419,
-      "ink": 2080
+      "strokes": 444,
+      "ink": 2240
     },
     "traces": {
-      "strokes": 150,
-      "ink": 1380
+      "strokes": 141,
+      "ink": 1980
     }
   }
 }
