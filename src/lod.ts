@@ -30,7 +30,7 @@ export const LOD = {
   lead: { m: 0.5, mm: 1.05, what: 'Single leads of gull-wing and J-lead packages: their pitch. Below it, a row of leads is one band' },
   pin: { m: 2.54, mm: 1.4, what: 'Header pins standing up: their pitch' },
   pinOne: { m: 0.6, mm: 0.9, what: 'The pin-one dimple on a package top: its diameter' },
-  marking: { m: 1.2, mm: 2.2, what: 'Lettering on package tops: its cap height' },
+  marking: { m: 1.2, mm: 2.2, what: 'Markings on chips: their cap height as the view shortens it. A chip\'s lower lines drop out first' },
   fin: { m: 1.5, mm: 1.1, what: 'Heat sink fins, and the knurls and threads of shafts and bushings: the gap between two' },
   vent: { m: 4, mm: 3, what: 'The scored vent on a capacitor can: its diameter' },
   // Copper

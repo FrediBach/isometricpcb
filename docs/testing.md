@@ -22,6 +22,7 @@ Tests and the calibration lab start from `REFERENCE_SETTINGS` (`src/settings.ts`
 | `plot.test.ts` | Joining and ordering strokes, SVG output and `recolor()`, reading pens back with `layersOf()`, machine coordinates and G-code |
 | `panels.test.ts` | Sets of sheets: layout, clipping to each sheet, planning and each sheet's own SVG |
 | `grbl.test.ts` | The GRBL streamer against a simulated controller |
+| `markings.test.ts` | Chip markings: every package's lines can be lettered, date codes never come after the board's year, the same part gets the same marking, like packages on a board share a part number, and a seed pin's part ignores the board's seed |
 | `humanize.test.ts` | Hand-drawn wobble stays within its bounds and is repeatable |
 
 ## Drawing tests (`test/render/`)

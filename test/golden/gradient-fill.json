@@ -11,15 +11,15 @@
       "ink": 10240
     },
     "Copper": {
-      "strokes": 7142,
-      "ink": 53010
+      "strokes": 7143,
+      "ink": 52990
     },
     "Silkscreen": {
       "strokes": 1172,
       "ink": 4100
     },
     "Packages": {
-      "strokes": 1525,
+      "strokes": 1521,
       "ink": 7240
     },
     "Linework": {
@@ -53,12 +53,12 @@
       "ink": 10770
     },
     "pour": {
-      "strokes": 2687,
-      "ink": 26170
+      "strokes": 2686,
+      "ink": 26150
     },
     "pour/edge": {
-      "strokes": 674,
-      "ink": 12700
+      "strokes": 676,
+      "ink": 12720
     },
     "shadeWalls": {
       "strokes": 2748,
@@ -73,7 +73,7 @@
       "ink": 1060
     },
     "tops": {
-      "strokes": 1563,
+      "strokes": 1559,
       "ink": 7360
     },
     "traces": {

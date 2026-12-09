@@ -6,6 +6,7 @@
 import { axes, type Part } from './board';
 import { AIR_VARIABLE, airCoil, CELLS, coreMemory, DIE_PITCH, DIP_SEAT, footprint, KNOB_R, LED, NIXIES, RES, to92Ring, VALVES, VFD, ZIF_SHIFT, zifHalf, type LocalPad } from './footprints';
 import { letter, measure } from './lettering';
+import { markingOf, type Marking } from './markings';
 import { LOD, shows, spaced } from './lod';
 import { hash } from './rng';
 import { COPPER, LINEWORK, SHADOWS, TOPS, type LayerId } from './settings';
@@ -85,7 +86,7 @@ function leads(B: Build, f: Frame, pads: LocalPad[], edge: [number, number], zl:
   }
 }
 
-/** A moulded package body: a lower block and a slightly smaller top above its parting line, its top hatched dark. */
+/** A moulded package body: a lower block and a slightly smaller top above its parting line, its top hatched dark and marked. */
 function moulded(B: Build, f: Frame, hl: number, hw: number, z0: number, H: number, out: Solid, p: Part, dark = true): number[] {
   const k = B.set.heightScale;
   const zm = z0 + (H - z0) * 0.45;
@@ -96,44 +97,135 @@ function moulded(B: Build, f: Frame, hl: number, hw: number, z0: number, H: numb
   const holes: number[][] = [];
   // Pin one's dimple.
   const r = Math.min(hl, hw) * 0.14;
+  const da = -hl + inset + r * 2, db = -hw + inset + r * 2;
   if (shows(B.cam, LOD.pinOne, r * 2)) {
-    const dot = circle(X(f, -hl + inset + r * 2, -hw + inset + r * 2), Y(f, -hl + inset + r * 2, -hw + inset + r * 2), r, segments(B, r));
+    const dot = circle(X(f, da, db), Y(f, da, db), r, segments(B, r));
     out.lines.push({ pen: LINEWORK, pts: at(dot, H * k + 0.001), closed: true, layer: 'tops' });
     holes.push(dot);
   }
-  if (p.label) holes.push(...marking(B, f, p.label, hl - inset, hw - inset, H * k, out));
+  // A heat sink hides the top, and a DIP marks its own round its notch.
+  if (dark && !(p.sink && B.set.heatsinks)) {
+    const window = print(B, topPlate(B, f, 0, 0, hl - inset, hw - inset, H * k, [[da, db, r * 1.25]]), markingOf(p, B.set.seed), out, p.seed);
+    if (window) holes.push(window);
+  }
   if (dark) darkTop(B, top, H * k, out, holes);
   return top;
 }
 
-/** Lettering on a package top, reading along its longer side and the right way up on the sheet; returns the window it needs. */
-function marking(B: Build, f: Frame, text: string, hl: number, hw: number, z: number, out: Solid): number[][] {
-  if (!B.set.topHatch) return [];
-  const lines2 = text.split('\n');
-  const across = hw < hl * 0.7;
-  const room = across ? hw : Math.min(hl, hw);
-  const h = Math.min(room * 0.32, 1.6, (hl * 1.5) / Math.max(1, ...lines2.map((l) => measure(l, 1, 0.4))));
-  if (!shows(B.cam, LOD.marking, h)) return [];
-  // Read along +a or −a, whichever runs left to right on the sheet.
-  const da = B.cam.cb * f.ux - B.cam.sb * f.uy >= 0 ? 1 : -1;
-  const L = lines2.length, lead = h * 1.6;
-  let wMax = 0;
-  lines2.forEach((line, i) => {
-    const w = measure(line, h, 0.4);
-    wMax = Math.max(wMax, w);
-    const base = ((L - 1) / 2 - i) * lead - h / 2;
-    for (const s of letter(line, 0, 0, { h, align: 'center', track: 0.4 })) {
-      const pts: number[] = [];
-      for (let j = 0; j < s.length; j += 2) {
-        const a = s[j] * da, b = (base - s[j + 1]) * da;
-        pts.push(...P3(f, a, b, z + 0.001));
-      }
-      out.lines.push({ pen: TOPS, pts, layer: 'tops' });
-    }
-  });
-  const pad = h * 0.45;
-  return [box(f, 0, 0, wMax / 2 + pad, (L * lead) / 2 + pad * 0.4)];
+/**
+ * A flat face to print on: its centre, reading and up directions (board mm, unit vectors), its
+ * half extents along them, and round places to keep clear, such as pin one's dimple, as (s, t, r).
+ */
+type Plate = { o: number[]; r: number[]; u: number[]; hs: number; ht: number; keep: number[][] };
+
+/** Line spacing of package lettering, in cap heights, and its letter spacing, in glyph units. */
+const LEAD = 1.55, TRACK = 0.4;
+/** A salt for how soon a part's lower lines drop out as the zoom falls. */
+const FADE_SALT = 8839;
+
+/**
+ * The plate on a package top `hl` by `hw` about (a, b) of its frame at height z, reading along
+ * whichever of its sides runs most nearly left to right on the sheet: the longer side, or any
+ * side of a square one. `keep` is in the part's frame, as (a, b, r).
+ */
+function topPlate(B: Build, f: Frame, a0: number, b0: number, hl: number, hw: number, z: number, keep: number[][] = []): Plate {
+  const square = Math.abs(hl - hw) < 0.05 * Math.max(hl, hw);
+  const dirs = square ? [[1, 0], [-1, 0], [0, 1], [0, -1]] : hl > hw ? [[1, 0], [-1, 0]] : [[0, 1], [0, -1]];
+  let best = dirs[0], most = -Infinity;
+  for (const d of dirs) {
+    const vx = f.ux * d[0] + f.vx * d[1], vy = f.uy * d[0] + f.vy * d[1];
+    // Left to right on the sheet; where it runs up the sheet, from the bottom up, as drawings letter.
+    const along = B.cam.cb * vx - B.cam.sb * vy + 0.01 * (B.cam.sb * vx + B.cam.cb * vy);
+    if (along > most + 1e-9) [best, most] = [d, along];
+  }
+  const [ra, rb] = best;
+  const r = [f.ux * ra + f.vx * rb, f.uy * ra + f.vy * rb, 0];
+  return {
+    o: P3(f, a0, b0, z + 0.001), r, u: [-r[1], r[0], 0], hs: ra ? hl : hw, ht: ra ? hw : hl,
+    keep: keep.map(([a, b, rad]) => [(a - a0) * ra + (b - b0) * rb, -(a - a0) * rb + (b - b0) * ra, rad]),
+  };
 }
+
+/**
+ * The plate on an upright face of a body, from (a0, b) to (a1, b) of its frame and from z0 to z1,
+ * facing out towards −b, reading along +a with its letters standing up.
+ */
+function sidePlate(f: Frame, a0: number, a1: number, b: number, z0: number, z1: number): Plate {
+  return { o: P3(f, (a0 + a1) / 2, b - 0.001, (z0 + z1) / 2), r: [f.ux, f.uy, 0], u: [0, 0, 1], hs: (a1 - a0) / 2, ht: (z1 - z0) / 2, keep: [] };
+}
+
+type Fit = { lines: string[]; h: number; logo: boolean; w: number };
+
+/** Lay out the first `L` lines of a marking on a plate, with the logo beside them or not; null if they don't fit near cap height `hn`. */
+function fitLines(plate: Plate, mk: Marking, L: number, hn: number, logo: boolean): Fit | null {
+  const margin = 0.35 * hn;
+  const W = 2 * plate.hs - 2 * margin, H = 2 * plate.ht - 2 * margin;
+  // The logo stands as tall as the first two lines, with half a cap height before the text.
+  const wl = logo ? 1 + LEAD + 0.5 : 0;
+  let h = Math.min(hn, H / (1 + LEAD * (L - 1)));
+  const lines: string[] = [];
+  for (const spellings of mk.lines.slice(0, L)) {
+    const fits = spellings.find((t) => (measure(t, 1, TRACK) + wl) * h <= W);
+    const t = fits ?? spellings[spellings.length - 1];
+    if (!fits) h = W / (measure(t, 1, TRACK) + wl);
+    lines.push(t);
+  }
+  // Real markings keep to their size and leave lines off before they crowd.
+  if (h < hn * 0.7) return null;
+  const w = wl * h + Math.max(...lines.map((t) => measure(t, h, TRACK)));
+  // The letters themselves keep clear; the hatching's window round them may run past.
+  const bw = w / 2 + 0.15 * h, bh = (h * (1 + LEAD * (L - 1))) / 2 + 0.15 * h;
+  for (const [s, t, r] of plate.keep) {
+    const ds = Math.max(Math.abs(s) - bw, 0), dt = Math.max(Math.abs(t) - bh, 0);
+    if (ds * ds + dt * dt < r * r) return null;
+  }
+  return { lines, h, logo, w };
+}
+
+/**
+ * Print a marking on a plate: as many of its lines as fit near the package's own cap height and
+ * are big enough on paper, the lower ones dropping out first as the zoom falls, centred, with the
+ * maker's logo beside the first two. Returns the window round it on the board, which a dark top's
+ * hatching leaves clear, or null if nothing shows.
+ */
+function print(B: Build, plate: Plate, mk: Marking | null, out: Solid, seed: number, scale = 1): number[] | null {
+  if (!mk || !B.set.topHatch) return null;
+  const hn = Math.min(1.5, Math.max(0.35, 0.33 * Math.sqrt(2 * Math.min(plate.hs, plate.ht)))) * scale;
+  const fade = 0.15 + 0.2 * hash(seed, FADE_SALT);
+  // How much the view shortens the letters' height: a little on a top, a lot on an upright face seen from high up.
+  const { cb, sb, sa, ca } = B.cam, [ux, uy, uz] = plate.u;
+  const squash = Math.hypot(cb * ux - sb * uy, (ux * sb + uy * cb) * sa + uz * ca);
+  for (let L = mk.lines.length; L >= 1; L--) {
+    const fit = (L >= 2 && mk.logo && fitLines(plate, mk, L, hn, true)) || fitLines(plate, mk, L, hn, false);
+    if (!fit || !shows(B.cam, LOD.marking, fit.h * squash, Math.min(0.95, fade + 0.2 * (L - 1)))) continue;
+    const { h, w } = fit;
+    const { o, r, u } = plate;
+    const P = (s: number, t: number) => [o[0] + s * r[0] + t * u[0], o[1] + s * r[1] + t * u[1], o[2] + s * r[2] + t * u[2]];
+    const top = (h * (1 + LEAD * (L - 1))) / 2;
+    const x0 = fit.logo ? -w / 2 + (1 + LEAD + 0.5) * h : 0;
+    fit.lines.forEach((line, i) => {
+      for (const st of letter(line, x0, -(top - h - i * LEAD * h), { h, align: fit.logo ? 'left' : 'center', track: TRACK })) {
+        const pts: number[] = [];
+        for (let j = 0; j < st.length; j += 2) pts.push(...P(st[j], -st[j + 1]));
+        out.lines.push({ pen: TOPS, pts, layer: 'tops' });
+      }
+    });
+    if (fit.logo && mk.logo) {
+      const g = (1 + LEAD) * h;
+      for (const st of mk.logo) {
+        const pts: number[] = [];
+        for (let j = 0; j < st.length; j += 2) pts.push(...P(-w / 2 + st[j] * g, top - st[j + 1] * g));
+        out.lines.push({ pen: TOPS, pts, layer: 'tops' });
+      }
+    }
+    const bw = Math.min(plate.hs, w / 2 + 0.4 * h), bh = Math.min(plate.ht, top + 0.35 * h);
+    return [[-bw, -bh], [bw, -bh], [bw, bh], [-bw, bh]].flatMap(([s, t]) => P(s, t).slice(0, 2));
+  }
+  return null;
+}
+
+/** A fixed marking, for parts whose print is always the same. */
+const plain = (text: string): Marking => ({ lines: [[text]], logo: null });
 
 /** A finned heat sink standing on a package top: a base plate and fins along the part. */
 function heatSink(B: Build, f: Frame, hl: number, hw: number, z: number, out: Solid, seed: number): void {
@@ -401,8 +493,9 @@ function dipTop(B: Build, f: Frame, hl: number, hw: number, H: number, p: Part, 
     notch.push(X(f, -hl + 0.18 + Math.cos(t) * 0.8, Math.sin(t) * 0.8), Y(f, -hl + 0.18 + Math.cos(t) * 0.8, Math.sin(t) * 0.8));
   }
   out.lines.push({ pen: LINEWORK, layer: 'parts', pts: at(notch, H * k + 0.001) });
-  const holes = p.label ? marking(B, f, p.label, hl - 0.18, hw - 0.18, H * k, out) : [];
-  darkTop(B, top, H * k, out, [notch, ...holes]);
+  // DIPs were lettered large, clear of the notch.
+  const window = print(B, topPlate(B, f, 0, 0, hl - 0.18, hw - 0.18, H * k, [[-hl + 0.18, 0, 1]]), markingOf(p, B.set.seed), out, p.seed, 1.3);
+  darkTop(B, top, H * k, out, window ? [notch, window] : [notch]);
 }
 
 /** Keep only the lines of what `make` builds: glass, whose outline is drawn but which hides nothing and casts no shadow. */
@@ -579,7 +672,9 @@ export function model(B: Build, p: Part): Solid {
       prism(B, box(f, 0, 2.3, 3.3, 3.2), 0, 0.55 * k, { pen: LINEWORK }, out);
       const top = box(f, 0, -0.6, 3.1, 3.0);
       prism(B, top, 0.05, 2.3 * k, { pen: LINEWORK }, out);
-      darkTop(B, top, 2.3 * k, out);
+      const sunk = p.sink && B.set.heatsinks;
+      const window = sunk ? null : print(B, topPlate(B, f, 0, -0.6, 3.1, 3.0, 2.3 * k), markingOf(p, B.set.seed), out, p.seed);
+      darkTop(B, top, 2.3 * k, out, window ? [window] : []);
       leads(B, f, foot.pads, [3.1, 3.6], 0.8 * k, out, 2.28);
       if (p.sink && B.set.heatsinks) heatSink(B, f, 3.1, 3.0, 2.3 * k, out, p.seed);
       break;
@@ -687,7 +782,7 @@ export function model(B: Build, p: Part): Solid {
         const can = rounded(p.x, p.y, f.ux, f.uy, L / 2, W / 2, W / 2, 6);
         prism(B, can, zr, H * k, { pen: LINEWORK, shade: false }, out);
         for (const sgn of [-1, 1]) shadeRound(B, X(f, sgn * (L / 2 - W / 2), 0), Y(f, sgn * (L / 2 - W / 2), 0), W / 2, zr, H * k, out);
-        if (shows(B.cam, LOD.marking, 1.6)) marking(B, f, '16.000', L / 2, W / 2, H * k, out);
+        print(B, topPlate(B, f, 0, 0, L / 2, W / 2, H * k), plain('16.000'), out, p.seed);
         break;
       }
       if (type === 1) {
@@ -771,12 +866,14 @@ export function model(B: Build, p: Part): Solid {
       const body = to92Ring(p, 2.4, segments(B, 2.4));
       leadedBody(B, f, foot.pads, body, 1.5 * k, foot.h * k, out);
       darkTop(B, body, foot.h * k, out);
+      // The flat face is the chord across −b, from −30° round to 210°.
+      print(B, sidePlate(f, -2.4 * Math.cos(Math.PI / 6), 2.4 * Math.cos(Math.PI / 6), -1.2, 1.5 * k, foot.h * k), markingOf(p, B.set.seed), out, p.seed);
       break;
     }
     case 'film': {
       const body = rounded(p.x, p.y, f.ux, f.uy, 3.6, 1.4, 0.45);
       leadedBody(B, f, foot.pads, body, 0.6 * k, foot.h * k, out);
-      marking(B, f, '100N', 3.6, 1.4, foot.h * k, out);
+      print(B, topPlate(B, f, 0, 0, 3.6, 1.4, foot.h * k), plain('100N'), out, p.seed);
       break;
     }
     case 'tantalum': {
@@ -945,9 +1042,8 @@ export function model(B: Build, p: Part): Solid {
         const screw = circle(cx, cy, 1.15, segments(B, 1.15));
         cylinder(B, cx, cy, 1.15, z, z + 0.7 * k, { pen: LINEWORK }, out);
         if (shows(B.cam, LOD.terminal, 0.7)) lines(out, 'parts', LINEWORK, [[...P3(f, -3.1, -0.9, z + 0.7 * k + 0.001), ...P3(f, -3.1, 0.9, z + 0.7 * k + 0.001)]]);
-        const g: Frame = { ...f, x: X(f, 1.2, 0), y: Y(f, 1.2, 0) };
-        const holes = marking(B, g, '103', 3.2, 2.2, z, out);
-        darkTop(B, body, z, out, [screw, ...holes]);
+        const window = print(B, topPlate(B, f, 1.2, 0, 3.2, 2.2, z), plain('103'), out, p.seed);
+        darkTop(B, body, z, out, window ? [screw, window] : [screw]);
         legs(B, f, foot.pads, 0.3 * k, out);
         break;
       }
@@ -1127,8 +1223,8 @@ export function model(B: Build, p: Part): Solid {
         prism(B, tab, 0, zt, { pen: LINEWORK }, out);
         const body = box(f, -2.3, 0, 4.4, 5);
         prism(B, body, zt * 0.5, zb, { pen: LINEWORK }, out);
-        const g: Frame = { ...f, x: X(f, -2.3, 0), y: Y(f, -2.3, 0) };
-        darkTop(B, body, zb, out, p.label ? marking(B, g, p.label, 4.2, 4.8, zb, out) : []);
+        const window = print(B, topPlate(B, f, -2.3, 0, 4.2, 4.8, zb), markingOf(p, B.set.seed), out, p.seed);
+        darkTop(B, body, zb, out, window ? [window] : []);
         cylinder(B, X(f, 5.6, 0), Y(f, 5.6, 0), 2.6, zt, zt + 1.6 * k, { pen: LINEWORK }, out);
         if (shows(B.cam, LOD.terminal, 0.8)) {
           const zs = zt + 1.6 * k + 0.001;
@@ -1145,6 +1241,7 @@ export function model(B: Build, p: Part): Solid {
       const body = box(f, 0, -0.6, 5, 2.25);
       prism(B, body, z0, zb, { pen: LINEWORK, cast: false }, out);
       darkTop(B, body, zb, out);
+      print(B, sidePlate(f, -5, 5, -2.85, z0, zb), markingOf(p, B.set.seed), out, p.seed);
       const tab = box(f, 0, 1.0, 5, 0.65);
       prism(B, tab, z0, zt, { pen: LINEWORK, cast: false }, out);
       const hole = [] as number[];
@@ -1168,7 +1265,7 @@ export function model(B: Build, p: Part): Solid {
       const seat = s[1] === 1 ? DIP_SEAT : 0;
       if (seat) dipSocket(B, f, hl + 0.8, foot.pads, out);
       const z0 = 0.5 + seat, H = 4 + seat;
-      moulded(B, f, hl, 3.2, z0, H, out, { ...p, label: undefined }, false);
+      moulded(B, f, hl, 3.2, z0, H, out, p, false);
       dipTop(B, f, hl, 3.2, H, p, out);
       leads(B, f, foot.pads, [hl, 3.2], (1.7 + seat) * k, out, 2.54, true, seat * k);
       break;
@@ -1195,7 +1292,7 @@ export function model(B: Build, p: Part): Solid {
         // A 600 mil DIP seated on the plate, its legs in the holes.
         const g: Frame = { ...f, x: X(f, ZIF_SHIFT, 0), y: Y(f, ZIF_SHIFT, 0) };
         const hc = ((N / 2) * 2.54) / 2 + 0.4, zc = zt / k;
-        moulded(B, g, hc, 6.6, zc + 0.5, zc + 4.2, out, { ...p, label: undefined }, false);
+        moulded(B, g, hc, 6.6, zc + 0.5, zc + 4.2, out, p, false);
         dipTop(B, g, hc, 6.6, zc + 4.2, p, out);
         leads(B, g, foot.pads.map((q) => ({ ...q, a: q.a - ZIF_SHIFT })), [hc, 6.6], (zc + 1.7) * k, out, 2.54, true, zt);
       } else {

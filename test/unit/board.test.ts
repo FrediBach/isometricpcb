@@ -94,7 +94,7 @@ describe.each(KINDS)('%s %j', (kind, size) => {
     const s = set({ heatsinks: true });
     const cam = new Camera(s);
     const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
-    const part: Part = { kind, ref: 'X1', x: 3, y: -2, rot, cx, cy, h: f.h, seed: 7, size, pads: [], fill: 0.7, label: kind === 'gull' || kind === 'bga' ? 'AB123\n2024 C' : undefined };
+    const part: Part = { kind, ref: 'X1', x: 3, y: -2, rot, cx, cy, h: f.h, seed: 7, size, pads: [], fill: 0.7 };
     const solid = model({ cam, set: s, sun: [0.7, 0.7] }, part);
     const pts = [...solid.faces.flat(2), ...solid.lines.flatMap((l) => l.pts)];
     if (kind !== 'tp') expect(solid.faces.length).toBeGreaterThan(0);

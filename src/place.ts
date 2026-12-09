@@ -61,10 +61,7 @@ class Occupancy {
   }
 }
 
-type Spec = { kind: string; size: number[]; label?: string; sink?: boolean };
-
-/** Made-up part numbers in the manner of real ones: a maker's letters, a family and a date code. */
-const MAKERS = ['AQ', 'BXN', 'CRV', 'DLN', 'EKT', 'FXQ', 'GRM', 'HVZ', 'JXR', 'KVN', 'MRL', 'NQX', 'PVT', 'QSR', 'TRX', 'VLK', 'XNE', 'ZQT'];
+type Spec = { kind: string; size: number[]; sink?: boolean };
 
 const snap = (v: number) => Math.round(v / GRID) * GRID;
 /** A set of zones as bits, for quick tests in hot loops. */
@@ -88,7 +85,7 @@ export function addPart(
   const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
   const i = parts.length;
   const seed = Math.floor(hash(Math.round(x * 100), Math.round(y * 100), boardSeed, 4021) * 1e9);
-  const part: Part = { kind: s.kind, ref: '', x, y, rot, cx, cy, h: f.h, seed, size: s.size, label: s.label, sink: s.sink, pads: [], fill };
+  const part: Part = { kind: s.kind, ref: '', x, y, rot, cx, cy, h: f.h, seed, size: s.size, sink: s.sink, pads: [], fill };
   const [ux, uy, vx, vy] = axes(rot);
   for (const p of f.pads) {
     const px = x + ux * p.a + vx * p.b,
@@ -282,10 +279,13 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   /** A switching regulator's catch diode: on older boards often a moulded axial one. */
   const diode = (old: boolean): Spec => (old && vary() < 0.6 ? { kind: 'axial', size: [...AXIALS.rectifier] } : { kind: 'diode', size: [4.3, 2.6, 2.1] });
 
-  const label = (lines: number) => {
-    const maker = MAKERS[Math.floor(rnd() * MAKERS.length)];
-    const family = `${maker}${Math.floor(100 + rnd() * 900)}${String.fromCharCode(65 + Math.floor(rnd() * 6))}`;
-    return lines > 1 ? `${family}\n${Math.floor(1900 + rnd() * 700)} ${String.fromCharCode(65 + Math.floor(rnd() * 26))}` : family;
+  /**
+   * Chips once took their lettering from this stream: they take the same draws still, so every
+   * seed lays out the board it always did. Their marking is now made when they are drawn (`markings.ts`).
+   */
+  const spent = (lines: number): Record<string, never> => {
+    for (let i = 0; i < (lines > 1 ? 5 : 3); i++) rnd();
+    return {};
   };
 
   // The passive size real boards of this zoom would show, larger on older boards.
@@ -439,7 +439,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         // The largest that has room near the pin.
         for (const proc of PROCESSORS) {
           let s: Spec = old ? oldProcessor(proc.span) : { ...proc, size: [...proc.size] };
-          s.label = label(2);
+          spent(2);
           s.sink = sinksAt(pin.x, pin.y) && !old && proc.span >= 17;
           s = variant(s, old);
           const h = nearPin(pin, s, [0]);
@@ -451,7 +451,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         return false;
       case 'zif': {
         // Mostly holding a chip; an empty one stands with its lever up.
-        const h = nearPin(pin, { kind: 'zif', size: [40, rnd() < 0.7 ? 1 : 0], label: label(2) });
+        const h = nearPin(pin, { kind: 'zif', size: [40, rnd() < 0.7 ? 1 : 0], ...spent(2) });
         if (h) beside(h, passive(CAP), null, h.rot ? [1, 3] : [0, 2], 0.5);
         return !!h;
       }
@@ -460,21 +460,21 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         return !!(nearPin(pin, { kind: 'cell', size: [big ? 1 : 0] }) || (big && nearPin(pin, { kind: 'cell', size: [0] })));
       }
       case 'logicChip': {
-        const h = nearPin(pin, old ? { kind: 'dip', size: [14], label: label(1) } : { kind: 'gull', size: [...GULLS['SOIC-14']], label: label(1) });
+        const h = nearPin(pin, old ? { kind: 'dip', size: [14], ...spent(1) } : { kind: 'gull', size: [...GULLS['SOIC-14']], ...spent(1) });
         if (h) beside(h, passive(CAP), null, h.rot ? [1, 3] : [0, 2], 0.5);
         return !!h;
       }
       case 'switcher': {
         const h = nearPin(pin, { kind: 'inductor', size: [6.6, 3.3] }, [0]);
         if (!h) return false;
-        beside(h, rnd() < 0.5 ? { kind: 'gull', size: [...GULLS['SOIC-8']], label: label(1) } : { kind: 'sot223', size: [], label: label(1) }, null, [Math.floor(rnd() * 4), 0, 1, 2, 3], 1);
+        beside(h, rnd() < 0.5 ? { kind: 'gull', size: [...GULLS['SOIC-8']], ...spent(1) } : { kind: 'sot223', size: [], ...spent(1) }, null, [Math.floor(rnd() * 4), 0, 1, 2, 3], 1);
         beside(h, diode(old), null, [0, 1, 2, 3], 0.8);
         beside(h, old || era > 0.5 ? { kind: 'radial', size: [6.3, 12.1, 2.5] } : { kind: 'can', size: [6.3, 5.4] }, null, [0, 1, 2, 3], 0.8);
         for (let i = 0; i < 2; i++) beside(h, passive(CAP, '1206'), null, [0, 1, 2, 3], 0.5);
         return true;
       }
       case 'linear': {
-        const h = nearPin(pin, variant({ kind: 'to220', size: [], label: label(1), sink: sinksAt(pin.x, pin.y) }, old), [0, 1, 2, 3]);
+        const h = nearPin(pin, variant({ kind: 'to220', size: [], ...spent(1), sink: sinksAt(pin.x, pin.y) }, old), [0, 1, 2, 3]);
         if (h) for (let i = 0; i < 2; i++) beside(h, passive(CAP, '1206'), null, [0, 1, 2, 3], 0.5);
         return !!h;
       }
@@ -740,7 +740,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       if (proc.span * proc.span > area * 1.1 || placedHere >= 3) continue;
       const old = era > 0 && rnd() < era * 0.8;
       let s: Spec = old ? oldProcessor(proc.span) : { ...proc, size: [...proc.size] };
-      s.label = label(2);
+      spent(2);
       s.sink = sinksAt(patch.x, patch.y) && !old && proc.span >= 17 && patch.dark > 0.45 - density * 0.1;
       s = variant(s, old);
       let host: Part | null = null;
@@ -780,12 +780,12 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         const coil: Spec = !old && kind < 0.16 ? { kind: 'drum-inductor', size: [] } : { kind: 'inductor', size: [S, S * (big ? 0.55 : 0.5)] };
         near(x, y, 6, (px, py) => !!(host = put(coil, px, py, 0, [POWER, CORE], { need: 0.5 })));
         if (!host) continue;
-        beside(host, rnd() < 0.5 ? { kind: 'gull', size: [...GULLS['SOIC-8']], label: label(1) } : { kind: 'sot223', size: [], label: label(1) }, [POWER, LOGIC, PASSIVES, CORE], [Math.floor(rnd() * 4), 0, 1, 2, 3], 1);
+        beside(host, rnd() < 0.5 ? { kind: 'gull', size: [...GULLS['SOIC-8']], ...spent(1) } : { kind: 'sot223', size: [], ...spent(1) }, [POWER, LOGIC, PASSIVES, CORE], [Math.floor(rnd() * 4), 0, 1, 2, 3], 1);
         beside(host, diode(old), [POWER, LOGIC, PASSIVES, CORE], [0, 1, 2, 3], 0.8);
       } else if (kind < 0.75) {
         // A linear regulator, standing with a heat sink on older or hotter boards.
         const tall = old || (big && rnd() < 0.5);
-        const s: Spec = tall ? variant({ kind: 'to220', size: [], label: label(1), sink: sinksAt(x, y) && f > 0.6 }, old) : { kind: 'dpak', size: [], label: label(1), sink: false };
+        const s: Spec = tall ? variant({ kind: 'to220', size: [], ...spent(1), sink: sinksAt(x, y) && f > 0.6 }, old) : { kind: 'dpak', size: [], ...spent(1), sink: false };
         near(x, y, 6, (px, py) => !!(host = put(s, px, py, Math.floor(rnd() * 4) as Part['rot'], [POWER, CORE], { need: 0.5 })));
         if (!host) continue;
       } else if (old && kind >= 0.9) {
@@ -850,12 +850,12 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       return;
     }
     const s: Spec = old
-      ? { kind: 'dip', size: rnd() < 0.25 ? [8 + 2 * Math.floor(rnd() * 5), 1] : [8 + 2 * Math.floor(rnd() * 5)], label: label(1) }
+      ? { kind: 'dip', size: rnd() < 0.25 ? [8 + 2 * Math.floor(rnd() * 5), 1] : [8 + 2 * Math.floor(rnd() * 5)], ...spent(1) }
       : f < 0.25 && rnd() < 0.6
         ? { kind: 'sot', size: [[3, 5, 6][Math.floor(rnd() * 3)]] }
         : rnd() < 0.2
-          ? { kind: 'qfn', size: [rnd() < 0.5 ? 4 : 5, 0.9, 0.5, rnd() < 0.5 ? 4 : 5], label: label(1) }
-          : { kind: 'gull', size: [...GULLS[LOGIC_PARTS[Math.floor(rnd() * LOGIC_PARTS.length)]]], label: label(1) };
+          ? { kind: 'qfn', size: [rnd() < 0.5 ? 4 : 5, 0.9, 0.5, rnd() < 0.5 ? 4 : 5], ...spent(1) }
+          : { kind: 'gull', size: [...GULLS[LOGIC_PARTS[Math.floor(rnd() * LOGIC_PARTS.length)]]], ...spent(1) };
     const chipPart = put(s, x, y, rot, [LOGIC, CORE]);
     if (chipPart) beside(chipPart, passive(CAP), [LOGIC, CORE, PASSIVES], rot ? [1, 3] : [0, 2], 0.5);
   });
@@ -882,7 +882,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     let s: Spec;
     if (r < 0.04 * (1 - era)) s = { kind: 'mic', size: [] };
     else if (r < 0.12) s = transistor();
-    else if (r < 0.2) s = { kind: 'gull', size: [...GULLS['SOIC-8']], label: label(1) };
+    else if (r < 0.2) s = { kind: 'gull', size: [...GULLS['SOIC-8']], ...spent(1) };
     else if (r < 0.2 + 0.08 * era) s = { kind: 'photoresistor', size: [] };
     else if (f > 0.5 && r >= 0.28 && r < 0.28 + 0.08 * (1 - era)) s = { kind: 'drum-inductor', size: [] };
     else if (r >= 0.36 && r < 0.36 + 0.07 * (1 - era)) s = { kind: 'coax', size: [] };

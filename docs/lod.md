@@ -16,7 +16,7 @@ Sizes go through `cam.size()`: the zoom, then Detail on top (Detail 2 keeps thin
 | `lead` | 0.5 mm | 1.05 mm | Single gull-wing leads: their pitch |
 | `pin` | 2.54 mm | 1.4 mm | Header pins standing up as posts rather than lines |
 | `pinOne` | 0.6 mm | 0.9 mm | The pin-one dimple |
-| `marking` | 1.2 mm | 2.2 mm | Lettering on package tops: its cap height |
+| `marking` | 1.2 mm | 2.2 mm | Markings on chips: their cap height as the view shortens it. A chip's lower lines drop out first |
 | `fin` | 1.5 mm | 1.1 mm | Heat sink fins, and the knurls and threads of shafts and bushings: the gap between two |
 | `vent` | 4 mm | 3 mm | The scored vent on a capacitor can |
 | `trace` | 0.25 mm | 0.9 mm | Traces as two edges rather than one line |

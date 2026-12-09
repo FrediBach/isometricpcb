@@ -57,7 +57,8 @@ One intermediate render measures tone with the reference pens and the pour hidde
 | `tune.ts` | Measuring a drawing's tone and tuning the pour |
 | `pour.ts` | The pour's planes: weights from the plan and picture, traced zones, clearances, outlines, hatch angles |
 | `render.ts` | The pass order of one drawing; masks, shadows, copper, silkscreen, parts |
-| `models.ts` | Every kind of part as a solid |
+| `models.ts` | Every kind of part as a solid; laying markings out on a package's faces |
+| `markings.ts` | What chips carry: part numbers, date and lot codes and makers' logos, from each part's kind, size and seed |
 | `solid.ts` | Solids, prisms, cylinders, shaded sides, face hatching |
 | `raster.ts` | `Paper`: depth buffer, masks, hidden-line tracing, hatching, per-pen output |
 | `camera.ts` | Orthographic camera: board mm → sheet mm and depth |

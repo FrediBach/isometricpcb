@@ -69,9 +69,9 @@ export type Part = {
   size: number[];
   /** The edge of the board a connector faces out of, as a unit vector. */
   face?: [number, number];
-  /** Text on its top, for the larger chips. */
-  label?: string;
   pads: number[];
+  /** Whether a seed pin gave it a seed of its own: its marking then follows that seed alone, not the board's. */
+  own?: boolean;
   /** Whether it carries a heat sink. */
   sink?: boolean;
   /** How dark its block should be where it stands, 0 to 1: dark tops hatch closer, and cross-hatch. */

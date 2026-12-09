@@ -8,6 +8,7 @@
 import { BARE, axes, type Part, type Plan, type Text } from './board';
 import { to92Ring } from './footprints';
 import { measure } from './lettering';
+import { boardYear } from './markings';
 import type { ArtKeep } from './art';
 
 export type Silk = { silk: number[][]; text: Text[] };
@@ -170,7 +171,7 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
   if (spot) {
     const [x0, y0, x1, y1] = spot;
     const title = name.toUpperCase();
-    const rev = `REV ${String.fromCharCode(65 + (seed % 5))} · ${2020 + (seed % 7)}`;
+    const rev = `REV ${String.fromCharCode(65 + (seed % 5))} · ${boardYear(seed)}`;
     const w = x1 - x0, hgt = y1 - y0;
     const h = Math.min(hgt * 0.38, (w * 0.85) / Math.max(1, measure(title, 1, 0.8)), 6);
     if (h >= 1.2) {

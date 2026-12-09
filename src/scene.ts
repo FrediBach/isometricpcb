@@ -23,7 +23,7 @@ import { activeMasks, LAYOUT_KEYS, MASK_KEYS, MaskField, masksKey, READ_KEYS, ty
 import { activePins, isBlock, PIN_KINDS, pinsKey, placePins, type PinOutcomes, type PlacedPin } from './image-pins';
 import { apply, pictureMap, type PictureMap } from './image-map';
 import { tintKey, tintPicture } from './image-tint';
-import { hash, sequence } from './rng';
+import { hash } from './rng';
 import { ART_KEYS, placeArt, type ArtSource, type BoardArt } from './art';
 
 /**
@@ -299,17 +299,12 @@ function reseed(parts: Board['parts'], pins: readonly PlacedPin[], outcomes: Pin
     const p = parts[best];
     const seed = pin.seed ?? 1;
     p.seed = Math.floor(hash(seed, SEED_PIN) * 1e9);
-    if (p.label) p.label = relabel(p.label, sequence(seed * 7919 + SEED_PIN));
+    p.own = true;
   }
 }
 
 /** How far from a seed pin its part may stand, mm. */
 const SEED_REACH = 1.5;
-
-/** New markings in the manner of the old: letters for letters, digits for digits, the same lines. */
-function relabel(label: string, rnd: () => number): string {
-  return label.replace(/[A-Z]/g, () => String.fromCharCode(65 + Math.floor(rnd() * 26))).replace(/[0-9]/g, () => String(Math.floor(rnd() * 10)));
-}
 
 /** How many times a board is drawn and laid out again to match its image. */
 const TUNE_PASSES = 3;
