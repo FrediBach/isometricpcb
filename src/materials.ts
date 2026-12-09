@@ -1,7 +1,7 @@
 /**
  * How light each zone comes out on paper, as image tone (0 the darkest a board gets, 1 bare
  * paper), at its emptiest (`light`, fill 0) and fullest (`dark`, fill 1), by zoom. Measured by
- * the calibration lab (`npm run calibrate -- --write`) with the Classic pens on white paper,
+ * the calibration lab (`npm run calibrate -- --write`) with the reference pens on white paper,
  * Detail 1, a 0.35 mm pen and the default view; zoning matches the image against these.
  */
 import type { Zone } from './board';

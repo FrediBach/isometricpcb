@@ -7,27 +7,28 @@ export type Palette = {
 };
 
 /**
- * Pen sets for the five layers. Classic is made for boards: a copper pen for the traces, a
- * solder-mask green for the silkscreen and a plum for the dark package tops. The others start
- * from palettes on ColorKit (colorkit.co/palettes/4-colors), reordered so each colour suits
- * its job: the darkest takes the linework, and the shadows get a dark hue, the second
- * darkest pen in the set, so hatching reads as shade.
- * Each set is then tuned in OKLCH, keeping its hues but spreading lightness and
- * chroma. The fifth pen (water or shadows, whichever the original set lacked)
- * was found with the harmoniser, holding the other four. Any two pens in a set are
- * at least 0.19 apart in OKLab, except in Newsprint (0.14), whose
- * greys leave less room; dark shadows sit closer, at least 0.12 from any other pen.
- * The linework pen is the darkest in every set.
+ * The pens the layout reads the picture with, and the calibration lab measures with, on
+ * white paper: a copper pen for the traces, a solder-mask green for the silkscreen and a
+ * plum for the dark package tops. Fixed, so the palettes can change without moving a part.
+ */
+export const REFERENCE_PENS: Settings['pens'] = ['#3f537d', '#c2652a', '#1f8a5a', '#8c2f5a', '#1b1e23'];
+
+/**
+ * Pen sets for the five layers, all built like Newsprint: two colours that harmonise carry
+ * the copper and the package tops, and the other three pens are quiet, dark greys, each
+ * barely tinted toward one hue so it belongs to the set. The shadows grey sits near
+ * L 0.32 in OKLCH, the silkscreen grey near 0.47 and the linework near 0.15, so it is
+ * always the darkest. Any two pens in a set are at least 0.14 apart in OKLab.
  */
 export const PALETTES: Palette[] = [
-  { name: 'Classic', pens: ['#3f537d', '#c2652a', '#1f8a5a', '#8c2f5a', '#1b1e23'] },
-  { name: 'Archive', pens: ['#464500', '#7292d0', '#317061', '#822b2e', '#04263f'] },
-  { name: 'Heritage', pens: ['#6a3b8f', '#05585f', '#6b961e', '#ecaa0b', '#5e1924'] },
   { name: 'Newsprint', pens: ['#333333', '#439081', '#5d5d5d', '#d40f0c', '#0b0b0b'] },
-  { name: 'Twilight', pens: ['#40287e', '#19bb9d', '#4378ad', '#913378', '#1d162a'] },
-  { name: 'Autumn', pens: ['#005476', '#76a9af', '#5d6b2b', '#dd5c00', '#472215'] },
-  { name: 'Slate', pens: ['#5d5a7e', '#04869c', '#b97515', '#962d39', '#2b3f51'] },
-  { name: 'Driftwood', pens: ['#00327d', '#2495aa', '#c5a16e', '#8d4635', '#191a24'] },
+  { name: 'Harbour', pens: ['#2e3339', '#2e7ac7', '#565b61', '#e96e50', '#0a0e11'] },
+  { name: 'Saffron', pens: ['#37322e', '#d09a21', '#5f5a55', '#b61537', '#0e0a08'] },
+  { name: 'Moss', pens: ['#32342e', '#7b9941', '#5b5d57', '#a23e7c', '#0b0c08'] },
+  { name: 'Lagoon', pens: ['#2c3437', '#10a6ad', '#545d5f', '#ca2f7d', '#090e10'] },
+  { name: 'Ember', pens: ['#38312f', '#e07227', '#605957', '#7048b1', '#0e0a09'] },
+  { name: 'Pine', pens: ['#2c322f', '#3f8c63', '#535a56', '#e7ac2a', '#080c0a'] },
+  { name: 'Brick', pens: ['#373130', '#bc4b37', '#5f5958', '#5aacd5', '#0e0a0a'] },
 ];
 
 /** The palette the pens match exactly, if any. */

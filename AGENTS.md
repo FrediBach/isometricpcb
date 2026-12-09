@@ -47,7 +47,7 @@ node lab/view.mjs test/out/<case>.svg   # paint a finished SVG to PNG
 4. **Respect the pass order in `render()`.** Fill masks before anything reads them. Call every `fillFace` before `finishDepth()`, and every `line3`/`sheet` after it. The board's edge and holes are drawn after preserved space is trimmed, so the board always stands whole.
 5. **Emit linework only.** A part's model returns a `Solid`: `faces` go to the depth buffer, `lines` (3D) and `flats` (sheet x, y, depth) to pens, `casts` to shadows. Use the pen constants (`SHADOWS`, `COPPER`, `SILK`, `TOPS`, `LINEWORK`), never raw numbers.
 6. **Gate features.** Check the relevant setting (`set.leads`, `.pour`, `.topHatch`, …) and a level-of-detail rule from `src/lod.ts`: `shows(cam, LOD.thing, size)`. Never compare `cam.lod` with a bare number, and keep `cam.s` for unit conversion. Space hatching with `cam.gap(mm)` and tone hatching with `cam.tone(mm)`.
-7. **Pen colours never trigger a redraw.** They go through `recolor()` on the finished SVG. The layout reads the picture with the Classic pens on white paper, so pens never move a part.
+7. **Pen colours never trigger a redraw.** They go through `recolor()` on the finished SVG. The layout reads the picture with the reference pens (`REFERENCE_PENS`) on white paper, so pens never move a part.
 8. **Fetch nothing** but the app's own files (the sample photograph is `public/sample.png`). The picture stays in the browser (`src/app/image-store.ts`); links carry settings and the seed only.
 
 ## Code style

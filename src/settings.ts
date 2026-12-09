@@ -1,6 +1,6 @@
 import type { ImageMask } from './image-masks';
 import type { ImagePin } from './image-pins';
-import { PALETTES } from './palettes';
+import { PALETTES, REFERENCE_PENS } from './palettes';
 
 export type Settings = {
   /** Content id of the stored image (see `src/app/image-store.ts`); empty for none. */
@@ -244,7 +244,7 @@ export const REFERENCE_SETTINGS: Settings = {
   sunHeight: 42,
   shadeWalls: true,
 
-  pens: [...PALETTES[0].pens],
+  pens: [...REFERENCE_PENS],
   customLayerPens: false,
   layerPens: {},
   customBackground: false,
@@ -288,7 +288,7 @@ export const DEFAULT_SETTINGS: Settings = {
   humanize: 0.19,
   sunAngle: 57,
   sunHeight: 56,
-  pens: [...PALETTES[3].pens],
+  pens: [...PALETTES.find((p) => p.name === 'Newsprint')!.pens],
 };
 
 /** Sheet millimetres per board millimetre. */

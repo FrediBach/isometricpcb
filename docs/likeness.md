@@ -6,7 +6,7 @@ How a picture shapes the board, and how close the drawing comes to it.
 
 `readImage()` (`src/image-read.ts`) samples the picture onto a 0.5 mm grid over the drawing area in OKLab, in linear light. With the board's edge in view the picture lies **on the board** in perspective (`onBoard()` in `src/scene.ts`): each sheet cell is traced back to the board's top face and then into the picture, whose top lies along the board's far edge, so the turned, foreshortened board carries all of it, like a print lying on a table. Cells off the board have no picture. Without the edge, the picture lies flat on the sheet, cropped (Fill) or whole (Fit).
 
-Auto levels, Contrast and Brightness map its lightness into **tone**, 0 (the darkest a believable board gets: the linework pen at 55% coverage) to 1 (bare paper). The layout reads the tone with the Classic pens on white paper, so pens never move a part. The same pass finds edges (Canny), which way contours run and how clearly (the structure tensor), and thin lines (the Hessian).
+Auto levels, Contrast and Brightness map its lightness into **tone**, 0 (the darkest a believable board gets: the linework pen at 55% coverage) to 1 (bare paper). The layout reads the tone with the reference pens on white paper, so pens never move a part. The same pass finds edges (Canny), which way contours run and how clearly (the structure tensor), and thin lines (the Hessian).
 
 ## Zoning
 

@@ -30,7 +30,7 @@ type Role = {
 };
 
 /**
- * Where each pen sits in OKLCH, measured from the hand-tuned palettes in palettes.ts
+ * Where each pen sits in OKLCH, measured from the earlier hand-tuned palettes
  * and widened a little. The package tops carry the most colour; the linework is a dark,
  * barely tinted ink. Shadows are dark, just above the linework, so hatching reads
  * as shade, not as a thing; copper and silkscreen sit in the middle.

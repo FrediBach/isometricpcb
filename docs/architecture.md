@@ -40,7 +40,7 @@ App.tsx ── settings ──► Renderer ── Job ──► boardScene()   r
 
 The review URL passes the circuit-art option to the drawing worker. `strokes.ts` thins the image mask to paths on the component grid. `circuits.ts` fits parts and required connections from `recipes.ts` before the usual zone placement fills the remaining space. A candidate must fit as a unit, including its projected height and copper. The router joins each accepted pad pair on one net, records paired vias for hidden segments and uses remaining ports for optional links. The Plan overlay draws the visible segments.
 
-One intermediate render measures tone with the Classic pens and the pour hidden. It guides a bounded pass of smaller connected stages. Finishing pour stays in contiguous areas with a limit on density and its area integral. The preview caches this finished board across pour and palette changes.
+One intermediate render measures tone with the reference pens and the pour hidden. It guides a bounded pass of smaller connected stages. Finishing pour stays in contiguous areas with a limit on density and its area integral. The preview caches this finished board across pour and palette changes.
 
 ## Module map
 

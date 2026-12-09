@@ -1,7 +1,7 @@
 /**
  * Calibration: the tone each zone lays down at its emptiest and fullest, measured by drawing
  * boards that are all one zone and averaging the ink over their middle, seen from afar, with
- * the Classic pens on white paper. Writes `src/materials.ts`'s table.
+ * the reference pens on white paper. Writes `src/materials.ts`'s table.
  */
 import { Camera } from '@/camera';
 import { ZONES } from '@/board';
