@@ -11,14 +11,14 @@ import { TARGET_CELL, DARKEST } from '@/image-read';
 import { render } from '@/render';
 import { layout } from '@/scene';
 import { pourFor } from '@/zones';
-import { DEFAULT_SETTINGS, LINEWORK, type Settings } from '@/settings';
+import { REFERENCE_SETTINGS, LINEWORK, type Settings } from '@/settings';
 import type { Picture } from '@/picture';
 
 const grey: Picture = { id: 'calibration-grey', name: 'Grey', w: 8, h: 8, rgba: new Uint8ClampedArray(8 * 8 * 4).fill(128) };
 
 /** The tone a board of one zone at one fill comes out at, 0 the darkest a board gets, 1 paper. */
 export function measure(zone: number, fill: number, zoom: number, seed = 1, more: Partial<Settings> = {}): number {
-  const set: Settings = { ...structuredClone(DEFAULT_SETTINGS), zoom, seed, image: grey.id, ...more };
+  const set: Settings = { ...structuredClone(REFERENCE_SETTINGS), zoom, seed, image: grey.id, ...more };
   const cam = new Camera(set);
   const target = readImage(grey, set, cam.rect);
   const board = layout(cam, target, set, undefined, (plan) => {

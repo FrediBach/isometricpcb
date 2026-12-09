@@ -9,7 +9,7 @@ import { boardSize } from '@/board';
 import { pictureMap } from '@/image-map';
 import { render } from '@/render';
 import { boardScene } from '@/scene';
-import { DEFAULT_SETTINGS, type Settings } from '@/settings';
+import { REFERENCE_SETTINGS, type Settings } from '@/settings';
 import { PICTURES } from '../support/pictures';
 import { LOGO } from '../support/art';
 
@@ -62,7 +62,7 @@ const square = `<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`;
 
 describe('on the board', () => {
   const pic = PICTURES.landscape();
-  const set: Settings = { ...structuredClone(DEFAULT_SETTINGS), image: pic.id, imageName: pic.name, art: '0123456789abcdef', artX: 0.3, artY: 0.4, artSize: 0.3 };
+  const set: Settings = { ...structuredClone(REFERENCE_SETTINGS), image: pic.id, imageName: pic.name, art: '0123456789abcdef', artX: 0.3, artY: 0.4, artSize: 0.3 };
   const cam = new Camera(set);
   const size = boardSize(cam, set, pic.w / pic.h);
   const map = pictureMap(cam, set, pic, size);
@@ -97,7 +97,7 @@ describe.each([
 ])('a board laid out round art in %s', (_name, more) => {
   const pic = PICTURES.landscape();
   const art: ArtSource = { id: '0123456789abcdef', geometry: readSvg(LOGO) };
-  const set: Settings = { ...structuredClone(DEFAULT_SETTINGS), image: pic.id, imageName: pic.name, art: art.id, artX: 0.45, artY: 0.5, artSize: 0.5, density: 1, routing: 2, ...more };
+  const set: Settings = { ...structuredClone(REFERENCE_SETTINGS), image: pic.id, imageName: pic.name, art: art.id, artX: 0.45, artY: 0.5, artSize: 0.5, density: 1, routing: 2, ...more };
   const scene = boardScene(pic, set, undefined, false, art);
   const { board } = scene;
   const keep = board.art!.keep;

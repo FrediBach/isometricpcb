@@ -5,7 +5,7 @@ import { render } from '@/render';
 import { polylineLength } from '@/plot';
 import { planDrawing } from '@/panels';
 import { boardScene } from '@/scene';
-import { DEFAULT_SETTINGS } from '@/settings';
+import { REFERENCE_SETTINGS } from '@/settings';
 import { fixturePicture } from '../support/pictures';
 import { partCounts } from '@/part-mix';
 import { strokePaths } from '@/strokes';
@@ -85,7 +85,7 @@ test('the centreline preserves a paper opening', () => {
 
 test('pour and pen changes preserve the actual assemblies', () => {
   const pic = fixturePicture('typographic-art'),
-    set = { ...DEFAULT_SETTINGS, zoom: 4.55, bearing: 0, tilt: 70 };
+    set = { ...REFERENCE_SETTINGS, zoom: 4.55, bearing: 0, tilt: 70 };
   const scene = boardScene(pic, set, undefined, true);
   const svg = () => planDrawing(render(scene).pens, set, scene.cam.layout).svg;
   const before = svg();
@@ -103,7 +103,7 @@ test('pour and pen changes preserve the actual assemblies', () => {
 
 test.each([false, true])('size exclusions apply across the complete board (circuits %s)', (circuits) => {
   const pic = fixturePicture('typographic-art');
-  const set = { ...DEFAULT_SETTINGS, bearing: 0, tilt: 70, smallParts: 0, largeParts: 0 };
+  const set = { ...REFERENCE_SETTINGS, bearing: 0, tilt: 70, smallParts: 0, largeParts: 0 };
   const board = boardScene(pic, set, undefined, circuits).board;
   const [small, medium, large] = partCounts(board.parts);
   expect([small, large]).toEqual([0, 0]);
@@ -117,7 +117,7 @@ test.each([false, true])('size exclusions apply across the complete board (circu
 test('extra routing increases visible trace length on the astronaut', () => {
   const pic = fixturePicture('astronaut');
   const visibleLength = (routing: number) => {
-    const scene = boardScene(pic, { ...DEFAULT_SETTINGS, routing }, undefined, true);
+    const scene = boardScene(pic, { ...REFERENCE_SETTINGS, routing }, undefined, true);
     const tally = new Map<string, number[][]>();
     render(scene, undefined, tally);
     return (tally.get('traces') ?? []).reduce((mm, line) => mm + polylineLength(line), 0);
@@ -127,7 +127,7 @@ test('extra routing increases visible trace length on the astronaut', () => {
 
 test.each([false, true])('long routing crosses distant board regions (circuits %s)', (circuits) => {
   const pic = fixturePicture('astronaut');
-  const spans = (routing: number) => boardScene(pic, { ...DEFAULT_SETTINGS, routing }, undefined, circuits).board.traces.map(({ pts }) =>
+  const spans = (routing: number) => boardScene(pic, { ...REFERENCE_SETTINGS, routing }, undefined, circuits).board.traces.map(({ pts }) =>
     Math.hypot(pts[pts.length - 2] - pts[0], pts[pts.length - 1] - pts[1]));
   const before = spans(4), after = spans(12);
   expect(Math.max(...after)).toBeGreaterThan(Math.max(...before) * 1.2);
@@ -137,7 +137,7 @@ test.each([false, true])('long routing crosses distant board regions (circuits %
 test('classic through-hole lettering keeps pad connections visible at print size', () => {
   const pic = fixturePicture('typographic-art');
   const set = {
-    ...DEFAULT_SETTINGS, seed: 66685, era: 1, zoom: 1, bearing: 0, tilt: 70, boardEdge: false,
+    ...REFERENCE_SETTINGS, seed: 66685, era: 1, zoom: 1, bearing: 0, tilt: 70, boardEdge: false,
     imageLight: -0.2, imageHatching: 0.06, imagePreserveSpace: true, likeness: 1,
     heightScale: 1.05, density: 1, smallParts: 2, mediumParts: 1.6, largeParts: 0.25,
     routing: 12, contours: 1, blockSize: 0.95, pour: false, detail: 0.85, humanize: 0.2,

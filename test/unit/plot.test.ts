@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { bedSize, DEFAULT_SETUP, gcodeFile, layersOf, machine, type PlotterSetup } from '@/gcode';
 import { join, order, pathData, plan, recolor, toSvg } from '@/plot';
-import { DEFAULT_SETTINGS, PEN_COUNT, type Settings } from '@/settings';
+import { REFERENCE_SETTINGS, PEN_COUNT, type Settings } from '@/settings';
 
-const set: Settings = structuredClone(DEFAULT_SETTINGS);
+const set: Settings = structuredClone(REFERENCE_SETTINGS);
 const empty = () => Array.from({ length: PEN_COUNT }, () => [] as number[][]);
 
 describe('join', () => {

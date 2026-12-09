@@ -6,12 +6,12 @@ import { describe, expect, test } from 'vitest';
 import type { Board } from '@/board';
 import { footprint } from '@/footprints';
 import { boardScene } from '@/scene';
-import { DEFAULT_SETTINGS, type Settings } from '@/settings';
+import { DEFAULT_SETTINGS, REFERENCE_SETTINGS, type Settings } from '@/settings';
 import { newMask } from '@/image-masks';
 import { newPin } from '@/image-pins';
 import { fixturePicture, PICTURES } from '../support/pictures';
 
-const set = (pic: { id: string; name: string }, more: Partial<Settings> = {}): Settings => ({ ...structuredClone(DEFAULT_SETTINGS), image: pic.id, imageName: pic.name, ...more });
+const set = (pic: { id: string; name: string }, more: Partial<Settings> = {}): Settings => ({ ...structuredClone(REFERENCE_SETTINGS), image: pic.id, imageName: pic.name, ...more });
 
 /** Masks and pins of every stage: a dense through-hole patch, a power block, parts, connectors, a hole and a seed. */
 const STEERED: Partial<Settings> = {
@@ -30,8 +30,13 @@ const STEERED: Partial<Settings> = {
   ],
 };
 
+/** The app's own defaults, so a new drawing keeps the rules too. */
+const { image: _image, imageName: _imageName, ...APP } = DEFAULT_SETTINGS;
+
 const CASES: [string, () => ReturnType<typeof fixturePicture>, Partial<Settings>][] = [
   ['astronaut', () => fixturePicture('astronaut'), {}],
+  ['astronaut, app defaults', () => fixturePicture('astronaut'), APP],
+  ['landscape, app defaults', PICTURES.landscape, APP],
   ['astronaut, long routing', () => fixturePicture('astronaut'), { routing: 12 }],
   ['gradient', PICTURES.gradient, { bearing: 0 }],
   ['disc, through-hole', PICTURES.disc, { era: 1, zoom: 3 }],

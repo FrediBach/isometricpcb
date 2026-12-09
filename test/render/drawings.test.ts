@@ -15,7 +15,7 @@ import { planDrawing } from '@/panels';
 import type { Picture } from '@/picture';
 import { render } from '@/render';
 import { boardScene } from '@/scene';
-import { DEFAULT_SETTINGS, PEN_NAMES, type Settings } from '@/settings';
+import { REFERENCE_SETTINGS, PEN_NAMES, type Settings } from '@/settings';
 import { newMask } from '@/image-masks';
 import { newPin } from '@/image-pins';
 import { pinClock } from '../support/clock';
@@ -57,7 +57,7 @@ type Sheet = { svg: string; pens: number[][][]; sheet: [number, number]; likenes
 
 function draw(c: Case): Sheet {
   const pic = c.picture();
-  const set: Settings = { ...structuredClone(DEFAULT_SETTINGS), image: pic.id, imageName: pic.name, ...c.more };
+  const set: Settings = { ...structuredClone(REFERENCE_SETTINGS), image: pic.id, imageName: pic.name, ...c.more };
   const art = c.art ? { id: 'a0a0a0a0a0a0a0a0', geometry: readSvg(c.art) } : undefined;
   const scene = boardScene(pic, art ? { ...set, art: art.id } : set, undefined, c.circuits, art);
   const tally = new Map<string, number[][]>();

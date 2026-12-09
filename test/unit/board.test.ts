@@ -4,9 +4,9 @@ import { Camera } from '@/camera';
 import { CHIPS, GULLS, footprint } from '@/footprints';
 import { ringArea } from '@/geo';
 import { model } from '@/models';
-import { DEFAULT_SETTINGS, type Settings } from '@/settings';
+import { REFERENCE_SETTINGS, type Settings } from '@/settings';
 
-const set = (more: Partial<Settings> = {}): Settings => ({ ...structuredClone(DEFAULT_SETTINGS), ...more });
+const set = (more: Partial<Settings> = {}): Settings => ({ ...structuredClone(REFERENCE_SETTINGS), ...more });
 
 describe('the board fits the sheet', () => {
   test.each([

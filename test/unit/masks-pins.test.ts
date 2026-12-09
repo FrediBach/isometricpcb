@@ -11,7 +11,7 @@ import { MaskField, masksKey, newMask, validMasks, type ImageMask } from '@/imag
 import { newPin, pinsKey, placePins, validPins, type ImagePin } from '@/image-pins';
 import { tintPicture } from '@/image-tint';
 import { boardAspect, boardScene } from '@/scene';
-import { DEFAULT_SETTINGS, type Settings } from '@/settings';
+import { REFERENCE_SETTINGS, type Settings } from '@/settings';
 import { PICTURES } from '../support/pictures';
 
 const SAME: Affine = [1, 0, 0, 1, 0, 0];
@@ -50,7 +50,7 @@ describe('links', () => {
 });
 
 describe('mask field', () => {
-  const set: Settings = structuredClone(DEFAULT_SETTINGS);
+  const set: Settings = structuredClone(REFERENCE_SETTINGS);
   const grid = { x0: 0, y0: 0, cell: 1, W: 100, H: 100 };
 
   test('a mask sets its value inside and leaves the drawing’s outside', () => {
@@ -108,7 +108,7 @@ describe('pins on a board', () => {
     { ...newPin('logic', [], 0.7, 0.7), id: 'p4' },
     { ...newPin('display', [], 0.5, 0.5), id: 'p5', off: true },
   ];
-  const set: Settings = { ...structuredClone(DEFAULT_SETTINGS), image: pic.id, imageName: pic.name, imagePins: pins };
+  const set: Settings = { ...structuredClone(REFERENCE_SETTINGS), image: pic.id, imageName: pic.name, imagePins: pins };
   const { board } = boardScene(pic, set);
   const cam = new Camera(set);
   const placed = placePins(pins, pictureMap(cam, set, pic, boardSize(cam, set, boardAspect(pic))));

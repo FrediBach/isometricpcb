@@ -3,9 +3,9 @@ import { Camera } from '@/camera';
 import { layersOf } from '@/gcode';
 import { clipToRects, layout, panelAt, panelCount, panelOrigin, panelSvg, planDrawing, trimToPanels } from '@/panels';
 import { toSvg } from '@/plot';
-import { DEFAULT_SETTINGS, PEN_COUNT, type Settings } from '@/settings';
+import { REFERENCE_SETTINGS, PEN_COUNT, type Settings } from '@/settings';
 
-const set: Settings = { ...structuredClone(DEFAULT_SETTINGS), sheet: 'a4', landscape: true, panelCols: 3, panelRows: 2, panelGap: 30 };
+const set: Settings = { ...structuredClone(REFERENCE_SETTINGS), sheet: 'a4', landscape: true, panelCols: 3, panelRows: 2, panelGap: 30 };
 const empty = () => Array.from({ length: PEN_COUNT }, () => [] as number[][]);
 
 describe('layout', () => {
@@ -23,7 +23,7 @@ describe('layout', () => {
     const one = layout({ ...set, panelCols: 1, panelRows: 1 });
     expect(one.gap).toBe(0);
     expect(one.wall).toEqual([297, 210]);
-    const a = new Camera({ ...DEFAULT_SETTINGS });
+    const a = new Camera({ ...REFERENCE_SETTINGS });
     expect(a.panels).toEqual([a.rect]);
     expect(a.sheet).toEqual([420, 297]);
   });

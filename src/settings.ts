@@ -169,7 +169,11 @@ export const TOPS = 3;
 export const LINEWORK = 4;
 export const PEN_COUNT = PEN_NAMES.length;
 
-export const DEFAULT_SETTINGS: Settings = {
+/**
+ * Fixed settings the goldens, the unit tests and the calibration lab start from, and the pens and
+ * sun the layout measures tone with. They stay put when the app's defaults change.
+ */
+export const REFERENCE_SETTINGS: Settings = {
   image: '',
   imageName: '',
   imageCreator: '',
@@ -250,6 +254,41 @@ export const DEFAULT_SETTINGS: Settings = {
   speed: 40,
 
   seed: 1,
+};
+
+/** What a new drawing starts from, and what Reset to defaults returns to. */
+export const DEFAULT_SETTINGS: Settings = {
+  ...REFERENCE_SETTINGS,
+  imageLight: 0.4,
+  imageContrast: 1.7,
+  imageHatching: 0.15,
+  likeness: 0.14,
+  artX: 0.3525,
+  artY: 0.3829,
+  artSize: 0.18,
+  artFill: false,
+  zoom: 1,
+  bearing: 180,
+  tilt: 70,
+  heightScale: 0.75,
+  boardEdge: false,
+  era: 0.34,
+  density: 1,
+  smallParts: 2,
+  mediumParts: 2,
+  largeParts: 0.7,
+  routing: 12,
+  contours: 1,
+  buses: 1,
+  traceWidth: 2,
+  bundling: 1,
+  blockSize: 1.68,
+  pour: false,
+  detail: 0.95,
+  humanize: 0.19,
+  sunAngle: 57,
+  sunHeight: 56,
+  pens: [...PALETTES[3].pens],
 };
 
 /** Sheet millimetres per board millimetre. */

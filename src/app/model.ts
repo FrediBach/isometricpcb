@@ -1,4 +1,3 @@
-import { PALETTES } from '../palettes';
 import { DEFAULT_SETTINGS, LAYERS, PEN_COUNT, SHEETS, type Settings } from '../settings';
 import { PANEL_GAP_MAX, PANELS_MAX } from '../panels';
 import { validMasks } from '../image-masks';
@@ -59,7 +58,7 @@ export function validate(raw: Settings): Settings {
   s.panelCols = Math.round(s.panelCols);
   s.panelRows = Math.round(s.panelRows);
   s.seed = Number.isInteger(s.seed) && s.seed > 0 ? s.seed : d.seed;
-  s.pens = Array.isArray(s.pens) && s.pens.length === PEN_COUNT && s.pens.every((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)) ? ([...s.pens] as Settings['pens']) : [...PALETTES[0].pens];
+  s.pens = Array.isArray(s.pens) && s.pens.length === PEN_COUNT && s.pens.every((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)) ? ([...s.pens] as Settings['pens']) : [...d.pens];
   s.layerPens = Object.fromEntries(Object.entries(s.layerPens ?? {}).filter(([key, value]) => Object.hasOwn(LAYERS, key) && Number.isInteger(value) && value >= 0 && value < PEN_COUNT));
   if (typeof s.background !== 'string' || !/^#[0-9a-f]{6}$/i.test(s.background)) s.background = d.background;
   s.imageMasks = validMasks(s.imageMasks);

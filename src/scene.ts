@@ -14,7 +14,7 @@ import type { Grid } from './image-tone';
 import type { Picture } from './picture';
 import { place, type Placement } from './place';
 import { route, type Flow } from './route';
-import { boardName, DEFAULT_SETTINGS, type Settings } from './settings';
+import { boardName, REFERENCE_SETTINGS, type Settings } from './settings';
 import { silkscreen } from './silk';
 import { render } from './render';
 import { drawnTone, retune } from './tune';
@@ -83,7 +83,7 @@ export function boardScene(pic: Picture, set: Settings, note: (text: string) => 
     note('Reading the image');
     const lay = set.boardEdge ? onBoard(cam, pic, size, set) : undefined;
     const varied = readMasks ? (g: Grid) => new MaskField(set.imageMasks, set, g, map.toPicture, pic) : undefined;
-    read = { key: lookKey, target: readImage(source, { ...layoutSet, pens: DEFAULT_SETTINGS.pens, customBackground: false }, cam.rect, lay, varied) };
+    read = { key: lookKey, target: readImage(source, { ...layoutSet, pens: REFERENCE_SETTINGS.pens, customBackground: false }, cam.rect, lay, varied) };
   }
   const target = read.target;
   const masks = maskFields(set, pic, map, size, target, lookKey);
@@ -166,7 +166,7 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
   const flow = flowOf(cam, target, plan);
   const canonical = circuits
     ? {
-        pens: DEFAULT_SETTINGS.pens,
+        pens: REFERENCE_SETTINGS.pens,
         mono: false,
         customLayerPens: false,
         customBackground: false,
@@ -175,9 +175,9 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
         shadeWalls: true,
         leads: true,
         silkscreen: true,
-        sunAngle: DEFAULT_SETTINGS.sunAngle,
-        sunHeight: DEFAULT_SETTINGS.sunHeight,
-        imageHatching: DEFAULT_SETTINGS.imageHatching,
+        sunAngle: REFERENCE_SETTINGS.sunAngle,
+        sunHeight: REFERENCE_SETTINGS.sunHeight,
+        imageHatching: REFERENCE_SETTINGS.imageHatching,
       }
     : {};
   const quiet: Settings = { ...set, ...canonical, frame: false, marginalia: false, humanize: 0, imagePreserveSpace: false };
