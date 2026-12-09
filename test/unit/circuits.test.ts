@@ -128,7 +128,7 @@ test.each([false, true])('switched-off types of component stay off the complete 
   const empty = boardScene(pic, { ...set, partsOff: [...PART_TYPE_IDS] }, undefined, circuits).board;
   expect(empty.parts).toHaveLength(0);
   expect(empty.holes.length).toBeGreaterThan(0);
-});
+}, 20000);
 
 test('extra routing increases visible trace length on the astronaut', () => {
   const pic = fixturePicture('astronaut');

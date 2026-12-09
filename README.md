@@ -26,7 +26,7 @@ The connected-circuit preview is available at `/?circuits=1`. Its Plan view show
 | Connectors | USB-C, USB-A, RJ45 with its latch and LED windows, barrel jacks, JST in top- and side-entry housings, screw terminals, SD card slots, eight-contact flat-flex cable connectors with locking latches, pin headers in one or two rows with their pins standing up, and female socket strips, right-angle push buttons with their plungers out over the edge; edge sockets face outwards. Miniature coaxial sockets face up from the ground plane |
 | Through-hole (Technology) | DIP chips with their notch and legs, in sockets or locked in a ZIF socket under its lever, 3 and 5 mm LEDs with a domed lens and a flat on the flange, flat-faced TO-92 transistors and TO-18 metal cans, axial resistors with colour bands, black moulded rectifiers and glass signal diodes with their cathode bands, radial electrolytics with their sleeve stripe, ceramic discs, boxed film capacitors, upright loop test points, panel potentiometers with a knurled shaft or a knob, miniature toggle switches with a leaning bat, coin cell holders on drilled pins, AA and 18650 battery holders with the cell and its spring |
 
-**Copper.** Traces routed octilinearly on a fine grid, drawn as one line or, where they are wide enough on paper, as two edges joined into one outline; pads and vias as rings with their drill; traces that bundle into channels, neck down at close pins and can turn on arcs instead of 45° corners; meanders that tune bus lines to equal length; optional teardrops; buses of parallel traces between staggered rows of vias; fan-outs with dog-bone vias; ground pour hatched with clearance round every pad, trace and via, and stitched with vias.
+**Copper.** Traces routed octilinearly on a fine grid, drawn as one line or, where they are wide enough on paper, as two edges joined into one outline; pads and vias as rings with their drill; traces that bundle into channels, neck down at close pins and can turn on arcs instead of 45° corners; meanders that tune bus lines to equal length; optional teardrops; buses of parallel traces between staggered rows of vias; fan-outs with dog-bone vias; ground pour as outlined, hatched planes of three weights with clearance round every pad, trace and via, and stitched with vias.
 
 **Board art.** Your own SVG (a logo, a signature, an easter egg) laid into the copper or the silkscreen as graphics, wired to nothing: dark shapes lay solid copper or ink, light shapes painted over them cut it away, and the board is placed and routed round it.
 
@@ -79,6 +79,7 @@ Read [AGENTS.md](AGENTS.md) and [docs/](docs/README.md) before changing the draw
 | `src/route.ts` | Octilinear routing, vias, buses |
 | `src/silk.ts` | Silkscreen outlines, designators, the board's name |
 | `src/tune.ts` | Measuring the drawing and tuning the pour |
+| `src/pour.ts` | The pour's planes, their outlines and hatch angles |
 | `src/render.ts` | Pass order of one drawing |
 | `src/models.ts`, `src/solid.ts` | The parts as solids; prisms, cylinders, shading, face hatching |
 | `src/raster.ts`, `src/camera.ts` | Depth buffer and hidden-line tracing; the orthographic camera |

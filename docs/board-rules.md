@@ -68,15 +68,16 @@ Patches smaller than their zone's least area are merged into the zone they borde
 
 ## Ground pour
 
-- Hatched copper at 33° on the sheet, from every other line to twice the usual, with 0.35 mm clearance round every pad, trace, via, hole and fiducial, and none under shadows.
-- Where it lies and how close comes from each cell's pour value: the pour blocks start with it, the darker blocks get it round their parts where they're dark, and tuning moves it towards the picture ([likeness.md](likeness.md)). Lines come and go one at a time, so the pour has no hard edge.
+- Copper planes, as a real board pours them: each plane is outlined and hatched inside, with a clearance round every pad (rounded corners), trace, teardrop, via, hole, fiducial and board art, and no hatching under shadows. The clearance is 0.35 mm, opened out where it would come to less than two thirds of a hatch spacing on paper, so the gap stays visible.
+- A plane comes in three weights: every other line, every line, and every line crosshatched. The hatch runs 22.5° off the traces' eight directions on the board, whichever of those lies farthest from the shadows' angle on the sheet; the crosshatch turns it by a right angle on the board.
+- Where it lies and how heavy comes from each cell's pour value: the pour blocks start with it, the darker blocks get it round their parts where they're dark, and tuning moves it towards the picture ([likeness.md](likeness.md)). Picture detail finer than a cell makes it heavier where the picture is darker than the zone and lighter where it is paler, and the palest picture clears it. Each weight's zones are traced, straightened and snapped to the eight directions, rims too narrow for a heavier plane fall to the next weight, and zones and islands too small to read are dropped. Where two weights meet, a clearance gap separates them, as between two planes. Necks narrower than about one hatch spacing are cut, and slivers left between pads are dropped (`src/pour.ts`).
 
 ## Board art
 
 - An SVG laid into the copper or the silkscreen as graphics, as designers add logos and easter eggs to real boards. Nothing is wired to it.
 - Its place and size follow the picture (`artX`, `artY`, `artSize` of the shorter side of the picture that shows), turned by `artTurn`; strokes keep the SVG's widths times `artLine`, never thinner than 0.12 mm.
 - Dark paint lays copper or ink; light paint painted over it cuts it away again, so knockouts read as they do in the SVG. Fills are hatched closely as solid copper or ink (Solid fills), or only outlined.
-- Its dark shapes, grown by 0.5 mm, are ground no part, mounting hole, trace, via or lettering may use; the pour keeps its 0.35 mm clearance round it. A corner it claims gets no mounting hole. Parts may still stand inside its open shapes.
+- Its dark shapes, grown by 0.5 mm, are ground no part, mounting hole, trace, via or lettering may use; the pour keeps its clearance round it. A corner it claims gets no mounting hole. Parts may still stand inside its open shapes.
 
 ## Silkscreen
 

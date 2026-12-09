@@ -3,8 +3,7 @@
  * then shadows, then the lines, from the board's surface (pour, copper, silkscreen) up to the
  * parts standing on it. See docs/render-pipeline.md.
  */
-import { boardOutline, cellAt, type Board, type Text } from './board';
-import type { Camera } from './camera';
+import { boardOutline, type Board, type Text } from './board';
 import type { StageProgress } from './app/stages';
 import { ImageHatching } from './image-hatching';
 import { ImageSpace } from './image-space';
@@ -15,11 +14,12 @@ import { frame, marginalia } from './marginalia';
 import { model } from './models';
 import { panelOrigin, trimToPanels } from './panels';
 import { Paper, type Test } from './raster';
-import { ringArea, pointInRing } from './geo';
+import { ringArea, pointInRing, strokeRings } from './geo';
 import { COPPER, LINEWORK, SHADOWS, SILK, layerPen, sunBearing, type LayerId } from './settings';
 import type { Scene } from './scene';
 import { circle, newSolid, prism, segments, type Build, type Solid } from './solid';
 import { PART_KEYS } from './image-masks';
+import { BAND_DENSITY, bandAt, pourAngles, pourClearance, pourPlanes, traceOutlines } from './pour';
 import type { BoardArt } from './art';
 
 export type Counts = { parts: number; pads: number; traces: number; vias: number };
@@ -168,12 +168,20 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
   onStage({ stage: 'lines', note: 'Copper and silkscreen' });
   const onBoard = (x: number, y: number) => paper.on(M.board, x, y);
   if (set.shadows) withPen('shadows', () => castShadows(paper, M, hatching));
-  const pourAt = local?.varies('pour') ? (sx: number, sy: number) => {
-    const [x, y] = cam.ground(sx, sy);
-    return local.on('pour', x, y);
-  } : () => true;
   if (anywhere('pour')) withPen('pour', () => {
-    paper.hatchGround(COPPER, 33, cam.gap(POUR_MM), (x, y) => !paper.on(M.clear, x, y) && !paper.on(M.shadow, x, y) && onBoard(x, y) && pourAt(x, y), new PourTone(cam, plan));
+    // The pour's own keep-out: the copper's clearance with round corners, opened out where it would close up on paper.
+    const keep = pourKeepOut(B, board, drops, pourClearance(cam, CLEARANCE));
+    const spacing = cam.gap(POUR_MM);
+    const on = local?.varies('pour') ? (x: number, y: number) => local.on('pour', x, y) : undefined;
+    const planes = pourPlanes(paper, plan, M.inner, keep, spacing, pourClearance(cam, CLEARANCE), target, on);
+    const band = (x: number, y: number) => bandAt(planes, x, y);
+    const [along, across] = pourAngles(cam);
+    // Even hatching across each plane, none under shadows; the darkest band crossed.
+    paper.hatchGround(COPPER, along, spacing, (x, y) => band(x, y) > 0 && !paper.on(M.shadow, x, y), { at: (x, y) => BAND_DENSITY[band(x, y)], minGap: Infinity });
+    paper.hatchGround(COPPER, across, spacing, (x, y) => band(x, y) === 3 && !paper.on(M.shadow, x, y));
+    paper.facet('edge', () => {
+      for (const l of traceOutlines(planes, planes.level)) paper.ground2(COPPER, l, paper.seen);
+    });
   });
   withPen('traces', () => {
     board.traces.forEach((t, i) => {
@@ -309,12 +317,12 @@ function artMask(paper: Paper, art: BoardArt, wide: (w: number) => boolean): Art
   return { mask, rings };
 }
 
-/** Rings that keep the pour and the silkscreen off the artwork's dark shapes, by the copper's clearance. */
-function artClearance(art: BoardArt): number[][] {
+/** Rings that keep the pour and the silkscreen off the artwork's dark shapes, by the copper's clearance or `c`. */
+function artClearance(art: BoardArt, c = CLEARANCE): number[][] {
   const out: number[][] = [];
   for (const s of art.shapes) {
-    if (s.fill === 'dark') for (const r of s.rings) out.push(r, ...strokeRings([...r, r[0], r[1]], CLEARANCE));
-    if (s.stroke === 'dark') for (const l of s.lines) out.push(...strokeRings(l, s.width / 2 + CLEARANCE));
+    if (s.fill === 'dark') for (const r of s.rings) out.push(r, ...strokeRings([...r, r[0], r[1]], c));
+    if (s.stroke === 'dark') for (const l of s.lines) out.push(...strokeRings(l, s.width / 2 + c));
   }
   return out;
 }
@@ -335,26 +343,30 @@ function drawArt(paper: Paper, art: BoardArt, M: ArtMask, onBoard: (x: number, y
   for (const s of art.shapes) if (s.stroke === 'dark' && !wide(s.width)) for (const l of s.lines) paper.line3(pen, flat(l), thin);
 }
 
-/** A plan's pour at a board position, read smoothly between cell centres; 0 off the plan. */
-function pourAt(plan: Board['plan'], x: number, y: number): number {
-  if (cellAt(plan, x, y) < 0) return 0;
-  const u = (x - plan.x0) / plan.cell - 0.5, v = (y - plan.y0) / plan.cell - 0.5;
-  const i = Math.max(0, Math.min(plan.W - 2, Math.floor(u))), j = Math.max(0, Math.min(plan.H - 2, Math.floor(v)));
-  const a = Math.max(0, Math.min(1, u - i)), b = Math.max(0, Math.min(1, v - j));
-  const f = (ii: number, jj: number) => plan.pour[Math.min(plan.H - 1, jj) * plan.W + Math.min(plan.W - 1, ii)];
-  return (f(i, j) * (1 - a) + f(i + 1, j) * a) * (1 - b) + (f(i, j + 1) * (1 - a) + f(i + 1, j + 1) * a) * b;
+/** Rings the pour keeps out of, `c` board mm round the copper, each to be filled on its own: round-cornered round pads, as a CAD tool clears them. */
+function pourKeepOut(B: Build, board: Board, drops: { ring: number[] }[], c: number): number[][] {
+  const out: number[][] = [];
+  const round = (x: number, y: number, r: number) => circle(x, y, r, Math.max(10, segments(B, r)));
+  for (const p of board.pads) out.push(p.round ? round(p.x, p.y, Math.max(p.hx, p.hy) + c) : roundBox(p.x, p.y, p.hx, p.hy, c, B));
+  for (const v of board.vias) out.push(round(v.x, v.y, v.d / 2 + c));
+  for (const h of board.holes) out.push(round(h.x, h.y, h.ring + c));
+  for (const t of board.traces) out.push(...strokeRings(t.pts, t.width / 2 + c));
+  for (const d of drops) out.push(d.ring, ...strokeRings([...d.ring, d.ring[0], d.ring[1]], c));
+  for (const [x, y] of board.fiducials) out.push(round(x, y, Math.max(1.5, 0.5 + c)));
+  if (board.art) out.push(...artClearance(board.art, c));
+  return out;
 }
 
-/** How close the pour's hatching runs at a sheet position: the plan's pour, between cell centres. Lines come and go one at a time, so it has no edge. */
-class PourTone {
-  readonly minGap: number;
-  constructor(private readonly cam: Camera, private readonly plan: Board['plan']) {
-    this.minGap = 1.3 * cam.nib;
+/** A box grown by `r` with round corners, counter-clockwise. */
+function roundBox(x: number, y: number, hx: number, hy: number, r: number, B: Build): number[] {
+  const n = Math.max(2, Math.ceil(segments(B, r) / 4));
+  const out: number[] = [];
+  const corners: [number, number, number][] = [[x + hx, y - hy, -Math.PI / 2], [x + hx, y + hy, 0], [x - hx, y + hy, Math.PI / 2], [x - hx, y - hy, Math.PI]];
+  for (const [cx, cy, a0] of corners) for (let k = 0; k <= n; k++) {
+    const a = a0 + (k / n) * (Math.PI / 2);
+    out.push(cx + r * Math.cos(a), cy + r * Math.sin(a));
   }
-  at(sx: number, sy: number): number {
-    const [x, y] = this.cam.ground(sx, sy);
-    return pourAt(this.plan, x, y);
-  }
+  return out;
 }
 
 /** A rectangle ring, counter-clockwise, from a centre and half sizes. */
@@ -382,54 +394,6 @@ function grow(r: number[], d: number): number[] {
 function flat(pts: number[]): number[] {
   const out: number[] = [];
   for (let i = 0; i < pts.length; i += 2) out.push(pts[i], pts[i + 1], 0);
-  return out;
-}
-
-/** A thick polyline as rings: a quad for each segment and an octagon at each joint. */
-export function strokeRings(p: number[], hw: number): number[][] {
-  const out: number[][] = [];
-  // Drop repeated points, so every stretch has a direction.
-  const q: number[] = [p[0], p[1]];
-  for (let i = 2; i < p.length; i += 2) if (Math.hypot(p[i] - q[q.length - 2], p[i + 1] - q[q.length - 1]) > 1e-6) q.push(p[i], p[i + 1]);
-  const n = q.length / 2;
-  out.push(circle(q[0], q[1], hw, 8));
-  if (n < 2) return out;
-  out.push(circle(q[n * 2 - 2], q[n * 2 - 1], hw, 8));
-  // Each stretch's left normal, hw long.
-  const nx: number[] = [], ny: number[] = [];
-  for (let i = 0; i < n - 1; i++) {
-    const dx = q[i * 2 + 2] - q[i * 2], dy = q[i * 2 + 3] - q[i * 2 + 1], l = Math.hypot(dx, dy);
-    nx.push((-dy / l) * hw);
-    ny.push((dx / l) * hw);
-  }
-  // At each corner, where the edges on either side meet, so that neighbouring stretches share
-  // their corner points and the outline runs on unbroken: a polygon's facets at the joins
-  // would leave ticks. Past a square corner, or where a stretch is too short to take the
-  // mitre, the stretches end square and a disc fills the join.
-  // Offsets at each corner, for the stretch ending there and the one starting there.
-  const ex: number[] = [], ey: number[] = [];
-  for (let i = 1; i < n - 1; i++) {
-    const ax = nx[i - 1], ay = ny[i - 1], bx = nx[i], by = ny[i];
-    const k = hw * hw + ax * bx + ay * by;
-    const back = Math.sqrt(Math.max(0, (hw * hw) / Math.max(k, 1e-9) * 2 - 1)) * hw;
-    const la = Math.hypot(q[i * 2] - q[i * 2 - 2], q[i * 2 + 1] - q[i * 2 - 1]), lb = Math.hypot(q[i * 2 + 2] - q[i * 2], q[i * 2 + 3] - q[i * 2 + 1]);
-    if (k < hw * hw * 0.45 || back * 2 > Math.min(la, lb)) {
-      ex.push(ax, bx);
-      ey.push(ay, by);
-      out.push(circle(q[i * 2], q[i * 2 + 1], hw, 12));
-      continue;
-    }
-    const m = (hw * hw) / k;
-    ex.push((ax + bx) * m, (ax + bx) * m);
-    ey.push((ay + by) * m, (ay + by) * m);
-  }
-  // Each stretch from its start's offsets to its end's.
-  for (let i = 0; i < n - 1; i++) {
-    const [sx, sy] = i === 0 ? [nx[0], ny[0]] : [ex[(i - 1) * 2 + 1], ey[(i - 1) * 2 + 1]];
-    const [fx, fy] = i === n - 2 ? [nx[i], ny[i]] : [ex[i * 2], ey[i * 2]];
-    const ax = q[i * 2], ay = q[i * 2 + 1], bx = q[i * 2 + 2], by = q[i * 2 + 3];
-    out.push([ax - sx, ay - sy, bx - fx, by - fy, bx + fx, by + fy, ax + sx, ay + sy]);
-  }
   return out;
 }
 

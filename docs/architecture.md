@@ -55,6 +55,7 @@ One intermediate render measures tone with the reference pens and the pour hidde
 | `silk.ts` | Outlines, designators, the board's name |
 | `art.ts` | Board art: reading an SVG, laying it on the board, the ground it keeps |
 | `tune.ts` | Measuring a drawing's tone and tuning the pour |
+| `pour.ts` | The pour's planes: weights from the plan and picture, traced zones, clearances, outlines, hatch angles |
 | `render.ts` | The pass order of one drawing; masks, shadows, copper, silkscreen, parts |
 | `models.ts` | Every kind of part as a solid |
 | `solid.ts` | Solids, prisms, cylinders, shaded sides, face hatching |

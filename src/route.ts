@@ -112,6 +112,11 @@ class Grid {
       }
     return true;
   }
+  /**
+   * Give cell c and the cells within `r` of it to `net`, or free them with net 0. A net takes only
+   * free cells: one it took from another net's trace, where clearances overlap by a necked pin,
+   * would let a later trace of its own run straight across that trace.
+   */
   mark(c: number, r: number, net: number): void {
     const i = c % this.W, j = (c - i) / this.W;
     for (let dj = -r; dj <= r; dj++)
@@ -119,7 +124,7 @@ class Grid {
         const ii = i + di, jj = j + dj;
         if (ii < 0 || jj < 0 || ii >= this.W || jj >= this.H) continue;
         const k = jj * this.W + ii;
-        if (this.owner[k] < 0 || this.owner[k] === net) continue;
+        if (this.owner[k] < 0 || this.owner[k] === net || (net !== 0 && this.owner[k] !== 0)) continue;
         this.log?.push(k, this.owner[k]);
         this.owner[k] = net;
       }

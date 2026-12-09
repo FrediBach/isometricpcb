@@ -28,7 +28,7 @@ The calibrated tone is what a block lays down on average; where it stands, besid
 
 1. draw the board (without margin, humanize or preserved space),
 2. measure its tone over the target's grid, blurred to 2.5 mm,
-3. move each plan cell's pour (0 to 2 times the usual hatch lines) by the miss over about 0.45 tone per unit of pour, more at higher Likeness,
+3. move each plan cell's pour (0 to 2; the planes break it into weights at 0.25, 0.75 and 1.5, see [board-rules.md](board-rules.md#ground-pour)) by the miss over about 0.45 tone per unit of pour, more at higher Likeness,
 4. even the pour out among neighbours of the same zone.
 
 `boardScene()` runs three passes. Parts stay where they are, so the board converges without jumping, and the pour fills in exactly where the parts left the drawing too light.
