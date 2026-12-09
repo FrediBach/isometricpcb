@@ -1,7 +1,8 @@
 /**
  * Routing: the traces and vias of the top layer, laid on a fine grid by an octilinear search,
  * the way boards are routed. Traces turn by 45° and never doubles back; they keep clear of
- * other nets, of part bodies and of the board's edge, and never cross. What gets wired follows
+ * other nets, of part bodies and of the board's edge, and never cross. A trace that can't get
+ * past may go under what blocks it, through a pair of vias, on a bottom layer never drawn. What gets wired follows
  * real boards: each decoupling capacitor to its chip's supply pin and a via to ground, buses
  * leaving a chip side by side and spreading to the parts and vias around it, buses between
  * facing sides of chips and connectors, pins fanned out to vias, and long buses down
@@ -30,6 +31,10 @@ const THROUGH_HOLE = new Set(['axial', 'disc', 'film', 'photoresistor', 'seven-s
 const TWO_ENDED = new Set(['chip', 'crystal', 'diode', 'can', 'coin']);
 const PASSIVE_PARTS = new Set(['chip', 'led-th', 'axial', 'disc', 'film', 'photoresistor', 'tantalum', 'tp', 'loop-tp']);
 const VIA: [number, number] = [0.6, 0.3];
+/** How far a trace may run under the board between its pair of vias, mm. */
+const HOP_REACH = 8;
+/** What going under the board costs a trace, as so many mm more of it on top. */
+const HOP_COST = 3;
 
 /** Where image lines run across the board: a unit direction and how clearly, per plan cell. */
 export type Flow = { dx: Float32Array; dy: Float32Array; strength: Float32Array };
@@ -51,7 +56,14 @@ class Grid {
   /** The direction a trace must head in to arrive on each pad cell, or -1 for any; how far off it may be, in eighths, in `bend`. */
   readonly entry: Int8Array;
   readonly bend: Int8Array;
-  /** While set, `mark` notes each cell it changes and its old owner here, so the change can be taken back. */
+  /**
+   * The bottom layer, never seen: which net owns each cell, or -1. Drilled pads and vias go
+   * through it, and so do the runs of traces that pass under the top through a pair of vias.
+   */
+  readonly under: Int32Array;
+  /** Cells inside a part's courtyard, where a trace going under the board puts no via. */
+  readonly yard: Uint8Array;
+  /** While set, `mark` and `markUnder` note each cell they change and its old owner here (a cell of the bottom layer as -1 - c), so the change can be taken back. */
   log: number[] | null = null;
   readonly parent: number[] = [0];
   private stamp: Int32Array;
@@ -67,6 +79,8 @@ class Grid {
     this.hug = new Float32Array(n);
     this.entry = new Int8Array(n).fill(-1);
     this.bend = new Int8Array(n);
+    this.under = new Int32Array(n);
+    this.yard = new Uint8Array(n);
     this.stamp = new Int32Array(n * 8);
     this.g = new Float32Array(n * 8);
     this.from = new Int32Array(n * 8);
@@ -110,6 +124,38 @@ class Grid {
         this.owner[k] = net;
       }
   }
+  /** Whether a run under the board may pass cell c and the cells within `r` of it, for net `net`. */
+  clearUnder(c: number, r: number, net: number): boolean {
+    const i = c % this.W, j = (c - i) / this.W;
+    for (let dj = -r; dj <= r; dj++)
+      for (let di = -r; di <= r; di++) {
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= this.W || jj >= this.H) return false;
+        const o = this.under[jj * this.W + ii];
+        if (o !== 0 && (o < 0 || this.root(o) !== net)) return false;
+      }
+    return true;
+  }
+  markUnder(c: number, r: number, net: number): void {
+    const i = c % this.W, j = (c - i) / this.W;
+    for (let dj = -r; dj <= r; dj++)
+      for (let di = -r; di <= r; di++) {
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= this.W || jj >= this.H) continue;
+        const k = jj * this.W + ii;
+        if (this.under[k] < 0 || this.under[k] === net) continue;
+        this.log?.push(-1 - k, this.under[k]);
+        this.under[k] = net;
+      }
+  }
+  /** Take back the changes noted in a log, last first. */
+  undo(log: number[]): void {
+    for (let k = log.length - 2; k >= 0; k -= 2) {
+      const c = log[k];
+      if (c >= 0) this.owner[c] = log[k + 1];
+      else this.under[-1 - c] = log[k + 1];
+    }
+  }
   /** Mark the cells a trace's width beside a laid path as good places for the next trace to run. */
   alongside(path: number[], r: number): void {
     if (!this.bundle) return;
@@ -128,9 +174,9 @@ class Grid {
       }
     }
   }
-  block(x0: number, y0: number, x1: number, y1: number, value = -1): void {
+  block(x0: number, y0: number, x1: number, y1: number, value = -1, layer: Int32Array | Uint8Array = this.owner): void {
     const i0 = Math.max(0, this.i(x0)), i1 = Math.min(this.W - 1, this.i(x1)), j0 = Math.max(0, this.j(y0)), j1 = Math.min(this.H - 1, this.j(y1));
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) this.owner[j * this.W + i] = value;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) layer[j * this.W + i] = value;
   }
 
   /**
@@ -140,9 +186,11 @@ class Grid {
    * wide trace necks down to leave or reach a pin between close neighbours. With `dir0` given,
    * the path leaves within `spread` eighths of it and takes no square turn in its first `escape`
    * cells, as a trace leaves a pad straight or at 45°. It arrives on a pad cell only heading the
-   * way `entry` asks.
+   * way `entry` asks. With `hop` given, the path may pass straight under what blocks its way, from
+   * a via to another at most `HOP_REACH` mm on, at that much more cost: two cells a hop apart in
+   * the path. The run under keeps clear of the bottom layer's copper.
    */
-  search(start: number, dir0: number, net: number, to: number, goal: [number, number], r: number, reach: number, budget = Infinity, neckA = 0, neckB = 0, escape = 0, spread = 0): number[] | null {
+  search(start: number, dir0: number, net: number, to: number, goal: [number, number], r: number, reach: number, budget = Infinity, neckA = 0, neckB = 0, escape = 0, spread = 0, hop = 0): number[] | null {
     const { W, H } = this;
     this.gen++;
     const gen = this.gen;
@@ -200,6 +248,12 @@ class Grid {
     }
     let expanded = 0;
     const limit = Math.min(budget, (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * 6);
+    const hopMax = Math.max(4, Math.round(HOP_REACH / this.p));
+    /** Whether a step onto cell nc, not the goal's, is barred. */
+    const barred = (nc: number) => {
+      const o = this.owner[nc];
+      return !(o > 0 && this.root(o) === to) && !this.open(nc, r, net, to);
+    };
     while (heap.length && expanded++ < limit) {
       const s = pop();
       const c = s >> 3, d = s & 7;
@@ -211,6 +265,30 @@ class Grid {
         return path.reverse();
       }
       const leaving = dir0 >= 0 && Math.max(Math.abs(i - si), Math.abs(j - sj)) < escape;
+      // Under what bars the way straight on, from a via here to one beyond it, as two-layer boards
+      // do: never by a pin, only on bare board outside courtyards where a via fits at both ends,
+      // and clear of the bottom's copper.
+      const i1 = i + DX[d], j1 = j + DY[d], i2 = i1 + DX[d], j2 = j1 + DY[d];
+      if (hop && !this.yard[c] && this.owner[c] === 0 && Math.max(Math.abs(i - si), Math.abs(j - sj)) > Math.max(2, escape, neckA) && i2 >= lo[0] && j2 >= lo[1] && i2 <= hi[0] && j2 <= hi[1] && (barred(j1 * W + i1) || barred(j2 * W + i2)) && this.open(c, 1, net, to) && this.clearUnder(c, 1, net)) {
+        const diag = DX[d] !== 0 && DY[d] !== 0;
+        for (let k = 1, kMax = diag ? Math.round(hopMax / Math.SQRT2) : hopMax; k <= kMax; k++) {
+          const mi = i + k * DX[d], mj = j + k * DY[d];
+          if (mi < lo[0] || mj < lo[1] || mi > hi[0] || mj > hi[1]) break;
+          const mc = mj * W + mi;
+          if (k >= 3 && !this.yard[mc] && this.owner[mc] === 0 && this.open(mc, 1, net, to) && this.clearUnder(mc, 1, net)) {
+            const ns = mc * 8 + d, ng = gs + hop + k * (diag ? 1.414 : 1);
+            if (this.stamp[ns] !== gen || this.g[ns] > ng) {
+              this.stamp[ns] = gen;
+              this.g[ns] = ng;
+              this.from[ns] = s;
+              push(ns, ng + h(mi, mj));
+            }
+            break;
+          }
+          // The run under passes this cell, and a diagonal run both corners it cuts.
+          if (!this.clearUnder(mc, r, net) || (diag && (!this.clearUnder(mj * W + mi - DX[d], 0, net) || !this.clearUnder((mj - DY[d]) * W + mi, 0, net)))) break;
+        }
+      }
       for (let t = -2; t <= 2; t++) {
         if (leaving && (t === 2 || t === -2)) continue;
         const nd = (d + t + 8) & 7;
@@ -345,9 +423,13 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   grid.block(-hw, hh - edge, hw, hh);
   grid.block(-hw, -hh, -hw + edge, hh);
   grid.block(hw - edge, -hh, hw, hh);
-  for (const h of holes) grid.block(h.x - h.ring - 0.5, h.y - h.ring - 0.5, h.x + h.ring + 0.5, h.y + h.ring + 0.5);
+  for (const h of holes)
+    for (const layer of [grid.owner, grid.under]) grid.block(h.x - h.ring - 0.5, h.y - h.ring - 0.5, h.x + h.ring + 0.5, h.y + h.ring + 0.5, -1, layer);
   // Part bodies, then each pad as a net of its own.
-  for (const part of parts) grid.block(part.x - part.cx + 0.25, part.y - part.cy + 0.25, part.x + part.cx - 0.25, part.y + part.cy - 0.25);
+  for (const part of parts) {
+    grid.block(part.x - part.cx + 0.25, part.y - part.cy + 0.25, part.x + part.cx - 0.25, part.y + part.cy - 0.25);
+    grid.block(part.x - part.cx, part.y - part.cy, part.x + part.cx, part.y + part.cy, 1, grid.yard);
+  }
   const padNet = pads.map(() => grid.net());
   const padCells: number[][] = pads.map(() => []);
   pads.forEach((pad, k) => {
@@ -427,6 +509,10 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   // The body stays blocked. Copper is committed only when the subsequent search succeeds.
   const drilled = (part: Part) => THROUGH_HOLE.has(part.kind) || (part.kind === 'coin' && part.size[0] === 1) || (part.kind === 'crystal' && part.size[3] >= 2);
   const through = set.era > 0 && set.routing > 1 && parts.some(drilled);
+  // Drilled pads go through the board, its bottom layer too.
+  pads.forEach((pad, k) => {
+    if (drilled(parts[pad.part])) for (const c of padCells[k]) grid.markUnder(c, 1, padNet[k]);
+  });
   if (through || keepClear || set.routing > 4)
     for (const pad of pads) {
       const part = parts[pad.part];
@@ -511,16 +597,17 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   /** How many cells a wide trace runs thin by a pin, and how thin: the widest that needs no clearance. */
   const neck = (r: number) => (r > 0 ? Math.max(2, Math.ceil(0.8 / p)) : 0);
   const thin = Math.min(0.44, Math.max(0.15, p - 0.05));
+  const hopCost = HOP_COST / p;
   /**
    * Lay a path from pad to pad or via, necked down to a thin trace (or `wa` and `wb` wide) where
    * it is within `na` cells of where it starts or `nb` of its goal. The index of its main trace, or -1.
    */
-  const layNecked = (path: number[], net: number, width: number, r: number, na: number, nb: number, from: [number, number], to: [number, number], wa = thin, wb = thin): number => {
+  const layNecked = (path: number[], net: number, width: number, r: number, na: number, nb: number, from?: [number, number], to?: [number, number], wa = thin, wb = thin): number => {
     if (!na && !nb) return lay(path, net, width, r, from, to);
     const cheb = (c: number, x: number, y: number) => Math.max(Math.abs((c % grid.W) - grid.i(x)), Math.abs(Math.floor(c / grid.W) - grid.j(y)));
     let h = 0, t = path.length - 1;
-    while (h < path.length - 1 && na && cheb(path[h + 1], from[0], from[1]) <= na) h++;
-    while (t > h && nb && cheb(path[t - 1], to[0], to[1]) <= nb) t--;
+    while (h < path.length - 1 && na && from && cheb(path[h + 1], from[0], from[1]) <= na) h++;
+    while (t > h && nb && to && cheb(path[t - 1], to[0], to[1]) <= nb) t--;
     if (h > 0) lay(path.slice(0, h + 1), net, Math.min(width, wa), 0, from);
     const main = t > h ? lay(path.slice(h, t + 1), net, width, r, h > 0 ? undefined : from, t < path.length - 1 ? undefined : to) : -1;
     if (t < path.length - 1) lay(path.slice(t), net, Math.min(width, wb), 0, undefined, to);
@@ -544,14 +631,51 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     return best;
   };
   const routingReport: RoutingReport | undefined = keepClear ? { completed: [], unresolved: [] } : undefined;
-  /** A found path's length, mm. */
+  /** A found path's length, mm, under the board too. */
   const pathLength = (path: number[]): number => {
     let l = 0;
     for (let k = 1; k < path.length; k++) {
-      const d = Math.abs(path[k] - path[k - 1]);
-      l += d === 1 || d === grid.W ? p : p * Math.SQRT2;
+      const a = path[k - 1], b = path[k];
+      l += p * Math.hypot((b % grid.W) - (a % grid.W), Math.floor(b / grid.W) - Math.floor(a / grid.W));
     }
     return l;
+  };
+  /** Where a found path goes under the board: each k at which path[k] and path[k + 1] are a hop apart. */
+  const hopsOf = (path: number[]): number[] => {
+    const out: number[] = [];
+    for (let k = 0; k + 1 < path.length; k++) {
+      const a = path[k], b = path[k + 1];
+      if (Math.max(Math.abs((b % grid.W) - (a % grid.W)), Math.abs(Math.floor(b / grid.W) - Math.floor(a / grid.W))) > 1) out.push(k);
+    }
+    return out;
+  };
+  /** A via of net `net` on cell c, through both layers. */
+  const viaAt = (c: number, net: number) => {
+    grid.mark(c, 1, net);
+    grid.markUnder(c, 1, net);
+    vias.push({ x: grid.x(c % grid.W), y: grid.y(Math.floor(c / grid.W)), d: VIA[0], drill: VIA[1], net });
+  };
+  /**
+   * Lay a found path as `layNecked` does; where it goes under the board, a via at either end of
+   * the hop and the run between them on the bottom layer. The index of its first trace, or -1.
+   */
+  const layRoute = (path: number[], net: number, width: number, r: number, na: number, nb: number, from: [number, number], to: [number, number], wa = thin, wb = thin): number => {
+    const hops = hopsOf(path);
+    if (!hops.length) return layNecked(path, net, width, r, na, nb, from, to, wa, wb);
+    let s = 0, first = -1, last = -1;
+    for (const k of hops) {
+      const t = s === 0 ? layNecked(path.slice(0, k + 1), net, width, r, na, 0, from, undefined, wa) : lay(path.slice(s, k + 1), net, width, r);
+      if (s === 0) first = t;
+      const a = path[k], b = path[k + 1];
+      if (a !== last) viaAt(a, net);
+      viaAt(b, net);
+      last = b;
+      const ai = a % grid.W, aj = Math.floor(a / grid.W), di = Math.sign((b % grid.W) - ai), dj = Math.sign(Math.floor(b / grid.W) - aj);
+      for (let mi = ai + di, mj = aj + dj; mj * grid.W + mi !== b; mi += di, mj += dj) grid.markUnder(mj * grid.W + mi, r, net);
+      s = k + 1;
+    }
+    layNecked(path.slice(s), net, width, r, 0, nb, undefined, to, thin, wb);
+    return first;
   };
   /** How wide a trace may stay where it meets pad k: as wide as the pad across its way out. */
   const padWidth = (k: number) => Math.max(thin, 2 * (ways[k] ? (ways[k]![0] ? pads[k].hy : pads[k].hx) : Math.min(pads[k].hx, pads[k].hy)));
@@ -569,14 +693,20 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     const r = clearance(width, p), n = neck(r);
     const straight = Math.hypot(A.x - Bp.x, A.y - Bp.y);
     let path = grid.search(start, exitOf(a), net, to, [Bp.x, Bp.y], r, reachOf(straight), budget, n, n, escapeOf(a), spreadOf(a));
+    // Barred, or far round: a two-layer board goes under what is in the way, through a pair of vias.
+    const plain = path ? pathLength(path) : Infinity;
+    if (plain > 1.6 * straight + 2) {
+      const under = grid.search(start, exitOf(a), net, to, [Bp.x, Bp.y], r, reachOf(straight), budget, n, n, escapeOf(a), spreadOf(a), hopCost);
+      if (under && hopsOf(under).length && pathLength(under) + HOP_COST < plain) path = under;
+    }
     if (path && pathLength(path) > detour * straight + 2) path = null;
     if (!path) {
       routingReport?.unresolved.push([a, b]);
       return false;
     }
     routingReport?.completed.push([a, b]);
-    const t = layNecked(path, net, width, r, n, n, [A.x, A.y], [Bp.x, Bp.y], full ? padWidth(a) : thin, full ? padWidth(b) : thin);
-    if (t >= 0 && width === sig && A.role === 'sig') pinToPin.push(t);
+    const t = layRoute(path, net, width, r, n, n, [A.x, A.y], [Bp.x, Bp.y], full ? padWidth(a) : thin, full ? padWidth(b) : thin);
+    if (t >= 0 && width === sig && A.role === 'sig' && !hopsOf(path).length) pinToPin.push(t);
     grid.join(net, to);
     used[a] = used[b] = 1;
     return true;
@@ -592,9 +722,8 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
           const i = ci + di, j = cj + dj;
           if (i < 1 || j < 1 || i >= grid.W - 1 || j >= grid.H - 1) continue;
           const c = j * grid.W + i;
-          if (!grid.open(c, 1, net)) continue;
-          grid.mark(c, 1, net);
-          vias.push({ x: grid.x(i), y: grid.y(j), d: VIA[0], drill: VIA[1], net });
+          if (!grid.open(c, 1, net) || !grid.clearUnder(c, 1, net)) continue;
+          viaAt(c, net);
           return c;
         }
     return -1;
@@ -808,6 +937,12 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
           [bx, by],
         ])
           vias.push({ x, y, d: VIA[0], drill: VIA[1], net });
+        // The run under the board between them, and the vias themselves.
+        const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (p * 0.45)));
+        for (let j = 0; j <= steps; j++) {
+          const g = cellOf(ax + ((bx - ax) * j) / steps, ay + ((by - ay) * j) / steps);
+          if (g >= 0) grid.markUnder(g, j === 0 || j === steps ? 1 : 0, net);
+        }
       }
       for (const pts of topPaths(c)) traces.push({ pts, width: c.width, net });
     }
@@ -922,7 +1057,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       rewall(held);
       return true;
     }
-    for (let k = log.length - 2; k >= 0; k -= 2) grid.owner[log[k]] = log[k + 1];
+    grid.undo(log);
     for (let t = t0; t < traces.length; t++) laid.delete(t);
     traces.length = t0;
     vias.length = v0;
@@ -1347,7 +1482,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       const ip = pins.length >> 1;
 
       // A bus is laid whole or not at all: what it changes is noted, to be put back if too few lines get through.
-      const saved = { owner: grid.owner.slice(), parent: grid.parent.slice(), used: used.slice(), traces: traces.length, vias: vias.length, pinToPin: pinToPin.length, report: routingReport?.completed.length ?? 0 };
+      const saved = { owner: grid.owner.slice(), under: grid.under.slice(), parent: grid.parent.slice(), used: used.slice(), traces: traces.length, vias: vias.length, pinToPin: pinToPin.length, report: routingReport?.completed.length ?? 0 };
       // Lines run beside each other far more keenly than Bundling asks of ordinary traces.
       // Only the bus's own lines draw it, on a pull field of its own, added to the board's after.
       const bundle = grid.bundle, hug = grid.hug.slice();
@@ -1463,6 +1598,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       grid.bundle = bundle;
       if (made < 3) {
         grid.owner.set(saved.owner);
+        grid.under.set(saved.under);
         grid.parent.length = 0;
         grid.parent.push(...saved.parent);
         used.set(saved.used);
@@ -1670,7 +1806,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     return (keep: boolean) => {
       grid.log = null;
       if (keep) return;
-      for (let k = log.length - 2; k >= 0; k -= 2) grid.owner[log[k]] = log[k + 1];
+      grid.undo(log);
       for (let t = t0; t < traces.length; t++) laid.delete(t);
       traces.length = t0;
       vias.length = v0;

@@ -91,9 +91,19 @@ Since crystals and differential pairs also pick their pins with `rowFacing`, the
 
 Before recalibrating: on the wallpaper, buses between facing sides now want 287 lines and lay 164 (58 before); on the astronaut they lay 26 (9). Neighbouring lines of a bus run within 2.2 mm of each other over 95% of their length, the median gap 1.3 mm (87% without the pull field, measured before the free check). Differential pairs: 5 laid of 11 tried on the wallpaper (4 of 14 before), astronaut 2 of 2. Layout time held (about 2.2 s for the wallpaper). Likeness held against step 6 on the same tones (astronaut 51.0 → 50.9, wallpaper 64.9, typographic art 65.9, logo 25.7); calibration moved zone tones by at most 0.007.
 
-## 8. A two-layer board ☐
+## 8. A two-layer board ✅
 
 A blocked connection is now dropped or detours far. On a two-layer board it would go under the trace in its way: via, gap, via. Where a search fails or runs over 1.6 times the straight way, allow a hop through a pair of vias (as circuit-art recipes already do with `bridge`). A weak preference for one axis on the top layer adds the look of a board routed in two directions.
+
+- The grid has a bottom layer (`Grid.under`), never drawn. Drilled pads, holes and every via go through it; a hop's run marks it. Undo covers it: `grid.log` notes its cells as `-1 - c`, and `grid.undo` takes both layers back.
+- `Grid.search` takes a hop cost. Where the cell one or two ahead is barred, it may go straight on under the board from a via on its cell to the first cell 3 or more on (at most 8 mm, diagonals too) where a via fits. Both vias stand on bare board (no net's cell, so never on another via) outside every courtyard, more than two cells from where the trace leaves its pin. The run keeps clear of the bottom's copper, and a diagonal run of both corners it cuts.
+- `connect` searches again with hops where the plain search fails or runs over 1.6 times the straight way (and 2 mm more). It takes the hop path if it is shorter by more than `HOP_COST` (3 mm); the search charges the same. `layRoute` lays the pieces between hops as traces, necked at the pins as before, with the vias at both ends of each hop. Pin-to-pin traces with a hop are not length-tuned.
+- `via()` also keeps off the bottom's copper, so fan-out and stitching vias never land on a run under the board.
+- The axis preference was tried and dropped. Steps across the top's way cost 10% more (diagonals 5%), and the split of trace length between x and y hardly moved: on the wallpaper y went from 462 to 455 mm, and even at 25% only the wallpaper shifted (to 359 mm). Between fixed ends an octilinear path has little choice: its straight part lies along whichever axis the ends are further apart on. The look of a board routed in two directions would take traces that change layer by choice, for long runs, not only where something blocks them. That would put many more vias on the board.
+
+### Measured, step 8
+
+Before recalibrating, on the lab's default settings: hops laid on the wallpaper 7, astronaut 15, typographic art 5; at Routing 8, 15 and 32. Nearly every hop rescues a link that found no way at all; only 0–5 per board replace a long way round. Most links that fail still fail: one end or both are walled in (on the wallpaper 293 of 308 failures; on the astronaut at Routing 8, 283 of 399), and no hop helps a pin that can't get out. Of those with room at both ends, hops save 40–50%. Layout time is 4–14% longer, about 0.1 s a board. On the same tones likeness rose a little (astronaut 50.9 → 51.0, wallpaper 64.9 → 65.1). Recalibrating moved zone tones by up to 0.025: dense chip zones and dark pour came out lighter, as runs under the board keep fan-out and stitching vias off their cells. With the new tones the astronaut is at 50.4 (two more parts), the wallpaper 64.7, typographic art 65.9 and logo 25.7.
 
 ## Smaller
 
@@ -103,3 +113,5 @@ A blocked connection is now dropped or detours far. On a two-layer board it woul
 - Budgeted searches weight the heuristic by 1.4, which gives paths that hug obstacles and correct late; nearer 1.0 gives cleaner shortest paths if the budget allows.
 - Cell costs step at the plan's 2.5 mm cell edges; blurring them may stop traces stepping along zone boundaries (not yet seen by eye).
 - More trace widths: 0.15 mm for fine-pitch escapes, 1 mm and more for power.
+- Loose ends: a few traces per board end on nothing, no pad, via or other trace, mostly 2–4 points long (18 on the astronaut before step 8, 14 after). Not from hops; where they come from is not yet traced.
+- Hops only in `connect`: spreading buses' lines to vias, differential pairs and leftover fan-outs search without them.

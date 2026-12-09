@@ -3,7 +3,7 @@
     "parts": 12,
     "pads": 32,
     "traces": 16,
-    "vias": 53
+    "vias": 52
   },
   "pens": {
     "Shadows": {
@@ -11,8 +11,8 @@
       "ink": 2750
     },
     "Copper": {
-      "strokes": 726,
-      "ink": 8660
+      "strokes": 727,
+      "ink": 8670
     },
     "Silkscreen": {
       "strokes": 60,
@@ -49,7 +49,7 @@
       "ink": 910
     },
     "pour": {
-      "strokes": 567,
+      "strokes": 568,
       "ink": 7100
     },
     "shadeWalls": {
