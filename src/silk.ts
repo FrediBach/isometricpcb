@@ -82,6 +82,8 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
       case 'photoresistor':
       case 'drum-inductor':
       case 'toroid':
+      case 'valve':
+      case 'nixie':
       case 'coin': {
         // A circle, and for an electrolytic its minus half (the second pad, at +a) hatched.
         const r = Math.min(hx, hy);

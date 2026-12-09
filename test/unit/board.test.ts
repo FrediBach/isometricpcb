@@ -70,6 +70,8 @@ const KINDS: [string, number[]][] = [
   ['header', [6, 2, 1]], ['header', [8, 1, 1]], ['to220', [1]], ['to92', [1]], ['crystal', [11, 4.65, 13.5, 2]], ['crystal', [6, 2, 2, 3]],
   ['axial', [5.2, 2.7, 10.16, 1]], ['axial', [3.8, 1.8, 7.62, 2]], ['trimmer', [1]], ['switch', [12, 7.3, 0, 1]], ['bga', [17, 13, 1.9, 1]],
   ['encoder', [1]], ['pot', [1]], ['jst', [4, 1]],
+  ['valve', [0]], ['valve', [1]], ['nixie', [3, 0]], ['nixie', [7, 1]], ['vfd', []], ['air-variable', []], ['core-memory', [8]], ['core-memory', [12]],
+  ['air-coil', [6, 2.5]], ['air-coil', [9, 3.2]], ['die', [4, 8]], ['die', [6, 12]], ['die', [5, 10, 1]],
   ['jst', [4]], ['terminal', [3]], ['sdslot', []], ['to220', []], ['dip', [16]], ['axial', [6.3, 2.4, 10.16]], ['disc', [5]], ['coin', []], ['tp', [1.5]],
 ];
 

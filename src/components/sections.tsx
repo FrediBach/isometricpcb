@@ -14,7 +14,7 @@ import { currentPalette } from '../palettes';
 import { LAYERS, PEN_COUNT, PEN_NAMES, PEN_ROLES, SHEETS, type LayerId, type Settings, type SheetId } from '../settings';
 import { BoolSetting, NumberSetting } from './controls';
 import { Caption, FoldingSection, Hint, Key, KeyGrid } from './fields';
-import { PART_TYPE_IDS, PART_TYPES, validPartTypes } from '../part-types';
+import { EXOTIC_TYPE_IDS, EXOTIC_TYPES, PART_TYPE_IDS, PART_TYPES, validExoticTypes, validPartTypes } from '../part-types';
 import { ImageWell } from './image-well';
 import { PANEL_GAP_MAX, PANELS_MAX } from '../panels';
 import { PalettePicker } from './palette-picker';
@@ -297,9 +297,11 @@ const LAYER_KEYS: [BoolKey, string][] = [
 export function PartsSection() {
   const { set, change } = useSettings();
   const off = new Set(set.partsOff);
+  const exotic = new Set(set.exotics);
   const layers = `${LAYER_KEYS.filter(([k]) => set[k]).length} of ${LAYER_KEYS.length} layers`;
+  const summary = [layers, off.size ? `${PART_TYPE_IDS.length - off.size} of ${PART_TYPE_IDS.length} components` : '', exotic.size ? `${exotic.size} exotic` : ''].filter(Boolean).join(SEP);
   return (
-    <FoldingSection index={7} title="Parts and copper" summary={off.size ? `${layers}${SEP}${PART_TYPE_IDS.length - off.size} of ${PART_TYPE_IDS.length} components` : layers}>
+    <FoldingSection index={7} title="Parts and copper" summary={summary}>
       <Caption>Component mix</Caption>
       <NumberSetting name="smallParts" label="Small parts" min={0} max={2} step={0.05} />
       <NumberSetting name="mediumParts" label="Medium parts" min={0} max={2} step={0.05} />
@@ -320,6 +322,13 @@ export function PartsSection() {
         ))}
       </KeyGrid>
       <Hint className="mt-2 mb-0">Switched-off types are left out and other parts take their room. Pinned parts stay.</Hint>
+      <Caption className="mt-4">Exotic components</Caption>
+      <KeyGrid className="mt-0">
+        {EXOTIC_TYPE_IDS.map((t) => (
+          <Key key={t} label={EXOTIC_TYPES[t]} on={exotic.has(t)} onChange={(on) => change('exotics', validExoticTypes(on ? [...set.exotics, t] : set.exotics.filter((x) => x !== t)))} />
+        ))}
+      </KeyGrid>
+      <Hint className="mt-2 mb-0">Off until switched on. Each type switched on puts a few of its parts where the picture suits them. Pins place them either way.</Hint>
     </FoldingSection>
   );
 }

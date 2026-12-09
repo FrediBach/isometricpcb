@@ -8,7 +8,8 @@ import { footprint } from '@/footprints';
 import { boardScene } from '@/scene';
 import { DEFAULT_SETTINGS, REFERENCE_SETTINGS, type Settings } from '@/settings';
 import { newMask } from '@/image-masks';
-import { newPin } from '@/image-pins';
+import { newPin, type PinKindId } from '@/image-pins';
+import { EXOTIC_TYPE_IDS } from '@/part-types';
 import { fixturePicture, PICTURES } from '../support/pictures';
 
 const set = (pic: { id: string; name: string }, more: Partial<Settings> = {}): Settings => ({ ...structuredClone(REFERENCE_SETTINGS), image: pic.id, imageName: pic.name, ...more });
@@ -30,6 +31,9 @@ const STEERED: Partial<Settings> = {
   ],
 };
 
+/** A pin for every exotic part. */
+const EXOTIC_PINS: PinKindId[] = ['valve', 'nixies', 'vfd', 'airVariable', 'coreMemory', 'airCoil', 'bareDie'];
+
 /** The app's own defaults, so a new drawing keeps the rules too. */
 const { image: _image, imageName: _imageName, ...APP } = DEFAULT_SETTINGS;
 
@@ -47,6 +51,8 @@ const CASES: [string, () => ReturnType<typeof fixturePicture>, Partial<Settings>
   ['stripes, masks and pins past the edge', PICTURES.stripes, { ...STEERED, boardEdge: false }],
   ['astronaut, tuned buses, wide traces', () => fixturePicture('astronaut'), { meanders: 1, bundling: 1, traceWidth: 1.6, routing: 2, buses: 1 }],
   ['landscape, curved and close', PICTURES.landscape, { traceCorners: 'curved', meanders: 1, zoom: 4, routing: 2 }],
+  ['astronaut, every exotic type, app defaults', () => fixturePicture('astronaut'), { ...APP, exotics: [...EXOTIC_TYPE_IDS] }],
+  ['landscape, exotic pins, through-hole', PICTURES.landscape, { era: 1, exotics: ['airCoils', 'bareDies'], imagePins: EXOTIC_PINS.map((kind, i) => ({ ...newPin(kind, [], 0.15 + (i % 4) * 0.23, i < 4 ? 0.3 : 0.7), id: `x${i}` })) }],
 ];
 
 /** Whether two segments cross at a point inside both. */

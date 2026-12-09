@@ -52,6 +52,43 @@ export const KNOB_R = 6.3;
 /** Axial packages: a resistor, a moulded rectifier diode (DO-41) and a glass signal diode (DO-35): length, diameter, pitch, type. */
 export const AXIALS = { resistor: [6.3, 2.4, 10.16, 0], rectifier: [5.2, 2.7, 10.16, 1], signal: [3.8, 1.8, 7.62, 2] } as const;
 
+/**
+ * Valves in their sockets, a noval and a seven-pin one: pins and the circle they stand on, the
+ * socket's radius, the glass bulb's radius and the height of its straight side, and the height
+ * to the tip of its pip (mm).
+ */
+export const VALVES = [
+  { pins: 9, pinR: 5.95, socket: 11, r: 10.6, side: 31, h: 43 },
+  { pins: 7, pinR: 4.76, socket: 9.5, r: 9.4, side: 26, h: 37 },
+] as const;
+/**
+ * Nixie tubes standing on their leads, one read from the side (its digits upright, as an IN-14)
+ * and one read from the top (its digits lying, as an IN-12): the bulb's radius, the leads'
+ * circle, the standoff, the straight side, the dome and the height to the pip (mm).
+ */
+export const NIXIES = [
+  { r: 9, pinR: 6, stand: 3, side: 40, dome: 3.2, h: 48.5 },
+  { r: 12, pinR: 7.5, stand: 3, side: 31, dome: 2.4, h: 38.5 },
+] as const;
+/** A flat fluorescent display: its glass's half length, half width, top and standoff, and its height to the exhaust tip (mm). */
+export const VFD = { hl: 27, hw: 9, top: 9, stand: 2, h: 10.5 } as const;
+/** An air-variable capacitor: its frame from a0 to a1, its half width, its shaft's axis height and plates' radius, the shaft's end and the height (mm). */
+export const AIR_VARIABLE = { a0: -12.5, a1: 7.5, hw: 10, zc: 9.2, R: 7.6, shaft: 13, h: 18 } as const;
+/** A core memory plane of n × n cores: its pitch, a core's outer radius, the frame's half size, its height and the plane's (mm). */
+export function coreMemory(n: number) {
+  const pitch = n > 8 ? 1.905 : 2.54;
+  const half = (n * pitch) / 2 + 3;
+  return { n, pitch, core: pitch * 0.36, half, zp: 6, h: 6 + 1.6 + pitch * 0.4 };
+}
+/** An air-core coil: its turns, radius, wire radius, pitch, axis height, half length, where its leads go down and its height (mm). */
+export function airCoil(size: readonly number[]) {
+  const [turns, r] = size, wire = 0.35, pitch = 1.1;
+  const zc = r + 1.4, half = (turns * pitch) / 2;
+  return { turns, r, wire, pitch, zc, half, lead: Math.ceil((half + 1.3) / 1.27) * 1.27, h: zc + r + wire };
+}
+/** Pitch of the bond fingers round a bare die, mm. */
+export const DIE_PITCH = 0.65;
+
 /** Pins that carry power and ground on a chip, as every so many pins: real chips spread them round. */
 function roleOf(i: number, n: number): Pad['role'] {
   if (n <= 8) return i === 3 ? 'gnd' : i === 7 ? 'pwr' : 'sig';
@@ -396,6 +433,66 @@ function shape(kind: string, size: readonly number[]): Foot {
       // Size 1 is the through-hole holder: drilled pins for its clip and for the contact under the cell.
       if (size[0] === 1) return { prefix: 'BT', hl: 11.5, hw: 10.8, h: 4.2, pads: [{ a: -10.6, b: 0, ha: 0.9, hb: 0.9, round: true, role: 'pwr' }, { a: 10.6, b: 0, ha: 0.9, hb: 0.9, round: true, role: 'pwr' }, { a: 0, b: 0, ha: 1.0, hb: 1.0, round: true, role: 'gnd' }] };
       return { prefix: 'BT', hl: 11.5, hw: 10.8, h: 4.2, pads: [{ a: -11, b: 0, ha: 1.2, hb: 1.4, role: 'pwr' }, { a: 11, b: 0, ha: 1.2, hb: 1.4, role: 'pwr' }, { a: 0, b: 0, ha: 3, hb: 3, round: true, role: 'gnd' }] };
+    case 'valve': {
+      // A noval valve (size 0) or a smaller seven-pin one (1) in its socket: the pins on a circle with one place left empty.
+      const v = VALVES[size[0] ? 1 : 0];
+      const pads: LocalPad[] = Array.from({ length: v.pins }, (_, i) => {
+        const t = (i / (v.pins + 1)) * Math.PI * 2 + Math.PI / 2;
+        return { a: Math.cos(t) * v.pinR, b: Math.sin(t) * v.pinR, ha: 0.8, hb: 0.8, round: true, role: (i === 3 ? 'pwr' : i === 4 ? 'gnd' : 'sig') as Pad['role'] };
+      });
+      return { prefix: 'V', hl: v.socket + 0.3, hw: v.socket + 0.3, h: v.h, pads };
+    }
+    case 'nixie': {
+      // Size: the digit lit, and 1 for a tube read from the top. Twelve leads on a circle under the
+      // bulb: the anode first, then a cathode for each digit and the decimal point.
+      const N = NIXIES[size[1] ? 1 : 0];
+      const pads: LocalPad[] = Array.from({ length: 12 }, (_, i) => {
+        const t = (i / 12) * Math.PI * 2 - Math.PI / 2;
+        return { a: Math.cos(t) * N.pinR, b: Math.sin(t) * N.pinR, ha: 0.6, hb: 0.6, round: true, role: (i ? 'sig' : 'pwr') as Pad['role'] };
+      });
+      return { prefix: 'N', hl: N.r + 0.3, hw: N.r + 0.3, h: N.h, pads };
+    }
+    case 'vfd': {
+      // A flat glass envelope on two rows of wire leads, one row at each end.
+      const pads: LocalPad[] = [];
+      for (const side of [-1, 1]) for (const p of row(7, 2, 0, 0.6)) pads.push({ ...p, a: side * (VFD.hl + 1), b: p.a, out: [side, 0] });
+      pads[0].role = 'gnd';
+      pads[7].role = 'pwr';
+      return { prefix: 'DS', hl: VFD.hl + 1.6, hw: VFD.hw + 0.3, h: VFD.h, pads };
+    }
+    case 'air-variable': {
+      // The frame's four feet: the rotor's at −b, the stator's at +b. The shaft stands out towards +a.
+      const pads: LocalPad[] = [];
+      for (const a of [AIR_VARIABLE.a0 + 1, AIR_VARIABLE.a1 - 1]) for (const b of [-7.62, 7.62]) pads.push({ a, b, ha: 0.9, hb: 0.9, round: true, role: b < 0 ? 'gnd' : 'sig' });
+      return { prefix: 'C', hl: AIR_VARIABLE.shaft + 0.3, hw: AIR_VARIABLE.hw + 0.3, h: AIR_VARIABLE.h, pads };
+    }
+    case 'core-memory': {
+      // The plane's frame stands on a row of pins at each end.
+      const c = coreMemory(size[0]);
+      const n = Math.floor((c.half * 2 - 3) / 2.54) + 1;
+      const pads: LocalPad[] = [];
+      for (const side of [-1, 1]) for (const p of row(n, 2.54, 0, 0.75)) pads.push({ ...p, a: side * (c.half - 1.4), b: p.a, out: [side, 0] });
+      pads[0].role = 'gnd';
+      pads[n].role = 'pwr';
+      return { prefix: 'U', hl: c.half + 0.3, hw: c.half + 0.3, h: c.h, pads };
+    }
+    case 'air-coil': {
+      // A helix of bare wire lying along a, its two ends bent down into the board.
+      const c = airCoil(size);
+      return { prefix: 'L', hl: c.lead + 0.9, hw: c.r + 0.5, h: c.h, pads: two(c.lead + 0.9, c.r, 0.8, 0.8, c.lead, ['sig', 'sig'], true) };
+    }
+    case 'die': {
+      // A bare die glued to the board, wire-bonded to a ring of fingers round it.
+      const [S, n] = size;
+      const e = S / 2 + 1.5, pads: LocalPad[] = [];
+      const along = (k: number) => (k - (n - 1) / 2) * DIE_PITCH;
+      for (let k = 0; k < n; k++) pads.push({ a: along(k), b: -e, ha: 0.16, hb: 0.45, role: 'sig', out: [0, -1] });
+      for (let k = 0; k < n; k++) pads.push({ a: e, b: along(k), ha: 0.45, hb: 0.16, role: 'sig', out: [1, 0] });
+      for (let k = 0; k < n; k++) pads.push({ a: -along(k), b: e, ha: 0.16, hb: 0.45, role: 'sig', out: [0, 1] });
+      for (let k = 0; k < n; k++) pads.push({ a: -e, b: -along(k), ha: 0.45, hb: 0.16, role: 'sig', out: [-1, 0] });
+      pads.forEach((p, i) => (p.role = roleOf(i, pads.length)));
+      return { prefix: 'U', hl: e + 0.65, hw: e + 0.65, h: size[2] ? 1.5 : 0.45, pads };
+    }
     case 'tp':
       return { prefix: 'TP', hl: size[0] / 2 + 0.3, hw: size[0] / 2 + 0.3, h: 0, pads: [{ a: 0, b: 0, ha: size[0] / 2, hb: size[0] / 2, round: true, role: 'sig' }] };
     default:

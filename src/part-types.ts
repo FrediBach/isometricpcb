@@ -2,6 +2,9 @@
  * Types of electronic component as a person names them (resistors, crystals, connectors), each
  * covering the kinds of part and variants that are one. Settings can switch any type off; the
  * placer and the circuit art then leave those parts out and fill their ground with others.
+ *
+ * Exotic types (valves, Nixie tubes, core memory and the like) are opt-in: they stay off a board
+ * until switched on, and then a placement pass of their own puts a few of them down.
  */
 import { BEAD, CAP, LED, RES } from './footprints';
 
@@ -30,6 +33,31 @@ export const PART_TYPES = {
 export type PartTypeId = keyof typeof PART_TYPES;
 export const PART_TYPE_IDS = Object.keys(PART_TYPES) as PartTypeId[];
 
+/** Exotic types of component, off until switched on, in the order the switches show. */
+export const EXOTIC_TYPES = {
+  valves: 'Valves',
+  nixies: 'Nixie tubes',
+  vfds: 'VFD tubes',
+  airCaps: 'Tuning capacitors',
+  coreMemory: 'Core memory',
+  airCoils: 'Air-core coils',
+  bareDies: 'Bare dies',
+} as const;
+export type ExoticTypeId = keyof typeof EXOTIC_TYPES;
+export const EXOTIC_TYPE_IDS = Object.keys(EXOTIC_TYPES) as ExoticTypeId[];
+
+/** The kind of part each exotic type puts down. */
+export const EXOTIC_KINDS: Record<ExoticTypeId, string> = {
+  valves: 'valve',
+  nixies: 'nixie',
+  vfds: 'vfd',
+  airCaps: 'air-variable',
+  coreMemory: 'core-memory',
+  airCoils: 'air-coil',
+  bareDies: 'die',
+};
+const EXOTIC_OF = Object.fromEntries(EXOTIC_TYPE_IDS.map((t) => [EXOTIC_KINDS[t], t])) as Record<string, ExoticTypeId>;
+
 /** The type of each kind of part whose size doesn't change it. */
 const BY_KIND: Record<string, PartTypeId> = {
   sip: 'resistors', photoresistor: 'sensors',
@@ -50,7 +78,8 @@ const BY_KIND: Record<string, PartTypeId> = {
 };
 
 /** The type a part of this kind and size is; undefined for a kind no switch covers. */
-export function partType(kind: string, size: readonly number[]): PartTypeId | undefined {
+export function partType(kind: string, size: readonly number[]): PartTypeId | ExoticTypeId | undefined {
+  if (EXOTIC_OF[kind]) return EXOTIC_OF[kind];
   switch (kind) {
     case 'chip': {
       const cls = size[3];
@@ -70,7 +99,13 @@ export function validPartTypes(v: unknown): PartTypeId[] {
   return PART_TYPE_IDS.filter((t) => given.has(t));
 }
 
-/** A test whether a part may be placed, or undefined when every type is on. */
+/** Known exotic types only, each once, in the order of `EXOTIC_TYPES`. */
+export function validExoticTypes(v: unknown): ExoticTypeId[] {
+  const given = new Set(Array.isArray(v) ? v : []);
+  return EXOTIC_TYPE_IDS.filter((t) => given.has(t));
+}
+
+/** A test whether a part may be placed, or undefined when every type is on. Exotic kinds pass: their own pass places only the types switched on. */
 export function partTypes(off: readonly PartTypeId[]): ((kind: string, size: readonly number[]) => boolean) | undefined {
   if (!off.length) return undefined;
   const skip = new Set<string>(off);

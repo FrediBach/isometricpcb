@@ -13,7 +13,7 @@ import { hash, sequence } from './rng';
 import type { Settings } from './settings';
 
 import { partMix } from './part-mix';
-import { partTypes } from './part-types';
+import { EXOTIC_KINDS, EXOTIC_TYPE_IDS, partTypes, type ExoticTypeId } from './part-types';
 import { assemble } from './circuits';
 import type { Assembly } from './recipes';
 import type { Camera } from './camera';
@@ -162,6 +162,24 @@ const PIN_REACH = 6;
 const PIN_SALT = 6151;
 /** Salt for the stream that picks each part's variant: another look for the same kind of part. */
 const VARY_SALT = 6833;
+/** The tilt from which Nixie tubes are the kind read from the top, degrees. */
+const NIXIE_TOP_TILT = 55;
+/** Salt for the streams that place exotic parts, one per type. */
+const EXOTIC_SALT = 7349;
+
+/**
+ * Where the automatic layout puts each exotic type: the blocks it suits, board mm² per part (or
+ * row) at middling Density, the most on a board, and how far apart two stand, mm.
+ */
+const EXOTIC_PLACES: Record<ExoticTypeId, { zones: number[]; per: number; most: number; apart: number }> = {
+  valves: { zones: [POWER, LOGIC, CORE], per: 6000, most: 3, apart: 40 },
+  nixies: { zones: [LOGIC, CORE, PASSIVES], per: 20000, most: 2, apart: 60 },
+  vfds: { zones: [LOGIC, CORE, PASSIVES], per: 20000, most: 1, apart: 70 },
+  airCaps: { zones: [LOGIC, POWER, CORE], per: 10000, most: 2, apart: 40 },
+  coreMemory: { zones: [CORE, LOGIC], per: 12000, most: 2, apart: 40 },
+  airCoils: { zones: [POWER, PASSIVES, LOGIC, POUR], per: 1500, most: 8, apart: 12 },
+  bareDies: { zones: [CORE, LOGIC, POUR], per: 3000, most: 4, apart: 18 },
+};
 
 /**
  * Lay out the parts of a board over its plan. `masks` can set Technology, Density, Likeness, the
@@ -211,8 +229,9 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   // Likeness lets parts spill less over the edges of their blocks.
   const needAt = (x: number, y: number) => 0.6 + 0.3 * (masks ? masks.at('likeness', x, y) : set.likeness);
 
-  /** Put a part down if it fits: a type that is on, on the board, clear of others and enough on its zones. A pinned part (`pinned`) goes wherever there is room, whatever its type or size. */
-  const put = (s: Spec, x: number, y: number, rot: Part['rot'], allowed: number[] | null, opts: { edge?: boolean; need?: number; pinned?: boolean } = {}): Part | null => {
+  type PutOptions = { edge?: boolean; need?: number; pinned?: boolean };
+  /** Whether a part fits: a type that is on, on the board, clear of others and enough on its zones. A pinned part (`pinned`) goes wherever there is room, whatever its type or size. */
+  const fits = (s: Spec, x: number, y: number, rot: Part['rot'], allowed: number[] | null, opts: PutOptions = {}): Foot | null => {
     if (!opts.pinned && kept && !kept(s.kind, s.size)) return null;
     const f = footprint(s.kind, s.size);
     const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
@@ -231,9 +250,15 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
             if (tone === null || tone > 0.98) return null;
           }
     }
-
-    occ.take(x0, y0, x1, y1);
-    return addPart(parts,pads,s,x,y,rot,set.seed,fillAt(x,y),f);
+    return f;
+  };
+  /** Put a part down if it `fits`. */
+  const put = (s: Spec, x: number, y: number, rot: Part['rot'], allowed: number[] | null, opts: PutOptions = {}): Part | null => {
+    const f = fits(s, x, y, rot, allowed, opts);
+    if (!f) return null;
+    const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
+    occ.take(x - cx, y - cy, x + cx, y + cy);
+    return addPart(parts, pads, s, x, y, rot, set.seed, fillAt(x, y), f);
   };
 
   const vary = sequence(set.seed * 7919 + VARY_SALT);
@@ -335,6 +360,49 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     if (vary() < 0.3) beside(h, { kind: 'crystal', size: [6, 2, 2, 3] }, zones, [0, 1, 2, 3], 1);
   };
 
+  /** An exotic part of a type, in one of its sizes, drawn from `rnd`. */
+  const exotic = (t: ExoticTypeId): Spec => {
+    const r = rnd();
+    switch (t) {
+      case 'valves': return { kind: 'valve', size: [r < 0.3 ? 1 : 0] };
+      case 'coreMemory': return { kind: 'core-memory', size: [r < 0.45 ? 12 : 8] };
+      case 'airCoils': return { kind: 'air-coil', size: [4 + Math.floor(r * 6), [1.8, 2.5, 3.2][Math.floor(rnd() * 3)]] };
+      case 'bareDies': return { kind: 'die', size: r < 0.35 ? [5, 10, 1] : r < 0.7 ? [4, 8] : [6, 12] };
+      default: return { kind: EXOTIC_KINDS[t], size: [] };
+    }
+  };
+  /** Which way a row of parts runs to read left to right on the sheet: a unit step along x or y. */
+  const readingStep = (): [number, number] => {
+    const c = guidance ? guidance.cam.cb : Math.cos((set.bearing * Math.PI) / 180), sn = guidance ? guidance.cam.sb : Math.sin((set.bearing * Math.PI) / 180);
+    return Math.abs(c) >= Math.abs(sn) ? [Math.sign(c) || 1, 0] : [0, -Math.sign(sn) || 1];
+  };
+  /** The quarter turn that lays a part's length across the sheet, so what is on it reads along it. */
+  const readingTurn = (): Part['rot'] => (readingStep()[0] ? 0 : 1);
+  /**
+   * A row of parts centred near (x, y), each `pitch` on from the last in reading order: the first
+   * of `counts` (all of them, then fewer) that fits. Returns how many were put down.
+   */
+  const putRow = (specs: Spec[], x: number, y: number, reach: number, allowed: number[] | null, opts: PutOptions, counts = specs.map((_, i) => specs.length - i)): number => {
+    const [sx, sy] = readingStep();
+    const f = footprint(specs[0].kind, specs[0].size);
+    const pitch = Math.ceil((f.hl * 2 + 0.4) / GRID) * GRID;
+    for (const n of counts) {
+      const ok = near(x - sx * pitch * (n - 1) / 2, y - sy * pitch * (n - 1) / 2, reach, (px, py) => {
+        for (let i = 0; i < n; i++) if (!fits(specs[i], px + sx * pitch * i, py + sy * pitch * i, 0, allowed, opts)) return false;
+        for (let i = 0; i < n; i++) put(specs[i], px + sx * pitch * i, py + sy * pitch * i, 0, allowed, opts);
+        return true;
+      });
+      if (ok) return n;
+    }
+    return 0;
+  };
+  /** Nixie tubes showing a time of day, hours and minutes, and seconds on a row of six; read from the top in a steep view. */
+  const nixieRow = (n: number): Spec[] => {
+    const h = Math.floor(rnd() * 24), m = Math.floor(rnd() * 60), sec = Math.floor(rnd() * 60);
+    const top = set.tilt >= NIXIE_TOP_TILT ? 1 : 0;
+    return [h / 10, h % 10, m / 10, m % 10, sec / 10, sec % 10].slice(0, n).map((d) => ({ kind: 'nixie', size: [Math.floor(d), top] }));
+  };
+
   // Mounting holes in the corners, kept clear round their pads, and fiducials beside three of them.
   if (edge && set.mountingHoles && Math.min(hw, hh) > 18) {
     const inset = Math.min(4, Math.min(hw, hh) * 0.12);
@@ -430,6 +498,22 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         if (h) beside(h, passive(CAP), null, h.rot ? [1, 3] : [0, 2], 0.5);
         return !!h;
       }
+      case 'valve':
+        return !!nearPin(pin, exotic('valves'), [0]);
+      case 'nixies':
+        return putRow(nixieRow(4), pin.x, pin.y, PIN_REACH, null, { pinned: true }, [4, 2, 1]) > 0;
+      case 'vfd':
+        return !!nearPin(pin, exotic('vfds'), [readingTurn(), (1 - readingTurn()) as Part['rot']]);
+      case 'airVariable':
+        return !!nearPin(pin, exotic('airCaps'), [0, 1, 2, 3]);
+      case 'coreMemory': {
+        const s = exotic('coreMemory');
+        return !!(nearPin(pin, s) || (s.size[0] > 8 && nearPin(pin, { ...s, size: [8] })));
+      }
+      case 'airCoil':
+        return !!nearPin(pin, exotic('airCoils'));
+      case 'bareDie':
+        return !!nearPin(pin, exotic('bareDies'), [0]);
       default:
         return false;
     }
@@ -494,6 +578,51 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const weightPeak = (k: 'smallParts' | 'mediumParts' | 'largeParts') => (masks ? masks.peak(k) : set[k]);
   if (weightPeak('smallParts') === 0 && weightPeak('mediumParts') === 0 && weightPeak('largeParts') === 0)
     return { parts, pads, holes, fiducials, assemblies: [] };
+
+  // Exotic parts, for each type switched on: a few in the blocks that suit them, darkest first,
+  // spread apart, each type from a stream of its own so one type moves nothing another chose.
+  if (set.exotics.length) {
+    const main = rnd;
+    const area = 4 * hw * hh;
+    for (const t of set.exotics) {
+      const plan0 = EXOTIC_PLACES[t];
+      rnd = sequence(set.seed * 7919 + EXOTIC_SALT + EXOTIC_TYPE_IDS.indexOf(t) * 101);
+      const want = Math.max(1, Math.min(plan0.most, Math.round((area / plan0.per) * (0.5 + 0.5 * set.density))));
+      const mask = zoneMask(plan0.zones);
+      const sites: { x: number; y: number; v: number }[] = [];
+      for (let c = 0; c < plan.W * plan.H; c++) {
+        if (!inZones(mask, plan.zone[c])) continue;
+        sites.push({ x: plan.x0 + ((c % plan.W) + 0.5) * plan.cell, y: plan.y0 + (Math.floor(c / plan.W) + 0.5) * plan.cell, v: plan.fill[c] + rnd() * 0.35 });
+      }
+      sites.sort((a, b) => b.v - a.v);
+      const done: [number, number][] = [];
+      let tries = 0;
+      for (const site of sites) {
+        if (done.length >= want || tries >= 24) break;
+        if (done.some(([x, y]) => Math.hypot(x - site.x, y - site.y) < plan0.apart)) continue;
+        tries++;
+        here(site.x, site.y);
+        const opts: PutOptions = { need: 0.5 };
+        let placed = false;
+        if (t === 'nixies') {
+          const six = rnd() < 0.3;
+          placed = putRow(nixieRow(six ? 6 : 4), site.x, site.y, 6, plan0.zones, opts, six ? [6, 4] : [4]) > 0;
+        }
+        else if (t === 'valves') {
+          const s = exotic(t);
+          placed = putRow([s, s, s].slice(0, 1 + Math.floor(rnd() * 3)), site.x, site.y, 6, plan0.zones, opts) > 0;
+        } else {
+          const s = exotic(t);
+          const rots: Part['rot'][] = t === 'vfds' ? [readingTurn()] : t === 'airCaps' ? [Math.floor(rnd() * 4) as Part['rot']] : [0, 1];
+          near(site.x, site.y, 6, (x, y) => rots.some((r) => (placed = !!put(s, x, y, r, plan0.zones, opts))));
+        }
+        if (placed) done.push([site.x, site.y]);
+      }
+    }
+    rnd = main;
+    era = set.era;
+    density = set.density;
+  }
 
   const assemblies = guidance
     ? assemble(

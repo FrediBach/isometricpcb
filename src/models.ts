@@ -4,12 +4,12 @@
  * sides that have their backs to the sun shaded. Sizes follow `footprints.ts`.
  */
 import { axes, type Part } from './board';
-import { CELLS, DIP_SEAT, footprint, KNOB_R, LED, RES, to92Ring, ZIF_SHIFT, zifHalf, type LocalPad } from './footprints';
+import { AIR_VARIABLE, airCoil, CELLS, coreMemory, DIE_PITCH, DIP_SEAT, footprint, KNOB_R, LED, NIXIES, RES, to92Ring, VALVES, VFD, ZIF_SHIFT, zifHalf, type LocalPad } from './footprints';
 import { letter, measure } from './lettering';
-import { LOD, shows } from './lod';
+import { LOD, shows, spaced } from './lod';
 import { hash } from './rng';
-import { COPPER, LINEWORK, TOPS, type LayerId } from './settings';
-import { at, chamfered, circle, cylinder, hatchFace, newSolid, prism, rect, rounded, segments, shadeRound, type Build, type Solid } from './solid';
+import { COPPER, LINEWORK, SHADOWS, TOPS, type LayerId } from './settings';
+import { at, chamfered, circle, cylinder, facing, hatchFace, newSolid, prism, rect, rounded, segments, shadeRound, type Build, type Solid } from './solid';
 
 /** Spacing of the hatching on dark package tops, mm on paper. */
 export const TOP_MM = 0.6;
@@ -403,6 +403,130 @@ function dipTop(B: Build, f: Frame, hl: number, hw: number, H: number, p: Part, 
   out.lines.push({ pen: LINEWORK, layer: 'parts', pts: at(notch, H * k + 0.001) });
   const holes = p.label ? marking(B, f, p.label, hl - 0.18, hw - 0.18, H * k, out) : [];
   darkTop(B, top, H * k, out, [notch, ...holes]);
+}
+
+/** Keep only the lines of what `make` builds: glass, whose outline is drawn but which hides nothing and casts no shadow. */
+function glassy(out: Solid, make: (s: Solid) => void): void {
+  const s = newSolid('parts');
+  make(s);
+  for (const l of s.lines) if (l.pen !== SHADOWS) out.lines.push(l);
+}
+
+/** Level directions on the board: across the sheet left to right, and towards the viewer. */
+function facingAxes(B: Build): [[number, number], [number, number]] {
+  const { cb, sb } = B.cam;
+  return [[cb, -sb], [-sb, -cb]];
+}
+
+/** Two short upright strokes where an upright glass surface catches the light, on the sun's side of the front. */
+function glint(B: Build, cx: number, cy: number, r: number, z0: number, z1: number, out: Solid): void {
+  if (!shows(B.cam, LOD.crease, r)) return;
+  const [, w] = facingAxes(B);
+  const side = w[0] * -B.sun[1] + w[1] * B.sun[0] > 0 ? 1 : -1;
+  for (const [t, f0, f1] of [[0.62, 0.22, 0.78], [0.82, 0.3, 0.6]]) {
+    const c = Math.cos(t * side), s = Math.sin(t * side);
+    const x = cx + (w[0] * c - w[1] * s) * r * 1.003, y = cy + (w[0] * s + w[1] * c) * r * 1.003;
+    out.lines.push({ pen: LINEWORK, layer: 'parts', pts: [x, y, z0 + (z1 - z0) * f0, x, y, z0 + (z1 - z0) * f1] });
+  }
+}
+
+/**
+ * An upright glass bulb of radius `r` from `z0`, its straight side up to `z1` and a dome `hd` high
+ * on that. It is clear: only its outline is drawn. Above `zf` its far side is silvered by the
+ * getter, opaque and dark, so what stands inside shows against it. Returns the dome's top.
+ */
+function bulb(B: Build, cx: number, cy: number, r: number, z0: number, z1: number, hd: number, zf: number | null, out: Solid): number {
+  const n = segments(B, r), ring = circle(cx, cy, r, n);
+  glassy(out, (s) => prism(B, ring, z0, z1, { pen: LINEWORK, top: false, shade: false, cast: false }, s));
+  glassy(out, (s) => dome(B, cx, cy, r, z1, hd, s));
+  if (zf !== null) {
+    // A patch on the far side, a little more than half way round, reaching part way up the dome.
+    const [, w] = facingAxes(B);
+    const back = Math.atan2(-w[1], -w[0]), span = 0.5 * Math.PI, m = Math.max(6, Math.ceil((n * span) / Math.PI));
+    const P = (t: number, phi: number, rr = r) => [cx + Math.cos(t) * rr * Math.cos(phi), cy + Math.sin(t) * rr * Math.cos(phi), phi ? z1 + hd * Math.sin(phi) : z1];
+    const tops = [0, 0.35, 0.7].map((f) => f * (Math.PI / 2));
+    for (let i = 0; i < m; i++) {
+      const t0 = back - span + (2 * span * i) / m, t1 = back - span + (2 * span * (i + 1)) / m;
+      out.faces.push([[...P(t0, 0).slice(0, 2), zf, ...P(t1, 0).slice(0, 2), zf, ...P(t1, 0), ...P(t0, 0)]]);
+      for (let j = 0; j + 1 < tops.length; j++) out.faces.push([[...P(t0, tops[j]), ...P(t1, tops[j]), ...P(t1, tops[j + 1]), ...P(t0, tops[j + 1])]]);
+    }
+    if (B.set.topHatch) {
+      // Upright strokes over the inside of the far wall, running on up the dome, their ends ragged as a flash is.
+      const step = Math.max(0.06, B.cam.gap(TOP_MM * (2 - 0.7 * tone)) / B.cam.s / r);
+      const k = Math.floor((2 * span) / step);
+      for (let i = 1; i < k; i++) {
+        const t = back - span + i * step, edge = 1 - Math.abs(i / k - 0.5) * 2;
+        const lift = tops[2] * Math.min(1, edge * 2.5) * (0.8 + 0.2 * hash(i, 5743));
+        const pts = [...P(t, 0, r - 0.03).slice(0, 2), zf + (z1 - zf) * 0.5 * (1 - Math.min(1, edge * 2.5))];
+        for (let j = 0; j <= 4; j++) pts.push(...P(t, (j / 4) * lift, r - 0.03));
+        out.lines.push({ pen: TOPS, layer: 'tops', pts });
+      }
+    }
+  }
+  glint(B, cx, cy, r, z0, z1, out);
+  out.casts.push({ ring, h: z1 + hd });
+  return z1 + hd;
+}
+
+/**
+ * A round wire `r` thick along a 3D path (board mm, heights scaled): a ribbon facing the viewer
+ * goes into the depth buffer, so a turn in front hides the one behind, and both its edges are drawn.
+ */
+function wire(B: Build, path: number[], r: number, out: Solid, layer: LayerId = 'parts'): void {
+  const v = viewOf(B);
+  const n = path.length / 3;
+  if (n < 2) return;
+  const L: number[] = [], R: number[] = [];
+  let e = [0, 0, 1];
+  for (let i = 0; i < n; i++) {
+    const p = i > 0 ? i - 1 : i, q = i < n - 1 ? i + 1 : i;
+    const t = [0, 1, 2].map((c) => path[q * 3 + c] - path[p * 3 + c]);
+    const x = [t[1] * v[2] - t[2] * v[1], t[2] * v[0] - t[0] * v[2], t[0] * v[1] - t[1] * v[0]];
+    const m = Math.hypot(x[0], x[1], x[2]);
+    if (m > 1e-9) e = x.map((c) => c / m);
+    for (let c = 0; c < 3; c++) {
+      L.push(path[i * 3 + c] + e[c] * r);
+      R.push(path[i * 3 + c] - e[c] * r);
+    }
+  }
+  for (let i = 0; i + 1 < n; i++) {
+    const quad = [...L.slice(i * 3, i * 3 + 6), ...R.slice(i * 3 + 3, i * 3 + 6), ...R.slice(i * 3, i * 3 + 3)];
+    out.faces.push([quad]);
+    if (B.set.shadows) (out.shade ??= []).push([quad]);
+  }
+  out.lines.push({ pen: LINEWORK, layer, pts: L }, { pen: LINEWORK, layer, pts: R });
+}
+
+/** Dark hatching on the sides of a prism that face the viewer, such as a valve's blackened anode. */
+function darkSides(B: Build, ring: number[], z0: number, z1: number, out: Solid): void {
+  if (!B.set.topHatch) return;
+  const gap = B.cam.gap(TOP_MM * (1.6 - 0.7 * tone));
+  for (let i = 0; i < ring.length; i += 2) {
+    const j = (i + 2) % ring.length;
+    const [ax, ay, bx, by] = [ring[i], ring[i + 1], ring[j], ring[j + 1]];
+    if (!facing(B, ax, ay, bx, by)) continue;
+    hatchFace(B, [ax, ay, z0, bx, by, z0, bx, by, z1, ax, ay, z1], 64, gap, TOPS, out, 'tops');
+  }
+}
+
+/** Seven-segment windows for one digit in its own (x right, y up) frame, cell `w` wide and `h` high, each as [lit?, ring]. */
+function sevenSegments(digit: number, w: number, h: number): [boolean, number[]][] {
+  // Segments a to g, lit by digit.
+  const LIT = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg'];
+  const t = Math.min(w, h) * 0.16, hw = w / 2, hh = h / 2, k = t / 2;
+  const bar = (x0: number, y0: number, x1: number, y1: number) => {
+    // A pointed bar from (x0, y0) to (x1, y1), `t` thick.
+    const dx = x1 - x0, dy = y1 - y0, m = Math.hypot(dx, dy), ux = dx / m, uy = dy / m, nx = -uy * k, ny = ux * k;
+    return [x0, y0, x0 + ux * k + nx, y0 + uy * k + ny, x1 - ux * k + nx, y1 - uy * k + ny, x1, y1, x1 - ux * k - nx, y1 - uy * k - ny, x0 + ux * k - nx, y0 + uy * k - ny];
+  };
+  const slant = (ring: number[]) => ring.map((v, i) => (i % 2 ? v : v + ring[i + 1] * 0.1));
+  const g = 0.12 * t;
+  const segs: Record<string, number[]> = {
+    a: bar(-hw + g, hh, hw - g, hh), g: bar(-hw + g, 0, hw - g, 0), d: bar(-hw + g, -hh, hw - g, -hh),
+    f: bar(-hw, hh - g, -hw, g), b: bar(hw, hh - g, hw, g), e: bar(-hw, -g, -hw, -hh + g), c: bar(hw, -g, hw, -hh + g),
+  };
+  const on = new Set(LIT[digit]);
+  return Object.entries(segs).map(([name, ring]) => [on.has(name), slant(ring)]);
 }
 
 /** The solid for a part on the board. */
@@ -1243,6 +1367,317 @@ export function model(B: Build, p: Part): Solid {
       const clip = box(f, 0, 0, 3.5, 10.2);
       prism(B, clip, z * 0.8, z, { pen: LINEWORK }, out);
       out.lines.push({ pen: LINEWORK, layer: 'parts', pts: [...P3(f, -6.5, -1, z * 0.8 + 0.001), ...P3(f, -6.5, 1, z * 0.8 + 0.001)] }, { pen: LINEWORK, layer: 'parts', pts: [...P3(f, -7.5, 0, z * 0.8 + 0.001), ...P3(f, -5.5, 0, z * 0.8 + 0.001)] });
+      break;
+    }
+    case 'valve': {
+      // The socket, then the clear bulb with its electrodes held between two micas, silvered at the top by the getter.
+      const v = VALVES[s[0] ? 1 : 0], r = v.r, twin = !s[0];
+      const zs = 3.5 * k, z0 = zs + 0.2 * k, zt = z0 + v.side * k, hd = r * 0.5 * k;
+      const zm0 = z0 + 7 * k, zm1 = zt - 9 * k, zp = zm0 + 0.3 * k, zf = zm0 + (zm1 - zm0) * 0.4;
+      cylinder(B, p.x, p.y, v.socket, 0, zs, { pen: LINEWORK }, out);
+      const seat = circle(p.x, p.y, r + 0.5, segments(B, r));
+      lines(out, 'parts', LINEWORK, [at(seat, zs + 0.001)], true);
+      darkTop(B, circle(p.x, p.y, v.socket, segments(B, v.socket)), zs, out, [seat], TOP_MM * 1.3);
+      // The pins come up through the pressed stem and gather to the electrodes.
+      const stem = v.pinR * 0.62, zstem = z0 + 3.5 * k;
+      glassy(out, (g) => prism(B, circle(p.x, p.y, stem, segments(B, stem)), z0, zstem, { pen: LINEWORK, shade: false, cast: false }, g));
+      if (B.set.leads && shows(B.cam, LOD.pin, v.pinR)) for (const pad of foot.pads)
+        out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, pad.a, pad.b, z0), ...P3(f, pad.a * 0.85, pad.b * 0.85, zstem), ...P3(f, pad.a * 0.5, pad.b * 0.45, zm0)] });
+      const mica = rounded(p.x, p.y, f.ux, f.uy, r * 0.8, r * 0.5, r * 0.32, 4);
+      // The micas are clear enough to see the electrodes through.
+      glassy(out, (g) => prism(B, mica, zm0, zp, { pen: LINEWORK, shade: false }, g));
+      glassy(out, (g) => prism(B, mica, zm1, zm1 + 0.3 * k, { pen: LINEWORK, shade: false }, g));
+      // Side rods that hold the micas apart.
+      for (const a of [-r * 0.66, r * 0.66]) lines(out, 'parts', LINEWORK, [[...P3(f, a, 0, zstem), ...P3(f, a, 0, zm1 + 1.2 * k)]]);
+      // Each anode: a dark box pressed with two ribs, its wings along b, the cathode standing up out of it.
+      const ph = twin ? r * 0.13 : r * 0.2, pw = r * 0.3;
+      for (const a of twin ? [-r * 0.32, r * 0.32] : [0]) {
+        const plate = box(f, a, 0, ph, pw);
+        prism(B, box(f, a, 0, 0.12, pw + 0.9), zp, zm1 - 0.3 * k, { pen: LINEWORK, shade: false }, out);
+        prism(B, plate, zp, zm1, { pen: LINEWORK }, out);
+        darkSides(B, plate, zp, zm1, out);
+        if (shows(B.cam, LOD.terminal, 1)) for (const t of [0.3, 0.7]) lines(out, 'parts', LINEWORK, [at(box(f, a, 0, ph + 0.02, pw + 0.02), zp + (zm1 - zp) * t)], true);
+        cylinder(B, X(f, a, 0), Y(f, a, 0), 0.45, zm1 + 0.3 * k, zm1 + 1.6 * k, { pen: LINEWORK }, out);
+      }
+      // The getter's dish on its wire, below the flash it fired onto the glass.
+      const gb = r * 0.42, zg = zm1 + 2.2 * k;
+      lines(out, 'parts', LINEWORK, [[...P3(f, 0, gb, zm1 + 0.3 * k), ...P3(f, 0, gb, zg)]]);
+      cylinder(B, X(f, 0, gb), Y(f, 0, gb), 1.5, zg, zg + 0.5 * k, { pen: LINEWORK }, out);
+      const top = bulb(B, p.x, p.y, r, z0, zt, hd, zf, out);
+      cylinder(B, p.x, p.y, 1.1, top - 0.3 * k, top + 1.8 * k, { pen: LINEWORK }, out);
+      break;
+    }
+    case 'nixie': {
+      // A clear bulb on its leads; inside, the stack of wire digits behind a mesh anode, the lit one glowing in copper.
+      const top = !!s[1], N = NIXIES[top ? 1 : 0], r = N.r;
+      const zb = N.stand * k, zt = zb + N.side * k, hd = N.dome * k;
+      legs(B, f, foot.pads, zb, out);
+      const [u, w] = facingAxes(B);
+      const Q = (du: number, dw: number, z: number) => [p.x + u[0] * du + w[0] * dw, p.y + u[1] * du + w[1] * dw, z];
+      const zm0 = zb + 4 * k;
+      // The mica the stack stands on is clear enough to see through.
+      glassy(out, (g) => prism(B, rounded(p.x, p.y, u[0], u[1], r * 0.72, r * 0.5, 1.6, 4), zm0, zm0 + 0.4 * k, { pen: LINEWORK, shade: false }, g));
+      if (B.set.leads) for (const pad of foot.pads)
+        out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, pad.a, pad.b, zb), ...P3(f, pad.a * 0.8, pad.b * 0.8, zm0)] });
+      // The digits stack in the order the cathodes really do; the lit one and the one behind it are drawn.
+      const ORDER = [1, 6, 2, 7, 5, 0, 4, 9, 8, 3];
+      const lit = s.length ? s[0] % 10 : p.seed % 10, i0 = ORDER.indexOf(lit);
+      const hgt = top ? r * 1.35 : 17;
+      // A glyph as wire; the lit one twice, side by side, so it reads as glowing.
+      const glyph = (i: number, pen: number, place: (x: number, y: number) => number[]) => {
+        const glow = pen === COPPER && shows(B.cam, LOD.terminal, 0.5) ? [-0.13, 0.13] : [0];
+        for (const st of letter(String(ORDER[i]), 0, 0, { h: hgt, align: 'center' }))
+          for (const d of glow) {
+            const pts: number[] = [];
+            for (let j = 0; j < st.length; j += 2) pts.push(...place(st[j] * 0.85 + d, -st[j + 1] - hgt / 2));
+            out.lines.push({ pen, layer: 'parts', pts });
+          }
+      };
+      // The mesh is a fine veil over the digits: drawn in the shadow pen, and open on paper.
+      const mesh = B.cam.gap(2.6) / B.cam.s;
+      const veil = (pts: number[]) => out.lines.push({ pen: SHADOWS, layer: 'parts', pts });
+      if (top) {
+        // Read from above: digits lie in layers under a flat mesh, the first cathode nearest it.
+        const zs = zt - 2.5 * k;
+        for (const du of [-r * 0.62, r * 0.62]) lines(out, 'parts', LINEWORK, [[...Q(du, 0, zm0 + 0.4 * k), ...Q(du, 0, zs)]]);
+        if (shows(B.cam, LOD.marking, 4)) glyph(i0, COPPER, (x, y) => Q(x, -y, zs - (3 + i0 * 0.8) * k));
+        // The mesh: a ring round a weave of fine wires a little above the digits.
+        const R = r * 0.78, ring = circle(p.x, p.y, R, segments(B, R));
+        lines(out, 'parts', LINEWORK, [at(ring, zs)], true);
+        if (shows(B.cam, LOD.fin, mesh)) {
+          const [ax, ay] = u;
+          for (let c = -R + mesh / 2; c < R; c += mesh) {
+            const h = Math.sqrt(R * R - c * c);
+            veil([p.x - ay * c - ax * h, p.y + ax * c - ay * h, zs + 0.3 * k, p.x - ay * c + ax * h, p.y + ax * c + ay * h, zs + 0.3 * k]);
+          }
+        }
+      } else {
+        // Read from the side: digits stand one behind another, the mesh in front of them as upright wires.
+        const zm1 = zb + 34 * k, mid = (zm0 + zm1) / 2;
+        for (const du of [-5.6, 5.6]) lines(out, 'parts', LINEWORK, [[...Q(du, 0, zm0 + 0.4 * k), ...Q(du, 0, zm1)]]);
+        glassy(out, (g) => prism(B, rounded(p.x, p.y, u[0], u[1], 6.4, 3.2, 1.4, 4), zm1, zm1 + 0.4 * k, { pen: LINEWORK, shade: false }, g));
+        if (shows(B.cam, LOD.marking, 4))
+          for (const [i, pen] of [[i0 + 1, SHADOWS], [i0, COPPER]] as const)
+            if (i < ORDER.length) glyph(i, pen, (x, y) => Q(x, 1.9 - i * 0.42, mid + y * k));
+        const front = 2.7, W = 5.2;
+        lines(out, 'parts', LINEWORK, [[...Q(-W, front, zm0 + 0.4 * k), ...Q(-W, front, zm1)], [...Q(W, front, zm0 + 0.4 * k), ...Q(W, front, zm1)]]);
+        if (shows(B.cam, LOD.fin, mesh)) {
+          for (let x = -W + mesh; x < W - mesh / 2; x += mesh) veil([...Q(x, front, zm0 + 0.4 * k), ...Q(x, front, zm1)]);
+        }
+      }
+      const tip = bulb(B, p.x, p.y, r, zb, zt, hd, null, out);
+      cylinder(B, p.x, p.y, 1.0, tip - 0.3 * k, tip + 1.6 * k, { pen: LINEWORK }, out);
+      break;
+    }
+    case 'vfd': {
+      // A flat glass envelope on its leads: the digits' phosphor on a dark base, a grid over each, filaments above.
+      const zb = VFD.stand * k, zt = VFD.top * k, zs = zb + 1.2 * k;
+      const env = rounded(p.x, p.y, f.ux, f.uy, VFD.hl, VFD.hw, 2, 4);
+      glassy(out, (g) => prism(B, env, zb, zt, { pen: LINEWORK, shade: false, cast: false }, g));
+      out.casts.push({ ring: env, h: zt });
+      const sub = box(f, 0, 0, VFD.hl - 1, VFD.hw - 1);
+      prism(B, sub, zb, zs, { pen: LINEWORK, shade: false }, out);
+      // Read along +a or −a, whichever runs left to right, as package markings do.
+      const da = B.cam.cb * f.ux - B.cam.sb * f.uy >= 0 ? 1 : -1;
+      const n = 8, cell = ((VFD.hl - 5) * 2) / n, dh = (VFD.hw - 3.2) * 2;
+      const windows: number[][] = [];
+      const showDigits = shows(B.cam, LOD.terminal, cell * 0.16);
+      const grid = B.cam.gap(2.2) / B.cam.s;
+      for (let i = 0; i < n; i++) {
+        const ca = -VFD.hl + 3.5 + (i + 0.5) * cell;
+        const digit = Math.floor(hash(p.seed, i, 4157) * 10);
+        const toBoard = (ring: number[], z: number) => {
+          const pts: number[] = [];
+          for (let j = 0; j < ring.length; j += 2) pts.push(...P3(f, (ca + ring[j]) * da, ring[j + 1] * da, z));
+          return pts;
+        };
+        if (showDigits) for (const [on, ring] of sevenSegments(digit, cell * 0.55, dh * 0.7)) {
+          const seg = toBoard(ring, zs + 0.001);
+          windows.push(seg.filter((_, j) => j % 3 !== 2));
+          out.lines.push({ pen: on ? COPPER : LINEWORK, layer: 'parts', pts: seg, closed: true });
+          if (on && B.set.topHatch) hatchFace(B, seg, 28, B.cam.gap(TOP_MM), COPPER, out, 'parts');
+        }
+        // The grid over the digit, as a frame with a mesh of fine wires.
+        if (shows(B.cam, LOD.terminal, cell * 0.4)) {
+          const gz = zs + 1.4 * k, gw = cell * 0.46, gh = dh * 0.46;
+          out.lines.push({ pen: LINEWORK, layer: 'parts', pts: toBoard([-gw, -gh, gw, -gh, gw, gh, -gw, gh], gz), closed: true });
+          if (shows(B.cam, LOD.fin, grid)) for (let x = -gw + grid / 2; x < gw; x += grid) out.lines.push({ pen: SHADOWS, layer: 'parts', pts: toBoard([x, -gh, x, gh], gz) });
+        }
+      }
+      darkTop(B, sub, zs, out, windows, TOP_MM * 3);
+      // Three filaments the length of the tube, each held by a spring at its ends.
+      if (shows(B.cam, LOD.terminal, 0.6)) for (const b of [-3, 0, 3]) {
+        const zf = zt - 1.4 * k;
+        lines(out, 'parts', LINEWORK, [[...P3(f, -VFD.hl + 2, b, zs), ...P3(f, -VFD.hl + 2, b, zf), ...P3(f, VFD.hl - 2, b, zf), ...P3(f, VFD.hl - 2, b, zs)]]);
+      }
+      // The getter's ring at one end and the sealed exhaust tip on top at the other.
+      const ga = X(f, -VFD.hl + 2.2, VFD.hw - 3), gy = Y(f, -VFD.hl + 2.2, VFD.hw - 3);
+      cylinder(B, ga, gy, 1.2, zs, zs + 0.6 * k, { pen: LINEWORK }, out);
+      darkTop(B, circle(ga, gy, 1.2, segments(B, 1.2)), zs + 0.6 * k, out);
+      cylinder(B, X(f, VFD.hl - 4, 0), Y(f, VFD.hl - 4, 0), 1, zt, VFD.h * k, { pen: LINEWORK }, out);
+      if (B.set.leads) for (const pad of foot.pads) {
+        const sgn = Math.sign(pad.a);
+        out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, sgn * (VFD.hl - 0.5), pad.b, zb + 0.6 * k), ...P3(f, pad.a, pad.b, zb + 0.6 * k), ...P3(f, pad.a, pad.b, 0)] });
+      }
+      break;
+    }
+    case 'air-variable': {
+      // An open frame: two end brackets joined by rails and tie rods, the stator's plates in its lower half and the rotor's turned out of mesh.
+      const A = AIR_VARIABLE, zc = A.zc * k, H = A.h * k, hw = A.hw;
+      const frame = { pen: LINEWORK } as const;
+      for (const a of [A.a0 + 0.4, A.a1 - 0.4]) {
+        prism(B, box(f, a, 0, 0.4, hw), 0, 2.2 * k, frame, out);
+        for (const sgn of [-1, 1]) prism(B, box(f, a, sgn * (hw - 0.9), 0.4, 0.9), 2.2 * k, H - 1.6 * k, frame, out);
+        prism(B, box(f, a, 0, 0.4, hw), H - 1.6 * k, H, frame, out);
+      }
+      const am = (A.a0 + A.a1) / 2, al = (A.a1 - A.a0) / 2 - 0.8;
+      for (const sgn of [-1, 1]) {
+        prism(B, box(f, am, sgn * (hw - 0.9), al, 0.9), 0, 1.6 * k, frame, out);
+        rod(B, P3(f, A.a0 + 0.8, sgn * (hw - 0.9), H - 0.8 * k), P3(f, A.a1 - 0.8, sgn * (hw - 0.9), H - 0.8 * k), 0.55, 0.55, out);
+        // The stator's insulated rods.
+        rod(B, P3(f, A.a0 + 0.8, sgn * A.R * 0.8, zc - A.R * 0.5 * k), P3(f, A.a1 - 0.8, sgn * A.R * 0.8, zc - A.R * 0.5 * k), 0.6, 0.6, out);
+      }
+      rod(B, P3(f, A.a0 + 0.8, 0, zc), P3(f, A.a1 - 0.8, 0, zc), 1, 1, out);
+      // The bushing and the shaft, out at +a, with its knurls and a slot for a screwdriver.
+      lying(B, f, A.a1, A.a1 + 2.2, 3.2, zc, out);
+      lying(B, f, A.a1 + 2.2, A.shaft, 2, zc, out);
+      if (shows(B.cam, LOD.fin, 0.8)) for (let i = 0; i < 16; i++) {
+        const t = (i / 16) * Math.PI * 2;
+        lines(out, 'parts', LINEWORK, [[...P3(f, A.a1 + 3.5, Math.cos(t) * 2.01, zc + Math.sin(t) * 2.01), ...P3(f, A.shaft, Math.cos(t) * 2.01, zc + Math.sin(t) * 2.01)]]);
+      }
+      lines(out, 'parts', LINEWORK, [[...P3(f, A.shaft + 0.01, -1.4, zc), ...P3(f, A.shaft + 0.01, 1.4, zc)]]);
+      // Plates alternate rotor and stator, as far apart on paper as the pen allows.
+      const turn = (0.22 + 0.6 * hash(p.seed, 91)) * Math.PI;
+      const gap = spaced(B.cam, 0.7, 1.1), i0 = A.a0 + 1.6, i1 = A.a1 - 1.6;
+      const count = Math.floor((i1 - i0) / gap) + 1;
+      const steps = segments(B, A.R) >> 1;
+      for (let i = 0; i < count; i++) {
+        const a = i0 + (i1 - i0 - (count - 1) * gap) / 2 + i * gap, rotor = i % 2 === 0;
+        const [R, r, from] = rotor ? [A.R, 1.6, Math.PI + turn] : [A.R + 0.3, A.R * 0.3, Math.PI];
+        const ring: number[] = [];
+        for (let j = 0; j <= steps; j++) { const t = from + (j / steps) * Math.PI; ring.push(...P3(f, a, R * Math.cos(t), zc + R * Math.sin(t) * k)); }
+        for (let j = steps; j >= 0; j--) { const t = from + (j / steps) * Math.PI; ring.push(...P3(f, a, r * Math.cos(t), zc + r * Math.sin(t) * k)); }
+        out.faces.push([ring]);
+        lines(out, 'parts', LINEWORK, [ring], true);
+      }
+      legs(B, f, foot.pads, 0.6 * k, out);
+      break;
+    }
+    case 'core-memory': {
+      // A frame on two pin strips, its window strung with wires and a ferrite core at every crossing, turned one way and the other.
+      const c = coreMemory(s[0]), win = (c.n * c.pitch) / 2, zp = c.zp * k, zf = zp + 1.6 * k, zw = zp + 0.8 * k;
+      const rim = (c.half - win) / 2;
+      for (const sgn of [-1, 1]) {
+        const strip = box(f, sgn * (c.half - 1.4), 0, 1.25, c.half - 0.3);
+        prism(B, strip, 0, 2.5 * k, { pen: LINEWORK }, out);
+        darkTop(B, strip, 2.5 * k, out);
+        prism(B, box(f, 0, sgn * (win + rim), c.half, rim), zp, zf, { pen: LINEWORK }, out);
+        prism(B, box(f, sgn * (win + rim), 0, rim, win), zp, zf, { pen: LINEWORK }, out);
+      }
+      legs(B, f, foot.pads, zp, out);
+      const at2 = (i: number) => (i - (c.n - 1) / 2) * c.pitch;
+      if (!shows(B.cam, LOD.terminal, c.core * 2)) {
+        // Too fine to draw core by core: the window as a dark weave.
+        if (B.set.topHatch) for (const ang of [TOP_ANGLE, TOP_ANGLE - 90]) hatchFace(B, at(box(f, 0, 0, win, win), zw), ang, B.cam.gap(TOP_MM * 1.2), TOPS, out, 'tops');
+        break;
+      }
+      const wires: number[][] = [];
+      for (let i = 0; i < c.n; i++) {
+        wires.push([...P3(f, -win, at2(i), zw), ...P3(f, win, at2(i), zw)], [...P3(f, at2(i), -win, zw), ...P3(f, at2(i), win, zw)]);
+      }
+      // The sense wire runs diagonally through every other line of cores.
+      for (let d = -(c.n - 1); d <= c.n - 1; d += 2) {
+        const i0 = Math.max(0, d), i1 = Math.min(c.n - 1, c.n - 1 + d);
+        if (i1 > i0) wires.push([...P3(f, at2(i0), at2(i0 - d), zw), ...P3(f, at2(i1), at2(i1 - d), zw)]);
+      }
+      lines(out, 'parts', LINEWORK, wires);
+      const m = Math.max(8, segments(B, c.core) >> 1);
+      for (let i = 0; i < c.n; i++)
+        for (let j = 0; j < c.n; j++) {
+          const sgn = (i + j) % 2 ? 1 : -1, ea = Math.SQRT1_2, eb = -sgn * Math.SQRT1_2;
+          const ring = (rr: number) => {
+            const pts: number[] = [];
+            for (let q = 0; q < m; q++) {
+              const t = (q / m) * Math.PI * 2;
+              pts.push(...P3(f, at2(i) + rr * Math.cos(t) * ea, at2(j) + rr * Math.cos(t) * eb, zw + rr * Math.sin(t) * k));
+            }
+            return pts;
+          };
+          const outer = ring(c.core), inner = ring(c.core * 0.55);
+          out.faces.push([outer, inner]);
+          lines(out, 'parts', LINEWORK, [outer, inner], true);
+        }
+      break;
+    }
+    case 'air-coil': {
+      // Bare wire wound in a helix, both ends running out along its axis and bent down into the board.
+      const c = airCoil(s), zc = c.r + c.wire + 1 * k, z0 = zc - c.r;
+      const path: number[] = [...P3(f, -c.lead, 0, 0), ...P3(f, -c.lead, 0, z0), ...P3(f, -c.half - 0.4, 0, z0)];
+      const per = Math.max(12, segments(B, c.r));
+      for (let i = 0; i <= c.turns * per; i++) {
+        const u = i / (c.turns * per), t = -Math.PI / 2 + u * c.turns * Math.PI * 2;
+        path.push(...P3(f, -c.half + u * c.half * 2, c.r * Math.cos(t), zc + c.r * Math.sin(t)));
+      }
+      path.push(...P3(f, c.half + 0.4, 0, z0), ...P3(f, c.lead, 0, z0), ...P3(f, c.lead, 0, 0));
+      wire(B, path, c.wire, out);
+      out.casts.push({ ring: box(f, 0, 0, c.half, c.r), h: zc + c.r });
+      break;
+    }
+    case 'die': {
+      // A bare die on its fillet of glue: its blocks on top, a wire from each bond pad to its finger. Or sealed under a black glob.
+      const [S, , glob] = s, h = S / 2, zd = 0.4 * k;
+      if (glob) {
+        const R = h + 1.4, zh = 1.4 * k;
+        dome(B, p.x, p.y, R, 0, zh, out);
+        out.casts.push({ ring: circle(p.x, p.y, R, segments(B, R)), h: zh });
+        if (B.set.topHatch) {
+          const gap = B.cam.gap(TOP_MM * (1.6 - 0.7 * tone)) / B.cam.s;
+          for (let b = -R + gap / 2; b < R; b += gap) {
+            const half = Math.sqrt(R * R - b * b), pts: number[] = [];
+            for (let j = 0; j <= 12; j++) {
+              const a = -half + (j / 12) * half * 2, q = Math.sqrt(Math.max(0, 1 - (a * a + b * b) / (R * R)));
+              pts.push(...P3(f, a, b, zh * Math.sqrt(q) + 0.02));
+            }
+            out.lines.push({ pen: TOPS, layer: 'tops', pts });
+          }
+        }
+        break;
+      }
+      lines(out, 'parts', LINEWORK, [at(rounded(p.x, p.y, f.ux, f.uy, h + 0.25, h + 0.25, 0.2, 2), 0.01)], true);
+      const top = box(f, 0, 0, h, h);
+      prism(B, top, 0.03, zd, { pen: LINEWORK }, out);
+      // Blocks on the die: split again and again, some hatched fine like memory, some coarse like logic.
+      const core = h - 0.55, blocks: [number, number, number, number][] = [[-core, -core, core, core]];
+      for (let i = 0; i < 4; i++) {
+        const at0 = blocks.findIndex((b) => Math.max(b[2] - b[0], b[3] - b[1]) > S * 0.25);
+        if (at0 < 0) break;
+        const [a0, b0, a1, b1] = blocks.splice(at0, 1)[0];
+        const t = 0.35 + 0.3 * hash(p.seed, i, 4211);
+        if (a1 - a0 > b1 - b0) blocks.push([a0, b0, a0 + (a1 - a0) * t - 0.1, b1], [a0 + (a1 - a0) * t + 0.1, b0, a1, b1]);
+        else blocks.push([a0, b0, a1, b0 + (b1 - b0) * t - 0.1], [a0, b0 + (b1 - b0) * t + 0.1, a1, b1]);
+      }
+      if (shows(B.cam, LOD.terminal, S * 0.2)) blocks.forEach(([a0, b0, a1, b1], i) => {
+        const ring = box(f, (a0 + a1) / 2, (b0 + b1) / 2, (a1 - a0) / 2, (b1 - b0) / 2);
+        lines(out, 'tops', LINEWORK, [at(ring, zd + 0.001)], true);
+        const style = hash(p.seed, i, 4219);
+        if (B.set.topHatch && style < 0.7) hatchFace(B, at(ring, zd), style < 0.35 ? TOP_ANGLE : TOP_ANGLE - 90, B.cam.gap(TOP_MM * (style < 0.35 ? 0.8 : 1.5)), TOPS, out, 'tops');
+      });
+      // Bond pads round the die's edge, and a wire looping from each over the edge to its finger.
+      const n = foot.pads.length / 4, dp = (S - 1.1) / Math.max(1, n - 1), inset = h - 0.28;
+      const showPads = shows(B.cam, LOD.lead, dp), showWires = B.set.leads && shows(B.cam, LOD.lead, DIE_PITCH);
+      for (const pad of foot.pads) {
+        const [oa, ob] = pad.out!;
+        const along = (oa ? pad.b : pad.a) * (dp / DIE_PITCH);
+        const da = oa ? oa * inset : along, db = oa ? along : ob * inset;
+        if (showPads) lines(out, 'tops', LINEWORK, [at(box(f, da, db, 0.11, 0.11), zd + 0.002)], true);
+        if (!showWires) continue;
+        const fa = pad.a - oa * 0.15, fb = pad.b - ob * 0.15, pts: number[] = [...P3(f, da, db, zd)];
+        for (let j = 1; j <= 10; j++) {
+          const t = j / 10;
+          pts.push(...P3(f, da + (fa - da) * t, db + (fb - db) * t, zd + 0.55 * k * Math.sin(Math.PI * Math.min(1, t * 1.6) / 2) * (1 - t * t) + (0.02 - zd) * t * t));
+        }
+        out.lines.push({ pen: LINEWORK, layer: 'leads', pts });
+      }
       break;
     }
     case 'tp':

@@ -71,6 +71,14 @@ const kinds = {
   header: { label: 'Pin header', stage: 'part', note: 'A two-row pin header.', hint: PART_HINT },
   testLoop: { label: 'Test loop', stage: 'part', note: 'A test point on an insulated base with a metal loop for a probe clip.', hint: PART_HINT },
 
+  valve: { label: 'Valve', stage: 'part', note: 'A noval valve in its socket, its electrodes showing through the glass and its top silvered by the getter, or a smaller seven-pin one.', hint: PART_HINT },
+  nixies: { label: 'Nixie tubes', stage: 'part', note: 'A row of four Nixie tubes with a digit lit in each, or as many as fit.', hint: PART_HINT },
+  vfd: { label: 'Fluorescent display', stage: 'part', note: 'A flat vacuum fluorescent display: eight digits under their grids and filaments, in glass.', hint: PART_HINT },
+  airVariable: { label: 'Tuning capacitor', stage: 'part', note: 'An air-variable capacitor: interleaved plates in an open frame, the rotor turned partly out of mesh.', hint: PART_HINT },
+  coreMemory: { label: 'Core memory', stage: 'part', note: 'A plane of ferrite cores threaded on a grid of wires, on a frame above the board.', hint: PART_HINT },
+  airCoil: { label: 'Air-core coil', stage: 'part', note: 'A helix of bare wire standing on its two ends.', hint: PART_HINT },
+  bareDie: { label: 'Bare die', stage: 'part', note: 'A bare chip glued to the board and wire-bonded to a ring of fingers, or sealed under a black glob.', hint: PART_HINT },
+
   usbc: { label: 'USB-C socket', stage: 'edge', note: 'A USB-C socket on the edge nearest the pin, opening outwards.', hint: EDGE_HINT },
   usba: { label: 'USB-A socket', stage: 'edge', note: 'A USB-A socket on the edge nearest the pin, opening outwards.', hint: EDGE_HINT },
   rj45: { label: 'Ethernet socket', stage: 'edge', note: 'An RJ45 socket on the edge nearest the pin, opening outwards.', hint: EDGE_HINT },
@@ -100,6 +108,7 @@ export const PIN_GROUPS: { caption: string; kinds: PinKindId[] }[] = [
   { caption: 'Controls and indicators', kinds: ['button', 'slideSwitch', 'dipSwitch', 'trimmer', 'pot', 'toggle', 'encoder', 'display', 'led', 'sounder', 'piezo', 'mic'] },
   { caption: 'Connectors on the edge', kinds: ['usbc', 'usba', 'rj45', 'jack', 'terminal', 'sdslot', 'jst', 'ffc', 'edgeHeader', 'edgeButton'] },
   { caption: 'On the board', kinds: ['coax', 'header', 'testLoop', 'hole'] },
+  { caption: 'Exotic', kinds: ['valve', 'nixies', 'vfd', 'airVariable', 'coreMemory', 'airCoil', 'bareDie'] },
   { caption: 'Variation', kinds: ['seed'] },
 ];
 

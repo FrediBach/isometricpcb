@@ -26,10 +26,10 @@ export const SIGNAL = 0.2;
 export const POWER_TRACE = 0.5;
 /** A supply branch that can leave a drilled pad on the signal routing grid, in board mm. */
 const SUPPLY_BRANCH = 0.35;
-const THROUGH_HOLE = new Set(['axial', 'disc', 'film', 'photoresistor', 'seven-segment', 'opto-slot', 'sounder', 'encoder', 'loop-tp', 'radial', 'dip', 'header', 'to92', 'to220', 'sip', 'dip-switch', 'toroid', 'trimmer', 'led-th', 'zif', 'pot', 'toggle', 'tact-ra', 'cell', 'piezo']);
+const THROUGH_HOLE = new Set(['axial', 'disc', 'film', 'photoresistor', 'seven-segment', 'opto-slot', 'sounder', 'encoder', 'loop-tp', 'radial', 'dip', 'header', 'to92', 'to220', 'sip', 'dip-switch', 'toroid', 'trimmer', 'led-th', 'zif', 'pot', 'toggle', 'tact-ra', 'cell', 'piezo', 'valve', 'nixie', 'vfd', 'air-variable', 'core-memory', 'air-coil']);
 /** Two-ended parts whose pads escape straight out from the body's centre. */
 const TWO_ENDED = new Set(['chip', 'crystal', 'diode', 'can', 'coin']);
-const PASSIVE_PARTS = new Set(['chip', 'led-th', 'axial', 'disc', 'film', 'photoresistor', 'tantalum', 'tp', 'loop-tp']);
+const PASSIVE_PARTS = new Set(['chip', 'air-coil', 'led-th', 'axial', 'disc', 'film', 'photoresistor', 'tantalum', 'tp', 'loop-tp']);
 const VIA: [number, number] = [0.6, 0.3];
 /** How far a trace may run under the board between its pair of vias, mm. */
 const HOP_REACH = 8;

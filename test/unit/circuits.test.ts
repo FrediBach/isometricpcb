@@ -8,7 +8,7 @@ import { boardScene } from '@/scene';
 import { REFERENCE_SETTINGS } from '@/settings';
 import { fixturePicture } from '../support/pictures';
 import { partCounts } from '@/part-mix';
-import { PART_TYPE_IDS, partType } from '@/part-types';
+import { EXOTIC_TYPE_IDS, PART_TYPE_IDS, partType } from '@/part-types';
 import { strokePaths } from '@/strokes';
 
 const samples = [bus(4, 24, 8), crossing(12), drivers(16, 5), bufferedBus(4, 24, 8), ...localRecipes()];
@@ -174,3 +174,14 @@ test('classic through-hole lettering keeps pad connections visible at print size
   }
   expect(connected.size).toBeGreaterThan(100);
 }, 20000);
+
+test.each([false, true])('exotic types stay off until switched on, then each puts its own parts down (circuits %s)', (circuits) => {
+  const pic = fixturePicture('typographic-art');
+  const set = { ...REFERENCE_SETTINGS, bearing: 0, tilt: 70 };
+  const exotic = (parts: { kind: string; size: number[] }[]) => new Set(parts.map((p) => partType(p.kind, p.size)).filter((t) => (EXOTIC_TYPE_IDS as string[]).includes(t ?? '')));
+  expect(exotic(boardScene(pic, set, undefined, circuits).board.parts).size).toBe(0);
+  const all = exotic(boardScene(pic, { ...set, exotics: [...EXOTIC_TYPE_IDS] }, undefined, circuits).board.parts);
+  expect(all.size).toBeGreaterThanOrEqual(5);
+  const one = exotic(boardScene(pic, { ...set, exotics: ['airCoils'] }, undefined, circuits).board.parts);
+  expect([...one]).toEqual(['airCoils']);
+}, 30000);
