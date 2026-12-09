@@ -1,84 +1,88 @@
 {
   "counts": {
-    "parts": 242,
-    "pads": 1082,
-    "traces": 273,
-    "vias": 242
+    "parts": 241,
+    "pads": 1086,
+    "traces": 366,
+    "vias": 253
   },
   "pens": {
     "Shadows": {
-      "strokes": 3979,
-      "ink": 7990
+      "strokes": 3903,
+      "ink": 7250
     },
     "Copper": {
-      "strokes": 4353,
-      "ink": 19900
+      "strokes": 4722,
+      "ink": 21010
     },
     "Silkscreen": {
-      "strokes": 765,
-      "ink": 2510
+      "strokes": 808,
+      "ink": 2740
     },
     "Packages": {
-      "strokes": 888,
-      "ink": 6240
+      "strokes": 874,
+      "ink": 5860
     },
     "Linework": {
-      "strokes": 2745,
-      "ink": 16200
+      "strokes": 2581,
+      "ink": 15840
     }
   },
   "features": {
     "artwork": {
-      "strokes": 206,
-      "ink": 2340
+      "strokes": 260,
+      "ink": 2490
     },
     "board": {
       "strokes": 16,
       "ink": 1490
     },
+    "connectors": {
+      "strokes": 18,
+      "ink": 80
+    },
     "designators": {
-      "strokes": 638,
-      "ink": 2010
+      "strokes": 694,
+      "ink": 2250
     },
     "heatsinks": {
       "strokes": 56,
-      "ink": 1440
+      "ink": 1370
     },
     "leads": {
-      "strokes": 817,
-      "ink": 1200
+      "strokes": 676,
+      "ink": 1030
     },
     "pads": {
-      "strokes": 2008,
-      "ink": 4370
+      "strokes": 1957,
+      "ink": 4230
     },
     "parts": {
-      "strokes": 1678,
-      "ink": 8690
+      "strokes": 1642,
+      "ink": 8530
     },
     "pour": {
-      "strokes": 1869,
-      "ink": 9770
+      "strokes": 2142,
+      "ink": 9590
     },
     "shadeWalls": {
-      "strokes": 2436,
-      "ink": 4730
+      "strokes": 2351,
+      "ink": 4330
     },
     "shadows": {
-      "strokes": 1543,
-      "ink": 3260
+      "strokes": 1552,
+      "ink": 2910
     },
     "silkscreen": {
-      "strokes": 127,
-      "ink": 500
+      "strokes": 114,
+      "ink": 490
     },
     "tops": {
-      "strokes": 926,
-      "ink": 6360
+      "strokes": 908,
+      "ink": 5970
     },
     "traces": {
-      "strokes": 266,
-      "ink": 3290
+      "strokes": 358,
+      "ink": 4530
     }
   }
 }

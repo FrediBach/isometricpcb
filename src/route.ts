@@ -396,6 +396,29 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   const spreadOf = (k: number) => (pads[k].out ? 0 : 2);
   /** How many cells from a square pad a trace runs before it may turn square. */
   const escapeOf = (k: number) => (square[k] ? Math.max(1, Math.round(0.6 / p)) : 0);
+  // Each square pad keeps its way out through the rim of its own courtyard, for its own net: on
+  // a coarse grid the body's blocked cells can reach past a pin's toe and wall it in. Only where
+  // each pin of the row has a column of cells to itself: finer rows would share lanes.
+  const lanes: number[][] = pads.map(() => []);
+  const across = (k: number, q: number) => Math.abs((pads[k].x - pads[q].x) * ways[k]![1] - (pads[k].y - pads[q].y) * ways[k]![0]);
+  pads.forEach((pad, k) => {
+    if (!square[k]) return;
+    const part = parts[pad.part], [dx, dy] = ways[k]!, net = padNet[k];
+    if (part.pads.some((q) => q !== k && ways[q] && ways[q]![0] === dx && ways[q]![1] === dy && across(k, q) < p + 0.1)) return;
+    const far = (dx ? part.cx : part.cy) - (dx * (pad.x - part.x) + dy * (pad.y - part.y));
+    for (let d = dx ? pad.hx : pad.hy; d <= far + p / 2; d += p / 3) {
+      const i = grid.i(pad.x + dx * d), j = grid.j(pad.y + dy * d);
+      if (i < 0 || j < 0 || i >= grid.W || j >= grid.H) continue;
+      const c = j * grid.W + i;
+      if (grid.owner[c] !== -1) continue;
+      const x = grid.x(i), y = grid.y(j);
+      if (Math.abs(x) >= hw - edge || Math.abs(y) >= hh - edge) continue;
+      grid.owner[c] = net;
+      grid.entry[c] = grid.entry[padCells[k][0]];
+      grid.bend[c] = grid.bend[padCells[k][0]];
+      lanes[k].push(c);
+    }
+  });
   // Open the pad's outward edge through the clearance rim of its own courtyard.
   // The body stays blocked. Copper is committed only when the subsequent search succeeds.
   const drilled = (part: Part) => THROUGH_HOLE.has(part.kind) || (part.kind === 'coin' && part.size[0] === 1) || (part.kind === 'crystal' && part.size[3] >= 2);
@@ -518,15 +541,29 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     return best;
   };
   const routingReport: RoutingReport | undefined = keepClear ? { completed: [], unresolved: [] } : undefined;
-  /** Wire pad a to pad b. */
-  const connect = (a: number, b: number, width = sig, budget = Infinity, outer = false): boolean => {
+  /** A found path's length, mm. */
+  const pathLength = (path: number[]): number => {
+    let l = 0;
+    for (let k = 1; k < path.length; k++) {
+      const d = Math.abs(path[k] - path[k - 1]);
+      l += d === 1 || d === grid.W ? p : p * Math.SQRT2;
+    }
+    return l;
+  };
+  /**
+   * Wire pad a to pad b. A local link may run at most `detour` times the straight way (and 2 mm
+   * more): a designer would take it down a via sooner than round a chip to a pin on its far side.
+   */
+  const connect = (a: number, b: number, width = sig, budget = Infinity, outer = false, detour = Infinity): boolean => {
     const A = pads[a], Bp = pads[b];
     const net = grid.root(A.net), to = grid.root(Bp.net);
     if (net === to) return true;
     const start = outer || ways[a] ? outerCell(a) : padCells[a][0];
     if (start === undefined) return false;
     const r = clearance(width, p), n = neck(r);
-    const path = grid.search(start, exitOf(a), net, to, [Bp.x, Bp.y], r, reachOf(Math.hypot(A.x - Bp.x, A.y - Bp.y)), budget, n, n, escapeOf(a), spreadOf(a));
+    const straight = Math.hypot(A.x - Bp.x, A.y - Bp.y);
+    let path = grid.search(start, exitOf(a), net, to, [Bp.x, Bp.y], r, reachOf(straight), budget, n, n, escapeOf(a), spreadOf(a));
+    if (path && pathLength(path) > detour * straight + 2) path = null;
     if (!path) {
       routingReport?.unresolved.push([a, b]);
       return false;
@@ -769,7 +806,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       for (const pts of topPaths(c)) traces.push({ pts, width: c.width, net });
     }
 
-  for (let i = 0; i < bound.length; i++) if (bound[i]) for (const c of padCells[i]) grid.owner[c] = -1;
+  for (let i = 0; i < bound.length; i++) if (bound[i]) for (const c of [...padCells[i], ...lanes[i]]) grid.owner[c] = -1;
   // Reserved copper keeps the corners its recipe planned, unless every corner is to curve.
   const planned = traces.length;
 
@@ -993,7 +1030,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
         open(b, held);
         const budget = effort * (6000 + (400 * Math.hypot(pads[a].x - pads[b].x, pads[a].y - pads[b].y)) / p);
         // The margins open again where the line didn't take them.
-        const ok = connect(a, b, sig, budget, true);
+        const ok = connect(a, b, sig, budget, true, 2);
         close(held);
         return ok && !!++made;
       };
@@ -1005,7 +1042,10 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
         open(a, held);
         const end: [number, number] = [grid.x(vc % W), grid.y(Math.floor(vc / W))];
         const net = grid.root(pads[a].net), r = clearance(sig, p), nk = neck(r);
-        const path = grid.search(outerCell(a), exitOf(a), net, vNet, end, r, reachOf(Math.hypot(pads[a].x - x, pads[a].y - y)), 6000 + (400 * Math.hypot(pads[a].x - x, pads[a].y - y)) / p, nk, 0, escapeOf(a), spreadOf(a));
+        const straight = Math.hypot(pads[a].x - end[0], pads[a].y - end[1]);
+        let path = grid.search(outerCell(a), exitOf(a), net, vNet, end, r, reachOf(Math.hypot(pads[a].x - x, pads[a].y - y)), 6000 + (400 * Math.hypot(pads[a].x - x, pads[a].y - y)) / p, nk, 0, escapeOf(a), spreadOf(a));
+        // A line that wanders round its chip to its via is no bus line.
+        if (path && pathLength(path) > 2 * straight + 2) path = null;
         if (!path) {
           close(held);
           grid.mark(vc, 1, 0);
@@ -1124,6 +1164,10 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     }
   };
 
+  // Spreading buses: a side of a chip gathered into a bundle that peels off to the parts in front of
+  // it. First, while chips' sides are still open: decoupling and everything after crowd round them.
+  spreadBuses();
+
   // Decoupling: each capacitor's supply end to the nearest supply pin of a chip, its other end to a via.
   parts.forEach((part, pi) => {
     const cap = (part.kind === 'chip' && part.size[3] === CAP) || part.kind === 'disc' || part.kind === 'film' || part.kind === 'can' || part.kind === 'radial' || part.kind === 'tantalum';
@@ -1140,14 +1184,11 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     });
     const wide = part.kind === 'chip' ? sig : through && drilled(part) ? branch : pwr;
     if (!through || !used[pp]) {
-      if (best >= 0) connect(pp, best, wide);
-      else fanout(pp, wide);
+      if (best < 0 || !connect(pp, best, wide, Infinity, false, 2.5)) fanout(pp, wide);
     }
     if (!through || !used[gp]) fanout(gp, wide);
   });
 
-  // Spreading buses: a side of a chip gathered into a bundle that peels off to the parts in front of it.
-  spreadBuses();
 
   // Buses between facing sides of chips and connectors, pins in order so they never cross.
   const chips =parts.map((part, i) => ({ part, i })).filter(({ part }) => isChip(part) && part.pads.some((k) => pads[k].out));
@@ -1191,7 +1232,40 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     }
   }
 
-  // Resistors and other passives: one end to a nearby chip pin, the other to the next part or a via.
+  // Supply rails: the supply pins of neighbouring chips and their capacitors joined in trees, as a
+  // rail runs along a row of chips with a short branch to each. Branches may end on the rail's
+  // copper anywhere, so they meet it in T-junctions. Salt 6141.
+  const railPads: number[] = [];
+  {
+    // Taps: chips' supply pins and capacitors' supply ends, one for each net, a capacitor's first:
+    // the rail feeds the capacitor by a chip, whose own trace runs on to the pin, as on real boards.
+    const capOf = (part: Part) => (part.kind === 'chip' && part.size[3] === CAP) || part.kind === 'tantalum' || part.kind === 'can';
+    const seen = new Set<number>(), taps: number[] = [];
+    const supply = pads.map((_, k) => k).filter((k) => pads[k].role === 'pwr' && !bound[k] && padCells[k].length && grid.owner[padCells[k][0]] > 0 && (isChip(parts[pads[k].part]) || capOf(parts[pads[k].part])));
+    for (const k of [...supply.filter((k) => !isChip(parts[pads[k].part])), ...supply.filter((k) => isChip(parts[pads[k].part]))]) {
+      const root = grid.root(pads[k].net);
+      if (seen.has(root)) continue;
+      seen.add(root);
+      taps.push(k);
+    }
+    // Each tap's four nearest taps on other parts within 14 mm, shortest links first, laid only
+    // between taps not yet joined: the rails come out as trees, never rings, and a tap walled in
+    // stalls nothing. Routing sets the share of links tried.
+    const dist = (u: number, v: number) => Math.hypot(pads[u].x - pads[v].x, pads[u].y - pads[v].y);
+    const links = new Map<number, [number, number, number]>();
+    for (const u of taps) {
+      const near = taps.filter((v) => pads[v].part !== pads[u].part && dist(u, v) < 14).sort((v, w) => dist(u, v) - dist(u, w) || v - w);
+      for (const v of near.slice(0, 4)) links.set(Math.min(u, v) * pads.length + Math.max(u, v), [dist(u, v), Math.min(u, v), Math.max(u, v)]);
+    }
+    const joined = new Set<number>();
+    for (const [, u, v] of [...links.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])) {
+      if (grid.root(pads[u].net) === grid.root(pads[v].net) || hash(u, v, set.seed, 6141) >= 0.8 * amountAt(pads[u].x, pads[u].y)) continue;
+      if (connect(u, v, branch, 8000, false, 2) || connect(v, u, branch, 8000, false, 2)) joined.add(u).add(v);
+    }
+    railPads.push(...joined);
+  }
+
+  // Resistors and other passives: one end to a nearby chip pin, the other to a supply rail or a via.
   parts.forEach((part, pi) => {
     if (isChip(part) || part.pads.length < 2 || part.kind === 'tp' || !keep(6203, pi, 0.8, part.x, part.y)) return;
     const [a, b] = part.pads;
@@ -1205,9 +1279,20 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
           if (d < bd) [best, bd] = [k, d];
         }
       }
-      if (best < 0 || !connect(a, best)) fanout(a);
+      if (best < 0 || !connect(a, best, sig, Infinity, false, 2.5)) fanout(a);
     }
-    if (!used[b]) fanout(b);
+    if (used[b]) return;
+    // Some tie their other end into a supply rail close by, as pull-ups do, and become a tap the
+    // next part of a row can join: a row of them shares one rail. Salt 6143.
+    if (railPads.length && keep(6143, pi, 0.35, part.x, part.y)) {
+      const near = railPads.map((q) => ({ q, d: Math.hypot(pads[q].x - pads[b].x, pads[q].y - pads[b].y) })).filter(({ d }) => d < 6).sort((u, v) => u.d - v.d || u.q - v.q);
+      for (const { q } of near.slice(0, 2))
+        if (connect(b, q, sig, 4000, false, 2)) {
+          railPads.push(b);
+          return;
+        }
+    }
+    fanout(b);
   });
 
   // Pins left over fan out to vias, more on busier boards; supply and ground pins always do.
@@ -1255,11 +1340,10 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   traces.forEach((t, i) => {
     if (i >= planned || set.traceCorners === 'curved') t.pts = corners(t.pts, set.traceCorners, p);
   });
-  if (through || assemblies.length || set.routing > 4) {
-    for (const pad of pads) pad.net = grid.root(pad.net);
-    for (const trace of traces) trace.net = grid.root(trace.net);
-    for (const v of vias) v.net = grid.root(v.net);
-  }
+  // Nets joined along the way (rails, links into laid copper) end as one.
+  for (const pad of pads) pad.net = grid.root(pad.net);
+  for (const trace of traces) trace.net = grid.root(trace.net);
+  for (const v of vias) v.net = grid.root(v.net);
   return { traces, vias, routingReport };
 }
 

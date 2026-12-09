@@ -24,13 +24,26 @@ Each pin's dog-bone had its own random side and length (0.9–2.1 mm, and up to 
 
 `buses()` skipped lines whose ends fell outside the block, so a run could come out as one or two lines between vias in empty board. A run now needs at least three lines with both ends in the block, and is taken back whole (`hold()`, through `Grid.log`) if fewer than three get through.
 
-### Measured
+### Measured, steps 1–3
 
 On the lines-wallpaper lab picture, before recalibrating, passive fan-outs laid went from 122 to 153 and decoupling fan-outs from 215 to 268; chip-pin fan-outs fell from 93 to 83 (staggered rows don't fit every fine pitch). Trace ink fell about 15% with the shorter stubs; calibration moved zone tones by at most 0.01. Likeness held (astronaut 51.2 → 51.2, wallpaper 62.8 → 63.0).
 
-## 4. Supply rails as trees ☐
+## 4. Supply rails as trees ✅
 
-The copper most typical of a real board is a supply rail along a row of chips, 0.4–0.6 mm, with short T-branches to each supply pin and its decoupling capacitor; rows of pull-ups share a rail the same way. Gather a logic block's supply pads and join each, nearest first, to the growing net with `connect`: the search already ends on any cell of the net it heads for, so T-junctions come for free. This is also where a passive's second end goes "to the next part", which the rules promise but the code doesn't do yet.
+The copper most typical of a real board is a supply rail along a row of chips with short T-branches to each supply pin and its decoupling capacitor; rows of pull-ups share a rail the same way.
+
+- Taps are chips' supply pins and their capacitors' supply ends, one for each net, the capacitor's first: on a coarse grid a chip's supply pin is often hemmed in by its neighbours and its own capacitor, and real rails feed the capacitor anyway.
+- Rails grow shortest link first (each tap's four nearest taps on other parts within 14 mm), a link laid only between taps not yet joined, so they come out as trees. Growing one tree from a seed failed: a seed walled in stalled the whole cluster.
+- Branches end on the rail's copper anywhere (T-junctions). A share of passives tie their second end into a rail within 6 mm and become taps for the next of a row.
+- 0.35 mm traces: the 0.5 mm supply width keeps a cell clear each side and would crowd the logic blocks.
+
+Getting rails to form showed why most searches from chip pins failed (see Smaller): on a coarse grid the blocked body reaches past a pin's toe. Each square pad now keeps its way out through its courtyard's rim for its own net, where the row's pins each have a column of cells; reserving a cell past the toe too stopped spreading buses' lines from turning at the toe and cost a third of the buses. Spreading buses now run first, before decoupling, while chips' sides are open.
+
+Nets joined along the way are now always merged into one id at the end: a branch crossing its own rail kept two ids and broke the crossing check.
+
+### Measured, step 4
+
+Against the drawing before this step, on the lines-wallpaper lab picture: buses between facing chips lay 237 lines where they laid 46 at the start of the plan; spreading buses kept 40 against 22; rails join 245 of 598 taps. Likeness rose (astronaut 51.2 → 51.9, wallpaper 63.0 → 64.8, typographic art 66.3 → 65.6, logo 25.9 → 25.7). Trace ink rose by about a quarter on most test boards; calibration moved zone tones by at most 0.01.
 
 ## 5. Circuit motifs ☐
 
@@ -52,8 +65,8 @@ A blocked connection is now dropped or detours far. On a two-layer board it woul
 
 ## Smaller
 
-- A detour limit: drop a local connection (decoupling, passive to chip pin) whose path runs far longer than the straight way, and fan it out to a via instead. Traces wrapping round a chip to reach a pin on its far side are the commonest oddity left; they predate this plan, but pad entries made them a little more frequent.
-- Most searches fail: on the wallpaper picture the buses between facing chips try about 3,600 pad pairs for about 50 lines, and leftover pins try about 1,400 vias for under 100 fan-outs. Cheap checks before searching (is the pad's exit open, is the target's?) would save time and leave room for more effort where it counts.
+- ✅ A detour limit: decoupling and passive links to chip pins (2.5 times the straight way and 2 mm), rail links and spreading bus lines (twice) are dropped and the pad goes down a via instead. The loops round chips came mostly from spreading buses' lines.
+- Most searches fail. Pins walled in by their own courtyard's blocked rim were one cause (fixed in step 4); on the wallpaper picture the buses between facing chips still try about 5,000 pad pairs for under 300 lines, and leftover pins try about 1,400 vias for under 100 fan-outs. Cheap checks before searching (is the pad's exit open, is the target's?) would save time and leave room for more effort where it counts.
 
 - Budgeted searches weight the heuristic by 1.4, which gives paths that hug obstacles and correct late; nearer 1.0 gives cleaner shortest paths if the budget allows.
 - Cell costs step at the plan's 2.5 mm cell edges; blurring them may stop traces stepping along zone boundaries (not yet seen by eye).
