@@ -48,6 +48,11 @@ class Grid {
   readonly hug: Float32Array;
   /** Share of a step's cost taken off beside laid copper. */
   bundle = 0;
+  /** The direction a trace must head in to arrive on each pad cell, or -1 for any; how far off it may be, in eighths, in `bend`. */
+  readonly entry: Int8Array;
+  readonly bend: Int8Array;
+  /** While set, `mark` notes each cell it changes and its old owner here, so the change can be taken back. */
+  log: number[] | null = null;
   readonly parent: number[] = [0];
   private stamp: Int32Array;
   private g: Float32Array;
@@ -60,6 +65,8 @@ class Grid {
     this.owner = new Int32Array(n);
     this.cost = new Float32Array(n).fill(1);
     this.hug = new Float32Array(n);
+    this.entry = new Int8Array(n).fill(-1);
+    this.bend = new Int8Array(n);
     this.stamp = new Int32Array(n * 8);
     this.g = new Float32Array(n * 8);
     this.from = new Int32Array(n * 8);
@@ -98,7 +105,9 @@ class Grid {
         const ii = i + di, jj = j + dj;
         if (ii < 0 || jj < 0 || ii >= this.W || jj >= this.H) continue;
         const k = jj * this.W + ii;
-        if (this.owner[k] >= 0) this.owner[k] = net;
+        if (this.owner[k] < 0 || this.owner[k] === net) continue;
+        this.log?.push(k, this.owner[k]);
+        this.owner[k] = net;
       }
   }
   /** Mark the cells a trace's width beside a laid path as good places for the next trace to run. */
@@ -128,9 +137,12 @@ class Grid {
    * An octilinear path from a cell to any cell of net `to`, for net `net` at clearance
    * `r`, leaving the first cell in direction `dir0` if it is given; null if there's none in reach.
    * Within `neckA` cells of the start and `neckB` of the goal the path keeps no clearance, as a
-   * wide trace necks down to leave or reach a pin between close neighbours.
+   * wide trace necks down to leave or reach a pin between close neighbours. With `dir0` given,
+   * the path leaves within `spread` eighths of it and takes no square turn in its first `escape`
+   * cells, as a trace leaves a pad straight or at 45°. It arrives on a pad cell only heading the
+   * way `entry` asks.
    */
-  search(start: number, dir0: number, net: number, to: number, goal: [number, number], r: number, reach: number, budget = Infinity, neckA = 0, neckB = 0): number[] | null {
+  search(start: number, dir0: number, net: number, to: number, goal: [number, number], r: number, reach: number, budget = Infinity, neckA = 0, neckB = 0, escape = 0, spread = 0): number[] | null {
     const { W, H } = this;
     this.gen++;
     const gen = this.gen;
@@ -178,7 +190,7 @@ class Grid {
       const dx = Math.abs(i - gx), dy = Math.abs(j - gy);
       return (Math.max(dx, dy) + 0.414 * Math.min(dx, dy)) * heuristicWeight;
     };
-    const dirs = dir0 >= 0 ? [dir0] : [0, 1, 2, 3, 4, 5, 6, 7];
+    const dirs = dir0 < 0 ? [0, 1, 2, 3, 4, 5, 6, 7] : Array.from({ length: 2 * spread + 1 }, (_, k) => (dir0 + k - spread + 8) & 7);
     for (const d of dirs) {
       const s = start * 8 + d;
       this.stamp[s] = gen;
@@ -198,13 +210,18 @@ class Grid {
         for (let t = s; t >= 0; t = this.from[t]) path.push(t >> 3);
         return path.reverse();
       }
+      const leaving = dir0 >= 0 && Math.max(Math.abs(i - si), Math.abs(j - sj)) < escape;
       for (let t = -2; t <= 2; t++) {
+        if (leaving && (t === 2 || t === -2)) continue;
         const nd = (d + t + 8) & 7;
         const ni = i + DX[nd], nj = j + DY[nd];
         if (ni < lo[0] || nj < lo[1] || ni > hi[0] || nj > hi[1]) continue;
         const nc = nj * W + ni;
         const o = this.owner[nc];
         const arrive = o > 0 && this.root(o) === to;
+        // A square pad is reached heading into it, as its `entry` and `bend` allow.
+        const e = this.entry[nc];
+        if (arrive && e >= 0 && Math.min((nd - e) & 7, (e - nd) & 7) > this.bend[nc]) continue;
         const necked = Math.max(Math.abs(ni - si), Math.abs(nj - sj)) <= neckA || Math.max(Math.abs(ni - gx), Math.abs(nj - gy)) <= neckB;
         if (!arrive && !this.open(nc, necked ? 0 : r, net, to)) continue;
         if (DX[nd] && DY[nd]) {
@@ -353,6 +370,32 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       padCells[k].push(cj * grid.W + ci);
     }
   });
+  // Which way a trace leaves each pad: its own way out, or for a two-ended part along the part's
+  // axis, away from its middle. A square pad with a way out is left straight or at 45°, with no
+  // square turn at its toe, and reached heading in: a pin of a row within 45° of its way out,
+  // through its outer end; a two-ended part's pad within 90°, through its end or its side, never
+  // from between its pads. A round pad may be met from any side, as on real boards.
+  const ways = pads.map((pad): [number, number] | undefined => {
+    if (pad.out) return pad.out;
+    const part = parts[pad.part];
+    const dx = pad.x - part.x, dy = pad.y - part.y;
+    if (part.pads.length !== 2 || Math.abs(dx) + Math.abs(dy) < 0.1) return undefined;
+    return Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)];
+  });
+  const square = pads.map((pad, k) => !!ways[k] && !pad.round);
+  pads.forEach((_, k) => {
+    if (!square[k]) return;
+    const e = dirOf([-ways[k]![0], -ways[k]![1]]), bend = pads[k].out ? 1 : 2;
+    for (const c of padCells[k]) {
+      grid.entry[c] = e;
+      grid.bend[c] = bend;
+    }
+  });
+  /** The direction a trace leaves pad k in, or -1 for any, and how far from it, in eighths. */
+  const exitOf = (k: number) => (pads[k].out || square[k] ? dirOf(ways[k]) : -1);
+  const spreadOf = (k: number) => (pads[k].out ? 0 : 2);
+  /** How many cells from a square pad a trace runs before it may turn square. */
+  const escapeOf = (k: number) => (square[k] ? Math.max(1, Math.round(0.6 / p)) : 0);
   // Open the pad's outward edge through the clearance rim of its own courtyard.
   // The body stays blocked. Copper is committed only when the subsequent search succeeds.
   const drilled = (part: Part) => THROUGH_HOLE.has(part.kind) || (part.kind === 'coin' && part.size[0] === 1) || (part.kind === 'crystal' && part.size[3] >= 2);
@@ -458,15 +501,19 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     return main;
   };
 
-  /** The cell of a pad furthest along its way out that is still its own, where a trace best leaves it. */
+  /**
+   * The cell of a pad furthest along its way out that is still its own, where a trace best leaves
+   * it; of those, the one on the pad's centre line, where its way out through the courtyard is opened.
+   */
   const outerCell = (k: number): number => {
-    const pad = pads[k], net = grid.root(pad.net);
-    let best = padCells[k][0], most = -Infinity;
+    const pad = pads[k], net = grid.root(pad.net), way = ways[k];
+    let best = padCells[k][0], most = -Infinity, off = Infinity;
     for (const c of padCells[k]) {
       const o = grid.owner[c];
       if (o <= 0 || grid.root(o) !== net) continue;
-      const along = pad.out ? grid.x(c % grid.W) * pad.out[0] + grid.y(Math.floor(c / grid.W)) * pad.out[1] : 0;
-      if (along > most) [best, most] = [c, along];
+      const dx = grid.x(c % grid.W) - pad.x, dy = grid.y(Math.floor(c / grid.W)) - pad.y;
+      const along = way ? dx * way[0] + dy * way[1] : 0, aside = way ? Math.abs(dx * way[1] - dy * way[0]) : 0;
+      if (along > most + 1e-6 || (along > most - 1e-6 && aside < off)) [best, most, off] = [c, along, aside];
     }
     return best;
   };
@@ -476,10 +523,10 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     const A = pads[a], Bp = pads[b];
     const net = grid.root(A.net), to = grid.root(Bp.net);
     if (net === to) return true;
-    const start = outer ? outerCell(a) : padCells[a][0];
+    const start = outer || ways[a] ? outerCell(a) : padCells[a][0];
     if (start === undefined) return false;
     const r = clearance(width, p), n = neck(r);
-    const path = grid.search(start, dirOf(A.out), net, to, [Bp.x, Bp.y], r, reachOf(Math.hypot(A.x - Bp.x, A.y - Bp.y)), budget, n, n);
+    const path = grid.search(start, exitOf(a), net, to, [Bp.x, Bp.y], r, reachOf(Math.hypot(A.x - Bp.x, A.y - Bp.y)), budget, n, n, escapeOf(a), spreadOf(a));
     if (!path) {
       routingReport?.unresolved.push([a, b]);
       return false;
@@ -510,17 +557,56 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     return -1;
   };
 
-  /** Take pad a down a via a little way off, along its way out if it has one. */
+  /**
+   * How one side of a part fans out, alike for all its pins as on real boards: each pin's place
+   * along the side, the least gap between pins, which way the dog-bones jog (or not), how long
+   * their stubs are, and in how many staggered rows their vias stand where pins are too close
+   * for vias side by side. Salts 6131, 6133, 6137.
+   */
+  const sides = new Map<number, { order: Map<number, number>; jog: number; stub: number; rows: number; lane: number }>();
+  const sideOf = (a: number, way: [number, number]) => {
+    const pi = pads[a].part, d = dirOf(way), key = pi * 8 + d;
+    let s = sides.get(key);
+    if (s) return s;
+    const vx = -way[1], vy = way[0];
+    const across = (k: number) => pads[k].x * vx + pads[k].y * vy;
+    const row = parts[pi].pads.filter((k) => ways[k] && dirOf(ways[k]) === d).sort((u, v) => across(u) - across(v));
+    let gap = Infinity;
+    for (let i = 1; i < row.length; i++) gap = Math.min(gap, across(row[i]) - across(row[i - 1]));
+    // Vias need three cells each; a pin between two of a near row's vias needs a fourth to pass.
+    const room = 3 * p + 0.05;
+    const rows = gap >= room ? 1 : 2 * gap >= room + p ? 2 : 3;
+    const h = hash(pi, d, set.seed, 6131);
+    s = {
+      order: new Map(row.map((k, i) => [k, i])),
+      jog: rows > 1 ? 0 : h < 0.4 ? -1 : h < 0.8 ? 1 : 0,
+      stub: 0.3 + 0.6 * hash(pi, d, set.seed, 6133) + Math.max(0, amount - 2) * 1.5 * hash(pi, d, set.seed, 6137),
+      rows,
+      lane: Math.min(1, gap / 2),
+    };
+    sides.set(key, s);
+    return s;
+  };
+
+  /** Take pad a down a via a little way off: along its way out, as its side of the part fans out, if it has one. */
   const fanout = (a: number, width = sig): boolean => {
-    const A = pads[a];
-    const [ox, oy] = A.out ?? (() => {
+    const A = pads[a], way = ways[a];
+    let x: number, y: number;
+    if (way) {
+      // Dog-bone: straight out, then a short 45° step to the via if the side jogs.
+      const [ox, oy] = way, s = sideOf(a, way);
+      const d = (Math.abs(ox) > Math.abs(oy) ? A.hx : A.hy) + VIA[0] / 2 + s.stub + (s.order.get(a)! % s.rows) * (3 * p + 0.05);
+      const lat = s.jog * Math.min(s.stub + VIA[0] / 2, s.lane);
+      x = A.x + ox * d - oy * lat;
+      y = A.y + oy * d + ox * lat;
+    } else {
       const t = Math.floor(rnd() * 8);
-      return [DX[t] / Math.hypot(DX[t], DY[t]), DY[t] / Math.hypot(DX[t], DY[t])];
-    })();
-    const d = Math.max(A.hx, A.hy) + 0.9 + rnd() * 1.2 + Math.max(0, amount - 2) * 2;
-    // Dog-bone: out, then a short 45° step, as fan-outs are drawn.
-    const side = rnd() < 0.5 ? -1 : 1;
-    const x = A.x + ox * d - oy * side * d * 0.4, y = A.y + oy * d + ox * side * d * 0.4;
+      const ox = DX[t] / Math.hypot(DX[t], DY[t]), oy = DY[t] / Math.hypot(DX[t], DY[t]);
+      const d = Math.max(A.hx, A.hy) + 0.9 + rnd() * 1.2;
+      const side = rnd() < 0.5 ? -1 : 1;
+      x = A.x + ox * d - oy * side * d * 0.4;
+      y = A.y + oy * d + ox * side * d * 0.4;
+    }
     const vNet = grid.net();
     const c = via(x, y, vNet, 2);
     if (c < 0) return false;
@@ -537,10 +623,10 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   const connect2 = (a: number, to: number, end: [number, number], width: number): boolean => {
     const A = pads[a];
     const net = grid.root(A.net);
-    const start = padCells[a][0];
+    const start = ways[a] ? outerCell(a) : padCells[a][0];
     if (start === undefined) return false;
     const r = clearance(width, p), n = neck(r);
-    const path = grid.search(start, dirOf(A.out), net, grid.root(to), end, r, reachOf(Math.hypot(A.x - end[0], A.y - end[1])), Infinity, n, 0);
+    const path = grid.search(start, exitOf(a), net, grid.root(to), end, r, reachOf(Math.hypot(A.x - end[0], A.y - end[1])), Infinity, n, 0, escapeOf(a), spreadOf(a));
     if (!path) return false;
     layNecked(path, net, width, r, n, 0, [A.x, A.y], end);
     grid.join(net, to);
@@ -919,7 +1005,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
         open(a, held);
         const end: [number, number] = [grid.x(vc % W), grid.y(Math.floor(vc / W))];
         const net = grid.root(pads[a].net), r = clearance(sig, p), nk = neck(r);
-        const path = grid.search(outerCell(a), dirOf(pads[a].out), net, vNet, end, r, reachOf(Math.hypot(pads[a].x - x, pads[a].y - y)), 6000 + (400 * Math.hypot(pads[a].x - x, pads[a].y - y)) / p, nk, 0);
+        const path = grid.search(outerCell(a), exitOf(a), net, vNet, end, r, reachOf(Math.hypot(pads[a].x - x, pads[a].y - y)), 6000 + (400 * Math.hypot(pads[a].x - x, pads[a].y - y)) / p, nk, 0, escapeOf(a), spreadOf(a));
         if (!path) {
           close(held);
           grid.mark(vc, 1, 0);
@@ -1131,8 +1217,21 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     if (always ? keep(6301, k, 0.9, pad.x, pad.y) : keep(6307, k, 0.45, pad.x, pad.y)) fanout(k, always && parts[pad.part].kind !== 'gull' && parts[pad.part].kind !== 'qfn' ? pwr : sig);
   });
 
+  /** Start noting what is laid, to keep it or take it all back. */
+  const hold = () => {
+    const t0 = traces.length, v0 = vias.length, log: number[] = [];
+    grid.log = log;
+    return (keep: boolean) => {
+      grid.log = null;
+      if (keep) return;
+      for (let k = log.length - 2; k >= 0; k -= 2) grid.owner[log[k]] = log[k + 1];
+      for (let t = t0; t < traces.length; t++) laid.delete(t);
+      traces.length = t0;
+      vias.length = v0;
+    };
+  };
   // Long buses down the routing blocks, between rows of vias at either end, along the image's lines.
-  buses(grid, plan, set, flow, via, lay, vias, sig, match, masks);
+  buses(grid, plan, set, flow, via, lay, vias, sig, match, hold, masks);
 
   // Length tuning: some long signal traces meander to a longer length, as clock and data lines
   // are matched to a reference, where there is room beside them once everything else is laid.
@@ -1165,7 +1264,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
 }
 
 /** Buses of parallel traces down each routing block, from a row of vias to another. */
-function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, via: (x: number, y: number, net: number, reach?: number) => number, lay: (path: number[], net: number, width: number, r: number) => number, vias: Via[], width: number, match: (lines: number[], swing: number) => void, masks?: MaskField): void {
+function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, via: (x: number, y: number, net: number, reach?: number) => number, lay: (path: number[], net: number, width: number, r: number) => number, vias: Via[], width: number, match: (lines: number[], swing: number) => void, hold: () => (keep: boolean) => void, masks?: MaskField): void {
   const r = clearance(width, grid.p);
   const { W, H } = plan;
   const seen = new Uint8Array(W * H);
@@ -1232,7 +1331,7 @@ function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, vi
     // Length tuning spreads some blocks' buses to give each line room to meander.
     const tune = hash(k0, set.seed, 6431) < set.meanders;
     const pitch = grid.p * (ux && uy ? 1.414 : 1) * (tune ? 3 : fill > 0.55 ? 1 : 2) * (2 * r + 1);
-    const lines = Math.max(2, Math.min(14, Math.round((3 + 9 * fill) * Math.min(1.4, routing))));
+    const lines = Math.max(3, Math.min(14, Math.round((3 + 9 * fill) * Math.min(1.4, routing))));
     const gap = 4.5 - 3 * fill;
     const span = lines * pitch + gap;
     const count = Math.max(1, Math.floor((b1 - b0 + plan.cell * 0.6) / span));
@@ -1244,17 +1343,22 @@ function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, vi
         const len = 14 + hash(n, Math.round(a), set.seed, 6413) * 30;
         const end = Math.min(a + len, a1 + plan.cell * 0.3);
         const run: number[] = [];
+        // Each line's ends: vias staggered in three rows at each end, as at the ends of real buses.
+        const ends: [number, number][][] = [];
+        const inBlock = (q: [number, number]) => {
+          const c = cellAt(plan, q[0], q[1]);
+          return c >= 0 && plan.zone[c] === TRACES;
+        };
         for (let l = 0; l < lines; l++) {
           const b = bc + (l - (lines - 1) / 2) * pitch;
-          // Vias staggered in three rows at each end, as at the ends of real buses.
           const st = (l % 3) * grid.p * 3;
           const pa: [number, number] = [sx + ux * (a + st) + vx * b, sy + uy * (a + st) + vy * b];
           const pb: [number, number] = [sx + ux * (end - st) + vx * b, sy + uy * (end - st) + vy * b];
-          const inBlock = (q: [number, number]) => {
-            const c = cellAt(plan, q[0], q[1]);
-            return c >= 0 && plan.zone[c] === TRACES;
-          };
-          if (!inBlock(pa) || !inBlock(pb)) continue;
+          if (inBlock(pa) && inBlock(pb)) ends.push([pa, pb]);
+        }
+        // A run of fewer than three lines reads as stray copper, not a bus: it is left out, or taken up again.
+        const settle = ends.length >= 3 ? hold() : null;
+        for (const [pa, pb] of settle ? ends : []) {
           const net = grid.net();
           const ca = via(pa[0], pa[1], net, 1);
           if (ca < 0) continue;
@@ -1276,8 +1380,9 @@ function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, vi
           if (t >= 0) run.push(t);
           grid.join(net, goal);
         }
+        settle?.(run.length >= 3);
         // The staggered vias leave the lines of a run different lengths: tuning matches them.
-        if (tune && run.length >= 2) match(run, 1);
+        if (tune && run.length >= 3) match(run, 1);
         a = end + 2 + hash(n, Math.round(end), set.seed, 6417) * 3;
       }
     }
