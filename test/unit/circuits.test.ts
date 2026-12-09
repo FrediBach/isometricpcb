@@ -8,6 +8,7 @@ import { boardScene } from '@/scene';
 import { REFERENCE_SETTINGS } from '@/settings';
 import { fixturePicture } from '../support/pictures';
 import { partCounts } from '@/part-mix';
+import { PART_TYPE_IDS, partType } from '@/part-types';
 import { strokePaths } from '@/strokes';
 
 const samples = [bus(4, 24, 8), crossing(12), drivers(16, 5), bufferedBus(4, 24, 8), ...localRecipes()];
@@ -111,6 +112,21 @@ test.each([false, true])('size exclusions apply across the complete board (circu
   const empty = boardScene(pic, { ...set, mediumParts: 0 }, undefined, circuits).board;
   expect(empty.parts).toHaveLength(0);
   expect(empty.pads).toHaveLength(0);
+  expect(empty.holes.length).toBeGreaterThan(0);
+});
+
+test.each([false, true])('switched-off types of component stay off the complete board (circuits %s)', (circuits) => {
+  const pic = fixturePicture('typographic-art');
+  const set = { ...REFERENCE_SETTINGS, bearing: 0, tilt: 70 };
+  const types = (parts: { kind: string; size: number[] }[]) => new Set(parts.map((p) => partType(p.kind, p.size)));
+  const all = types(boardScene(pic, set, undefined, circuits).board.parts);
+  expect(all.has('resistors') && all.has('capacitors')).toBe(true);
+  const board = boardScene(pic, { ...set, partsOff: ['resistors', 'capacitors'] }, undefined, circuits).board;
+  const left = types(board.parts);
+  expect(left.has('resistors') || left.has('capacitors')).toBe(false);
+  expect(board.parts.length).toBeGreaterThan(0);
+  const empty = boardScene(pic, { ...set, partsOff: [...PART_TYPE_IDS] }, undefined, circuits).board;
+  expect(empty.parts).toHaveLength(0);
   expect(empty.holes.length).toBeGreaterThan(0);
 });
 

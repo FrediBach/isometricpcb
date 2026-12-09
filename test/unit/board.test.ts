@@ -4,6 +4,7 @@ import { Camera } from '@/camera';
 import { CHIPS, GULLS, footprint } from '@/footprints';
 import { ringArea } from '@/geo';
 import { model } from '@/models';
+import { partType } from '@/part-types';
 import { REFERENCE_SETTINGS, type Settings } from '@/settings';
 
 const set = (more: Partial<Settings> = {}): Settings => ({ ...structuredClone(REFERENCE_SETTINGS), ...more });
@@ -74,6 +75,10 @@ const KINDS: [string, number[]][] = [
 
 describe.each(KINDS)('%s %j', (kind, size) => {
   const f = footprint(kind, size);
+
+  test('it belongs to a type of component that can be switched off', () => {
+    expect(partType(kind, size)).toBeDefined();
+  });
 
   test('its pads lie within its courtyard', () => {
     expect(f.pads.length).toBeGreaterThan(0);

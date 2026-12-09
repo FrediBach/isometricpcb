@@ -2,6 +2,7 @@ import { DEFAULT_SETTINGS, LAYERS, PEN_COUNT, SHEETS, type Settings } from '../s
 import { PANEL_GAP_MAX, PANELS_MAX } from '../panels';
 import { validMasks } from '../image-masks';
 import { validPins } from '../image-pins';
+import { validPartTypes } from '../part-types';
 
 /** Whether this tab uses the circuit-art review layout. */
 export const circuitPreview = () => new URLSearchParams(location.search).get('circuits') === '1';
@@ -63,6 +64,7 @@ export function validate(raw: Settings): Settings {
   if (typeof s.background !== 'string' || !/^#[0-9a-f]{6}$/i.test(s.background)) s.background = d.background;
   s.imageMasks = validMasks(s.imageMasks);
   s.imagePins = validPins(s.imagePins);
+  s.partsOff = validPartTypes(s.partsOff);
   return s;
 }
 
@@ -117,6 +119,7 @@ function encodeValue(k: keyof Settings, v: Settings[keyof Settings]): string {
   if (k === 'pens') return (v as string[]).map((c) => c.replace('#', '')).join(',');
   if (k === 'imageFocus') return (v as number[]).map((n) => Number(n.toFixed(4))).join(',');
   if (k === 'background') return (v as string).replace('#', '');
+  if (k === 'partsOff') return (v as string[]).join(',');
   if (k === 'layerPens') return Object.entries(v as object).map(([l, p]) => `${l}:${p}`).join(',');
   // Masks and pins as JSON, numbers to four places.
   if (k === 'imageMasks' || k === 'imagePins') return (v as unknown[]).length ? esc(JSON.stringify(v, (_, x) => (typeof x === 'number' ? Number(x.toFixed(4)) : x))) : '';
@@ -153,6 +156,7 @@ function fromQuery(query: string): Partial<Settings> {
     if (k === 'pens') out.pens = text.split(',').map((c) => `#${c}`);
     else if (k === 'background') out.background = `#${text}`;
     else if (k === 'imageFocus') out.imageFocus = text.split(',').map(Number);
+    else if (k === 'partsOff') out.partsOff = text ? text.split(',') as Settings['partsOff'] : [];
     else if (k === 'imageMasks' || k === 'imagePins') {
       try {
         out[k] = text ? JSON.parse(text) : [];

@@ -13,7 +13,8 @@ import { harmonise, paletteSource, type Locks } from '../harmony';
 import { currentPalette } from '../palettes';
 import { LAYERS, PEN_COUNT, PEN_NAMES, PEN_ROLES, SHEETS, type LayerId, type Settings, type SheetId } from '../settings';
 import { BoolSetting, NumberSetting } from './controls';
-import { Caption, FoldingSection, Hint, KeyGrid } from './fields';
+import { Caption, FoldingSection, Hint, Key, KeyGrid } from './fields';
+import { PART_TYPE_IDS, PART_TYPES, validPartTypes } from '../part-types';
 import { ImageWell } from './image-well';
 import { PANEL_GAP_MAX, PANELS_MAX } from '../panels';
 import { PalettePicker } from './palette-picker';
@@ -281,9 +282,11 @@ const LAYER_KEYS: [BoolKey, string][] = [
 
 /** What is drawn on and above the board. */
 export function PartsSection() {
-  const { set } = useSettings();
+  const { set, change } = useSettings();
+  const off = new Set(set.partsOff);
+  const layers = `${LAYER_KEYS.filter(([k]) => set[k]).length} of ${LAYER_KEYS.length} layers`;
   return (
-    <FoldingSection index={7} title="Parts and copper" summary={`${LAYER_KEYS.filter(([k]) => set[k]).length} of ${LAYER_KEYS.length} layers`}>
+    <FoldingSection index={7} title="Parts and copper" summary={off.size ? `${layers}${SEP}${PART_TYPE_IDS.length - off.size} of ${PART_TYPE_IDS.length} components` : layers}>
       <Caption>Component mix</Caption>
       <NumberSetting name="smallParts" label="Small parts" min={0} max={2} step={0.05} />
       <NumberSetting name="mediumParts" label="Medium parts" min={0} max={2} step={0.05} />
@@ -296,6 +299,13 @@ export function PartsSection() {
           <BoolSetting key={k} name={k} label={label} />
         ))}
       </KeyGrid>
+      <Caption className="mt-4">Components</Caption>
+      <KeyGrid className="mt-0">
+        {PART_TYPE_IDS.map((t) => (
+          <Key key={t} label={PART_TYPES[t]} on={!off.has(t)} onChange={(on) => change('partsOff', validPartTypes(on ? set.partsOff.filter((x) => x !== t) : [...set.partsOff, t]))} />
+        ))}
+      </KeyGrid>
+      <Hint className="mt-2 mb-0">Switched-off types are left out and other parts take their room. Pinned parts stay.</Hint>
     </FoldingSection>
   );
 }

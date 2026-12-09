@@ -1,5 +1,6 @@
 import type { ImageMask } from './image-masks';
 import type { ImagePin } from './image-pins';
+import type { PartTypeId } from './part-types';
 import { PALETTES, REFERENCE_PENS } from './palettes';
 
 export type Settings = {
@@ -72,6 +73,8 @@ export type Settings = {
   smallParts: number;
   mediumParts: number;
   largeParts: number;
+  /** Types of component left off the board (`src/part-types.ts`). */
+  partsOff: PartTypeId[];
   /** How much is wired up, 0 to 12: 1 routes about as much as a real board shows on top. */
   routing: number;
   /** How strongly lines in the image steer buses and long traces, 0 to 1. */
@@ -211,6 +214,7 @@ export const REFERENCE_SETTINGS: Settings = {
   smallParts: 1,
   mediumParts: 1,
   largeParts: 1,
+  partsOff: [],
   routing: 1,
   contours: 0.5,
   buses: 0.65,

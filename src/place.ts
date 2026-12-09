@@ -13,6 +13,7 @@ import { hash, sequence } from './rng';
 import type { Settings } from './settings';
 
 import { partMix } from './part-mix';
+import { partTypes } from './part-types';
 import { assemble } from './circuits';
 import type { Assembly } from './recipes';
 import type { Camera } from './camera';
@@ -176,6 +177,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const holes: Board['holes'] = [];
   const fiducials: [number, number][] = [];
   const accepts = partMix(set, masks);
+  const kept = partTypes(set.partsOff);
   // Technology and Density where the part being placed stands: `here()` sets them for each site.
   let density = set.density;
   let era = set.era;
@@ -209,8 +211,9 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   // Likeness lets parts spill less over the edges of their blocks.
   const needAt = (x: number, y: number) => 0.6 + 0.3 * (masks ? masks.at('likeness', x, y) : set.likeness);
 
-  /** Put a part down if it fits: on the board, clear of others and enough on its zones. A pinned part (`pinned`) goes wherever there is room. */
+  /** Put a part down if it fits: a type that is on, on the board, clear of others and enough on its zones. A pinned part (`pinned`) goes wherever there is room, whatever its type or size. */
   const put = (s: Spec, x: number, y: number, rot: Part['rot'], allowed: number[] | null, opts: { edge?: boolean; need?: number; pinned?: boolean } = {}): Part | null => {
+    if (!opts.pinned && kept && !kept(s.kind, s.size)) return null;
     const f = footprint(s.kind, s.size);
     const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
     const x0 = x - cx, y0 = y - cy, x1 = x + cx, y1 = y + cy;

@@ -22,6 +22,7 @@ import {
   type Site,
 } from './recipes';
 import { partMix } from './part-mix';
+import { partTypes } from './part-types';
 import { hash } from './rng';
 import type { Settings } from './settings';
 
@@ -45,6 +46,7 @@ export function assemble(
 ): Assembly[] {
   const groups: Assembly[] = [];
   const accepts = partMix(set);
+  const kept = partTypes(set.partsOff);
   if (!set.routing) return groups;
   const dark = (x: number, y: number) => {
     const i = Math.floor((cam.sx(x, y) - target.x0) / target.cell),
@@ -116,6 +118,7 @@ export function assemble(
       const px = tx(s.x, s.y),
         py = ty(s.x, s.y),
         rr = turn(s.rot + rot);
+      if (kept && !kept(s.kind, s.size)) return false;
       const f = footprint(s.kind, s.size),
         cx = rr % 2 ? f.hw : f.hl,
         cy = rr % 2 ? f.hl : f.hw;
