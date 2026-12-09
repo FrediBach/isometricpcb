@@ -42,6 +42,10 @@ export const EXOTIC_TYPES = {
   coreMemory: 'Core memory',
   airCoils: 'Air-core coils',
   bareDies: 'Bare dies',
+  dekatrons: 'Dekatrons',
+  relays: 'Open relays',
+  detectors: 'Crystal detectors',
+  ferriteRods: 'Ferrite aerials',
 } as const;
 export type ExoticTypeId = keyof typeof EXOTIC_TYPES;
 export const EXOTIC_TYPE_IDS = Object.keys(EXOTIC_TYPES) as ExoticTypeId[];
@@ -55,6 +59,10 @@ export const EXOTIC_KINDS: Record<ExoticTypeId, string> = {
   coreMemory: 'core-memory',
   airCoils: 'air-coil',
   bareDies: 'die',
+  dekatrons: 'dekatron',
+  relays: 'relay',
+  detectors: 'crystal-detector',
+  ferriteRods: 'ferrite-rod',
 };
 const EXOTIC_OF = Object.fromEntries(EXOTIC_TYPE_IDS.map((t) => [EXOTIC_KINDS[t], t])) as Record<string, ExoticTypeId>;
 

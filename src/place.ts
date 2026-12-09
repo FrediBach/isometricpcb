@@ -176,6 +176,10 @@ const EXOTIC_PLACES: Record<ExoticTypeId, { zones: number[]; per: number; most: 
   coreMemory: { zones: [CORE, LOGIC], per: 12000, most: 2, apart: 40 },
   airCoils: { zones: [POWER, PASSIVES, LOGIC, POUR], per: 1500, most: 8, apart: 12 },
   bareDies: { zones: [CORE, LOGIC, POUR], per: 3000, most: 4, apart: 18 },
+  dekatrons: { zones: [LOGIC, CORE, PASSIVES], per: 16000, most: 2, apart: 60 },
+  relays: { zones: [POWER, LOGIC], per: 8000, most: 3, apart: 35 },
+  detectors: { zones: [PASSIVES, LOGIC, POUR], per: 10000, most: 2, apart: 40 },
+  ferriteRods: { zones: [PASSIVES, LOGIC, POUR, CORE], per: 12000, most: 2, apart: 50 },
 };
 
 /**
@@ -368,6 +372,8 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       case 'coreMemory': return { kind: 'core-memory', size: [r < 0.45 ? 12 : 8] };
       case 'airCoils': return { kind: 'air-coil', size: [4 + Math.floor(r * 6), [1.8, 2.5, 3.2][Math.floor(rnd() * 3)]] };
       case 'bareDies': return { kind: 'die', size: r < 0.35 ? [5, 10, 1] : r < 0.7 ? [4, 8] : [6, 12] };
+      case 'relays': return { kind: 'relay', size: [r < 0.4 ? 2 : 1] };
+      case 'ferriteRods': return { kind: 'ferrite-rod', size: r < 0.5 ? [40, 4] : [56, 5] };
       default: return { kind: EXOTIC_KINDS[t], size: [] };
     }
   };
@@ -382,14 +388,14 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
    * A row of parts centred near (x, y), each `pitch` on from the last in reading order: the first
    * of `counts` (all of them, then fewer) that fits. Returns how many were put down.
    */
-  const putRow = (specs: Spec[], x: number, y: number, reach: number, allowed: number[] | null, opts: PutOptions, counts = specs.map((_, i) => specs.length - i)): number => {
+  const putRow = (specs: Spec[], x: number, y: number, reach: number, allowed: number[] | null, opts: PutOptions, counts = specs.map((_, i) => specs.length - i), rot: Part['rot'] = 0): number => {
     const [sx, sy] = readingStep();
     const f = footprint(specs[0].kind, specs[0].size);
-    const pitch = Math.ceil((f.hl * 2 + 0.4) / GRID) * GRID;
+    const pitch = Math.ceil((((sx !== 0) === (rot % 2 === 0) ? f.hl : f.hw) * 2 + 0.4) / GRID) * GRID;
     for (const n of counts) {
       const ok = near(x - sx * pitch * (n - 1) / 2, y - sy * pitch * (n - 1) / 2, reach, (px, py) => {
-        for (let i = 0; i < n; i++) if (!fits(specs[i], px + sx * pitch * i, py + sy * pitch * i, 0, allowed, opts)) return false;
-        for (let i = 0; i < n; i++) put(specs[i], px + sx * pitch * i, py + sy * pitch * i, 0, allowed, opts);
+        for (let i = 0; i < n; i++) if (!fits(specs[i], px + sx * pitch * i, py + sy * pitch * i, rot, allowed, opts)) return false;
+        for (let i = 0; i < n; i++) put(specs[i], px + sx * pitch * i, py + sy * pitch * i, rot, allowed, opts);
         return true;
       });
       if (ok) return n;
@@ -402,6 +408,16 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     const top = set.tilt >= NIXIE_TOP_TILT ? 1 : 0;
     return [h / 10, h % 10, m / 10, m % 10, sec / 10, sec % 10].slice(0, n).map((d) => ({ kind: 'nixie', size: [Math.floor(d), top] }));
   };
+  /** Dekatrons holding a count, one decade each, the glow on the cathode of its digit or, now and then, passing a guide on its way. */
+  const dekatronRow = (n: number): Spec[] => {
+    const count = Math.floor(rnd() * 10 ** n);
+    return Array.from({ length: n }, (_, i) => {
+      const d = Math.floor(count / 10 ** (n - 1 - i)) % 10;
+      return { kind: 'dekatron', size: [d * 3 + (rnd() < 0.2 ? 1 : 0)] };
+    });
+  };
+  /** A bank of relays standing side by side across the row. */
+  const relayTurn = (): Part['rot'] => (readingStep()[0] ? 1 : 0);
 
   // Mounting holes in the corners, kept clear round their pads, and fiducials beside three of them.
   if (edge && set.mountingHoles && Math.min(hw, hh) > 18) {
@@ -514,6 +530,16 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         return !!nearPin(pin, exotic('airCoils'));
       case 'bareDie':
         return !!nearPin(pin, exotic('bareDies'), [0]);
+      case 'dekatrons':
+        return putRow(dekatronRow(3), pin.x, pin.y, PIN_REACH, null, { pinned: true }, [3, 2, 1]) > 0;
+      case 'relay':
+        return !!nearPin(pin, exotic('relays'));
+      case 'crystalDetector':
+        return !!nearPin(pin, exotic('detectors'), [0, 1, 2, 3]);
+      case 'ferriteRod': {
+        const s = exotic('ferriteRods');
+        return !!(nearPin(pin, s) || (s.size[0] > 40 && nearPin(pin, { ...s, size: [40, 4] })));
+      }
       default:
         return false;
     }
@@ -611,9 +637,15 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         else if (t === 'valves') {
           const s = exotic(t);
           placed = putRow([s, s, s].slice(0, 1 + Math.floor(rnd() * 3)), site.x, site.y, 6, plan0.zones, opts) > 0;
+        } else if (t === 'dekatrons') {
+          const n = 2 + Math.floor(rnd() * 3);
+          placed = putRow(dekatronRow(n), site.x, site.y, 6, plan0.zones, opts, n > 2 ? [n, 2] : [2]) > 0;
+        } else if (t === 'relays') {
+          const s = exotic(t), n = 1 + Math.floor(rnd() * 4);
+          placed = putRow(Array.from({ length: n }, () => s), site.x, site.y, 6, plan0.zones, opts, undefined, relayTurn()) > 0;
         } else {
           const s = exotic(t);
-          const rots: Part['rot'][] = t === 'vfds' ? [readingTurn()] : t === 'airCaps' ? [Math.floor(rnd() * 4) as Part['rot']] : [0, 1];
+          const rots: Part['rot'][] = t === 'vfds' ? [readingTurn()] : t === 'airCaps' || t === 'detectors' ? [Math.floor(rnd() * 4) as Part['rot']] : [0, 1];
           near(site.x, site.y, 6, (x, y) => rots.some((r) => (placed = !!put(s, x, y, r, plan0.zones, opts))));
         }
         if (placed) done.push([site.x, site.y]);

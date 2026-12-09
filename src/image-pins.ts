@@ -78,6 +78,10 @@ const kinds = {
   coreMemory: { label: 'Core memory', stage: 'part', note: 'A plane of ferrite cores threaded on a grid of wires, on a frame above the board.', hint: PART_HINT },
   airCoil: { label: 'Air-core coil', stage: 'part', note: 'A helix of bare wire standing on its two ends.', hint: PART_HINT },
   bareDie: { label: 'Bare die', stage: 'part', note: 'A bare chip glued to the board and wire-bonded to a ring of fingers, or sealed under a black glob.', hint: PART_HINT },
+  dekatrons: { label: 'Dekatrons', stage: 'part', note: 'A row of three dekatron counting tubes, a glow on the cathode each counts at, or as many as fit.', hint: PART_HINT },
+  relay: { label: 'Open relay', stage: 'part', note: 'A relay under a clear cover: its copper coil, armature and contact springs, with one pole or two.', hint: PART_HINT },
+  crystalDetector: { label: 'Crystal detector', stage: 'part', note: 'A cat\'s-whisker detector: a lump of galena in a cup and a fine spring wire touching it from an arm on a ball joint.', hint: PART_HINT },
+  ferriteRod: { label: 'Ferrite aerial', stage: 'part', note: 'A ferrite rod in two clips, with a tuned coil close-wound in copper and a coupling loop.', hint: PART_HINT },
 
   usbc: { label: 'USB-C socket', stage: 'edge', note: 'A USB-C socket on the edge nearest the pin, opening outwards.', hint: EDGE_HINT },
   usba: { label: 'USB-A socket', stage: 'edge', note: 'A USB-A socket on the edge nearest the pin, opening outwards.', hint: EDGE_HINT },
@@ -108,7 +112,7 @@ export const PIN_GROUPS: { caption: string; kinds: PinKindId[] }[] = [
   { caption: 'Controls and indicators', kinds: ['button', 'slideSwitch', 'dipSwitch', 'trimmer', 'pot', 'toggle', 'encoder', 'display', 'led', 'sounder', 'piezo', 'mic'] },
   { caption: 'Connectors on the edge', kinds: ['usbc', 'usba', 'rj45', 'jack', 'terminal', 'sdslot', 'jst', 'ffc', 'edgeHeader', 'edgeButton'] },
   { caption: 'On the board', kinds: ['coax', 'header', 'testLoop', 'hole'] },
-  { caption: 'Exotic', kinds: ['valve', 'nixies', 'vfd', 'airVariable', 'coreMemory', 'airCoil', 'bareDie'] },
+  { caption: 'Exotic', kinds: ['valve', 'nixies', 'vfd', 'airVariable', 'coreMemory', 'airCoil', 'bareDie', 'dekatrons', 'relay', 'crystalDetector', 'ferriteRod'] },
   { caption: 'Variation', kinds: ['seed'] },
 ];
 

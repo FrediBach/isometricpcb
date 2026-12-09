@@ -32,7 +32,7 @@ const STEERED: Partial<Settings> = {
 };
 
 /** A pin for every exotic part. */
-const EXOTIC_PINS: PinKindId[] = ['valve', 'nixies', 'vfd', 'airVariable', 'coreMemory', 'airCoil', 'bareDie'];
+const EXOTIC_PINS: PinKindId[] = ['valve', 'nixies', 'vfd', 'airVariable', 'coreMemory', 'airCoil', 'bareDie', 'dekatrons', 'relay', 'crystalDetector', 'ferriteRod'];
 
 /** The app's own defaults, so a new drawing keeps the rules too. */
 const { image: _image, imageName: _imageName, ...APP } = DEFAULT_SETTINGS;
@@ -52,7 +52,7 @@ const CASES: [string, () => ReturnType<typeof fixturePicture>, Partial<Settings>
   ['astronaut, tuned buses, wide traces', () => fixturePicture('astronaut'), { meanders: 1, bundling: 1, traceWidth: 1.6, routing: 2, buses: 1 }],
   ['landscape, curved and close', PICTURES.landscape, { traceCorners: 'curved', meanders: 1, zoom: 4, routing: 2 }],
   ['astronaut, every exotic type, app defaults', () => fixturePicture('astronaut'), { ...APP, exotics: [...EXOTIC_TYPE_IDS] }],
-  ['landscape, exotic pins, through-hole', PICTURES.landscape, { era: 1, exotics: ['airCoils', 'bareDies'], imagePins: EXOTIC_PINS.map((kind, i) => ({ ...newPin(kind, [], 0.15 + (i % 4) * 0.23, i < 4 ? 0.3 : 0.7), id: `x${i}` })) }],
+  ['landscape, exotic pins, through-hole', PICTURES.landscape, { era: 1, exotics: ['airCoils', 'bareDies'], imagePins: EXOTIC_PINS.map((kind, i) => ({ ...newPin(kind, [], 0.15 + (i % 4) * 0.23, 0.2 + Math.floor(i / 4) * 0.3), id: `x${i}` })) }],
 ];
 
 /** Whether two segments cross at a point inside both. */

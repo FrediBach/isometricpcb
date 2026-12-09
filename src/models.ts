@@ -4,7 +4,7 @@
  * sides that have their backs to the sun shaded. Sizes follow `footprints.ts`.
  */
 import { axes, type Part } from './board';
-import { AIR_VARIABLE, airCoil, CELLS, coreMemory, DIE_PITCH, DIP_SEAT, footprint, KNOB_R, LED, NIXIES, RES, to92Ring, VALVES, VFD, ZIF_SHIFT, zifHalf, type LocalPad } from './footprints';
+import { AIR_VARIABLE, airCoil, CELLS, coreMemory, DEKATRON, DETECTOR, DIE_PITCH, DIP_SEAT, ferriteRod, footprint, KNOB_R, LED, NIXIES, RELAY, RES, to92Ring, VALVES, VFD, ZIF_SHIFT, zifHalf, type LocalPad } from './footprints';
 import { letter, measure } from './lettering';
 import { markingOf, type Marking } from './markings';
 import { LOD, shows, spaced } from './lod';
@@ -1775,6 +1775,189 @@ export function model(B: Build, p: Part): Solid {
         }
         out.lines.push({ pen: LINEWORK, layer: 'leads', pts });
       }
+      break;
+    }
+    case 'dekatron': {
+      // The socket and the bakelite octal base, then the bulb: a crown of thirty cathode wires round
+      // a disc anode near the top, read through the dome, the one the count stands at glowing.
+      const D = DEKATRON, r = D.r;
+      const zs = 3.5 * k, zb = zs + D.baseH * k, zt = zb + D.side * k, hd = r * 0.45 * k;
+      cylinder(B, p.x, p.y, D.socket, 0, zs, { pen: LINEWORK }, out);
+      const baseRing = circle(p.x, p.y, D.base, segments(B, D.base));
+      darkTop(B, circle(p.x, p.y, D.socket, segments(B, D.socket)), zs, out, [baseRing], TOP_MM * 1.3);
+      prism(B, baseRing, zs, zb, { pen: LINEWORK, shade: false }, out);
+      darkSides(B, baseRing, zs, zb, out);
+      // A short clear stem, and three rods up from it to the mica the crown stands on.
+      const zm = zt - 5 * k, zk = zm + 3 * k, stem = 3.2, Rk = r * 0.66;
+      glassy(out, (g) => prism(B, circle(p.x, p.y, stem, segments(B, stem)), zb, zb + 3 * k, { pen: LINEWORK, shade: false, cast: false }, g));
+      glassy(out, (g) => prism(B, circle(p.x, p.y, r * 0.84, segments(B, r)), zm, zm + 0.3 * k, { pen: LINEWORK, shade: false, cast: false }, g));
+      for (let i = 0; i < 3; i++) {
+        const t = (i / 3) * Math.PI * 2 + Math.PI / 6, x = p.x + Math.cos(t) * r * 0.76, y = p.y + Math.sin(t) * r * 0.76;
+        lines(out, 'parts', LINEWORK, [[x, y, zb + 2 * k, x, y, zm]]);
+      }
+      // The anode: a disc on a wire in the middle of the crown.
+      const ra = Rk * 0.4;
+      lines(out, 'parts', LINEWORK, [[p.x, p.y, zm + 0.3 * k, p.x, p.y, zk - 0.4 * k]]);
+      cylinder(B, p.x, p.y, ra, zk - 0.4 * k, zk, { pen: LINEWORK }, out);
+      // Each wire stands up from the mica and turns in towards the anode, so the crown reads as a
+      // ring of spokes; every third is a cathode that carries the count, reaching further in than
+      // the guides between.
+      const lit = Math.round(s[0] ?? 0) % 30;
+      const showWires = shows(B.cam, LOD.terminal, (2 * Math.PI * Rk) / 30);
+      for (let i = 0; i < 30; i++) {
+        const t = (i / 30) * Math.PI * 2 + Math.PI / 2, c = Math.cos(t), sn = Math.sin(t);
+        const inner = ra + (i % 3 ? 1.6 : 0.9);
+        const wire = (dr: number) => [p.x + c * (Rk + dr), p.y + sn * (Rk + dr), zm + 0.3 * k, p.x + c * (Rk + dr), p.y + sn * (Rk + dr), zk, p.x + c * inner, p.y + sn * inner, zk];
+        if (i === lit) {
+          // The glow: the wire in the copper pen twice, so it reads as lit, and a spot of glow round
+          // its inner end, filled with rings as close as the pen allows.
+          for (const dr of shows(B.cam, LOD.terminal, 0.5) ? [-0.12, 0.12] : [0]) out.lines.push({ pen: COPPER, layer: 'parts', pts: wire(dr) });
+          const gx = p.x + c * (inner + 0.4), gy = p.y + sn * (inner + 0.4), ring = spaced(B.cam, 0.25, 0.45);
+          for (let hr = 1.5; hr > ring / 2; hr -= ring) out.lines.push({ pen: COPPER, layer: 'parts', pts: at(circle(gx, gy, hr, 16), zk + 0.05), closed: true });
+        } else if (showWires) out.lines.push({ pen: LINEWORK, layer: 'parts', pts: wire(0) });
+      }
+      if (!showWires) lines(out, 'parts', LINEWORK, [at(circle(p.x, p.y, Rk, segments(B, Rk)), zk)], true);
+      const tip = bulb(B, p.x, p.y, r, zb, zt, hd, zb + D.side * 0.35 * k, out);
+      cylinder(B, p.x, p.y, 1.1, tip - 0.3 * k, tip + 1.8 * k, { pen: LINEWORK }, out);
+      break;
+    }
+    case 'relay': {
+      // Under a clear cover: an upright coil wound in copper on its bobbin, the yoke behind it, the
+      // armature over its pole, and a card from the armature to each pole's common spring.
+      const R = RELAY, poles = s[0] === 2 ? 2 : 1, H = R.h * k, zb = 1.6 * k;
+      const cover = rounded(p.x, p.y, f.ux, f.uy, R.hl, R.hw, 0.8, 3);
+      glassy(out, (g) => prism(B, cover, 0, H, { pen: LINEWORK, shade: false, cast: false }, g));
+      glint(B, p.x, p.y, R.hw, 0, H, out);
+      out.casts.push({ ring: cover, h: H });
+      const base = box(f, 0, 0, R.hl - 0.4, R.hw - 0.4);
+      // The base is left light, so what stands on it reads through the cover.
+      prism(B, base, 0, zb, { pen: LINEWORK }, out);
+      const ca = -R.hl + 8.2, cx = X(f, ca, 0), cy = Y(f, ca, 0);
+      const zw0 = zb + 0.8 * k, zw1 = zb + 11 * k, za = zw1 + 1.4 * k;
+      cylinder(B, cx, cy, 5.2, zb, zw0, { pen: LINEWORK }, out);
+      cylinder(B, cx, cy, 4.5, zw0, zw1, { pen: LINEWORK, top: false }, out);
+      cylinder(B, cx, cy, 5.2, zw1, zw1 + 0.7 * k, { pen: LINEWORK }, out);
+      cylinder(B, cx, cy, 1.8, zw1 + 0.7 * k, za, { pen: LINEWORK }, out);
+      // The winding: a copper ring for every few turns, as close as the pen allows.
+      const turn = spaced(B.cam, 0.3, 0.8);
+      for (let z = zw0 + turn / 2; z < zw1; z += turn) out.lines.push({ pen: COPPER, layer: 'parts', pts: at(circle(cx, cy, 4.52, segments(B, 4.5)), z), closed: true });
+      // The yoke up the back of the coil, and the armature hinged on it, lying over the pole.
+      const ay = ca - 5.8;
+      prism(B, box(f, ay, 0, 0.4, 3.6), zb, za + 0.7 * k, { pen: LINEWORK }, out);
+      const arm1 = ca + 5.6;
+      prism(B, box(f, (ay + arm1) / 2, 0, (arm1 - ay) / 2, 2.2), za, za + 0.7 * k, { pen: LINEWORK }, out);
+      // Each pole: normally closed, common and normally open springs, silver contacts between them.
+      const sa = foot.pads.slice(2, 5).map((pad) => pad.a), zc = zb + 9 * k;
+      for (let j = 0; j < poles; j++) {
+        const bp = poles === 2 ? (j ? 3.175 : -3.175) : 0, hb = poles === 2 ? 1.3 : 1.7;
+        const g: Frame = { ...f, x: X(f, 0, bp), y: Y(f, 0, bp) };
+        sa.forEach((a, i) => {
+          const z1 = i === 1 ? za - 0.6 * k : zc + 1.8 * k;
+          prism(B, box(f, a, bp, 0.14, hb), zb, z1, { pen: LINEWORK }, out);
+        });
+        if (shows(B.cam, LOD.terminal, 0.6)) {
+          lying(B, g, sa[0] + 0.14, sa[0] + 0.6, 0.55, zc, out);
+          lying(B, g, sa[1] - 0.6, sa[1] - 0.14, 0.55, zc, out);
+          lying(B, g, sa[1] + 0.14, sa[1] + 0.6, 0.55, zc, out);
+          lying(B, g, sa[2] - 0.6, sa[2] - 0.14, 0.55, zc, out);
+        }
+        // The card: from the armature's free end over the closed spring to the common one.
+        prism(B, box(f, (arm1 + sa[1]) / 2, bp, (sa[1] - arm1) / 2 + 0.3, 0.6), za - 0.6 * k, za - 0.1 * k, { pen: LINEWORK }, out);
+      }
+      if (poles === 2) prism(B, box(f, arm1 + 0.5, 0, 0.5, 3.8), za - 0.6 * k, za - 0.1 * k, { pen: LINEWORK }, out);
+      break;
+    }
+    case 'crystal-detector': {
+      // An ebonite base with a terminal screw at each end; a brass cup holding a lump of galena, and
+      // a pillar whose ball joint carries an arm with an insulated grip, the fine spring of its whisker
+      // touching the crystal.
+      const D = DETECTOR, zb = D.base * k;
+      const base = rounded(p.x, p.y, f.ux, f.uy, D.hl, D.hw, 1.5, 3);
+      prism(B, base, 0, zb, { pen: LINEWORK }, out);
+      const screws: number[][] = [];
+      for (const a of [-D.hl + 2.4, D.hl - 2.4]) {
+        const sx = X(f, a, 0), sy = Y(f, a, 0);
+        cylinder(B, sx, sy, 1.3, zb, zb + 0.6 * k, { pen: LINEWORK }, out);
+        lines(out, 'parts', LINEWORK, [[...P3(f, a, -1, zb + 0.6 * k + 0.001), ...P3(f, a, 1, zb + 0.6 * k + 0.001)]]);
+        screws.push(circle(sx, sy, 1.3, segments(B, 1.3)));
+      }
+      darkTop(B, base, zb, out, screws, TOP_MM * 1.5);
+      // The cup, its lip round the metal the crystal is set in.
+      const ux = X(f, D.cup, 0), uy = Y(f, D.cup, 0), zc = zb + 3.5 * k;
+      cylinder(B, ux, uy, 3.4, zb, zb + 0.8 * k, { pen: LINEWORK }, out);
+      cylinder(B, ux, uy, 2.8, zb + 0.8 * k, zc, { pen: LINEWORK }, out);
+      lines(out, 'parts', LINEWORK, [at(circle(ux, uy, 2.3, segments(B, 2.3)), zc + 0.001)], true);
+      // Galena breaks into cubes: two or three of them, grown into each other.
+      let peak = zc, tipA: number = D.cup, tipB = 0;
+      for (let i = 0; i < 3; i++) {
+        if (i === 2 && hash(p.seed, 6007) < 0.5) break;
+        const side = 1.5 + 0.9 * hash(p.seed, i, 6011), turn = hash(p.seed, i, 6013) * Math.PI / 2;
+        const da = (hash(p.seed, i, 6017) - 0.5) * 1.6, db = (hash(p.seed, i, 6019) - 0.5) * 1.6;
+        const z0 = zc - 0.3 * k + i * 0.25 * k, z1 = z0 + side * k;
+        const cube = rect(X(f, D.cup + da, db), Y(f, D.cup + da, db), Math.cos(turn), Math.sin(turn), side / 2, side / 2);
+        prism(B, cube, z0, z1, { pen: LINEWORK, shade: false }, out);
+        darkSides(B, cube, z0, z1, out);
+        if (z1 > peak) [peak, tipA, tipB] = [z1, D.cup + da, db];
+      }
+      // The pillar and its ball.
+      const px = X(f, D.post, 0), py = Y(f, D.post, 0), zp = zb + 8.5 * k;
+      cylinder(B, px, py, 2.4, zb, zb + 0.8 * k, { pen: LINEWORK }, out);
+      cylinder(B, px, py, 1.2, zb + 0.8 * k, zp, { pen: LINEWORK }, out);
+      cylinder(B, px, py, 1.9, zp, zp + 0.5 * k, { pen: LINEWORK }, out);
+      dome(B, px, py, 1.9, zp + 0.5 * k, 1.9 * k, out);
+      // The arm from the ball over the cup, and its grip reaching back the other way.
+      const pivot = P3(f, D.post, 0, zp + 1.3 * k), end = P3(f, tipA - 3, tipB * 0.5, peak + 3 * k);
+      rod(B, pivot, end, 0.45, 0.45, out);
+      const d = [0, 1, 2].map((c) => end[c] - pivot[c]), m = Math.hypot(d[0], d[1], d[2]);
+      const back = (t: number) => [0, 1, 2].map((c) => pivot[c] - (d[c] / m) * t);
+      rod(B, back(1.4), back(4.6), 1.05, 1.05, out);
+      // The whisker: a few turns of fine spring, then a straight point down onto the crystal; where
+      // the turns would close up on paper, a plain wire.
+      const tip = P3(f, tipA - 0.2, tipB, peak + 0.02), coil = 0.8;
+      const head = [0, 1, 2].map((c) => end[c] + (tip[c] - end[c]) * 0.55);
+      const pts: number[] = [...end];
+      if (shows(B.cam, LOD.lead, coil * 2)) {
+        const turns = 4, steps = turns * 12;
+        for (let i = 1; i <= steps; i++) {
+          const u = i / steps, t = u * turns * Math.PI * 2, swing = Math.sin(Math.PI * Math.min(1, u * 8)) * coil;
+          const cxw = end[0] + (head[0] - end[0]) * u, cyw = end[1] + (head[1] - end[1]) * u, czw = end[2] + (head[2] - end[2]) * u;
+          pts.push(cxw + f.vx * Math.sin(t) * (u < 0.125 ? swing : coil), cyw + f.vy * Math.sin(t) * (u < 0.125 ? swing : coil), czw + (1 - Math.cos(t)) * coil * k);
+        }
+      }
+      pts.push(...tip);
+      out.lines.push({ pen: LINEWORK, layer: 'leads', pts });
+      break;
+    }
+    case 'ferrite-rod': {
+      // A dark ferrite rod in two clips; on it a tuned coil close-wound in copper on a paper former,
+      // and a coupling loop of a few turns, their ends down to the board.
+      const c = ferriteRod(s), r = c.r, zc = r + 2.6 * k;
+      for (const a of [-c.clip, c.clip]) {
+        prism(B, box(f, a, 0, 0.9, r * 0.75), 0, zc, { pen: LINEWORK }, out);
+        for (const sgn of [-1, 1]) prism(B, box(f, a, sgn * (r + 0.3), 0.9, 0.3), zc - r * 0.5, zc + r * 0.45, { pen: LINEWORK }, out);
+      }
+      lying(B, f, -c.half, c.half, r, zc, out);
+      lyingDark(B, f, -c.half, c.half, r, zc, out);
+      const [c0, c1] = c.coil, rf = r + 0.35, rw = rf + 0.3;
+      lying(B, f, c0 - 1.5, c1 + 1.5, rf, zc, out);
+      lying(B, f, c0, c1, rw, zc, out);
+      const n = segments(B, rw), turn = spaced(B.cam, 0.25, 0.8);
+      for (let a = c0 + turn / 2; a < c1; a += turn) {
+        const pts: number[] = [];
+        for (let i = 0; i < n; i++) pts.push(...P3(f, a, Math.cos((i / n) * Math.PI * 2) * (rw + 0.02), zc + Math.sin((i / n) * Math.PI * 2) * (rw + 0.02)));
+        out.lines.push({ pen: COPPER, layer: 'parts', pts, closed: true });
+      }
+      // The coupling loop: a few turns of thicker wire round the rod.
+      const [l0, l1] = c.loop, turns = 5, per = Math.max(12, segments(B, r)), lw = 0.3;
+      const loop: number[] = [...P3(f, l0 + 0.6, -(r + 1.9), 0), ...P3(f, l0 + 0.6, -(r + 1.9), zc * 0.5), ...P3(f, l0, -(r + lw), zc)];
+      for (let i = 0; i <= turns * per; i++) {
+        const u = i / (turns * per), t = Math.PI + u * turns * Math.PI * 2;
+        loop.push(...P3(f, l0 + u * (l1 - l0), (r + lw) * Math.cos(t), zc + (r + lw) * Math.sin(t)));
+      }
+      loop.push(...P3(f, l1 - 0.6, -(r + 1.9), zc * 0.5), ...P3(f, l1 - 0.6, -(r + 1.9), 0));
+      wire(B, loop, lw, out);
+      // The tuned coil's ends, from its side down to their pads.
+      if (B.set.leads) for (const a of [c0 + 1, c1 - 1]) lines(out, 'leads', LINEWORK, [[...P3(f, a, rw, zc), ...P3(f, a, r + 1.9, zc * 0.5), ...P3(f, a, r + 1.9, 0)]]);
       break;
     }
     case 'tp':

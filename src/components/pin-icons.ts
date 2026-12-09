@@ -1,5 +1,5 @@
 import {
-  ActivityIcon, AntennaIcon, CircuitBoardIcon, Clock4Icon, DatabaseIcon, FlaskRoundIcon, InfinityIcon, RadioIcon, TvMinimalIcon, BatteryFullIcon, BatteryMediumIcon, BellRingIcon, CableIcon, CircleDashedIcon, CircleDotIcon, CircleGaugeIcon, CirclePowerIcon, Columns3Icon, CpuIcon, DicesIcon, DiscIcon, DonutIcon,
+  ActivityIcon, AntennaIcon, CircuitBoardIcon, GemIcon, LoaderIcon, MagnetIcon, RadioTowerIcon, Clock4Icon, DatabaseIcon, FlaskRoundIcon, InfinityIcon, RadioIcon, TvMinimalIcon, BatteryFullIcon, BatteryMediumIcon, BellRingIcon, CableIcon, CircleDashedIcon, CircleDotIcon, CircleGaugeIcon, CirclePowerIcon, Columns3Icon, CpuIcon, DicesIcon, DiscIcon, DonutIcon,
   EthernetPortIcon, GaugeIcon, Grid3x3Icon, GripHorizontalIcon, GripIcon, HardDriveIcon, HashIcon, LayoutGridIcon, LightbulbIcon, LockIcon, MemoryStickIcon, MicIcon, MicrochipIcon, PaperclipIcon,
   PlugIcon, PlugZapIcon, PowerIcon, Rows3Icon, ScreenShareIcon, SlidersHorizontalIcon, SquareDashedIcon, SquareMousePointerIcon, TargetIcon, TimerIcon, ToggleLeftIcon, ToggleRightIcon, UsbIcon, Volume2Icon, WavesIcon, ZapIcon,
 } from 'lucide-react';
@@ -57,6 +57,10 @@ export const PIN_ICONS: Record<PinKindId, typeof CpuIcon> = {
   coreMemory: DatabaseIcon,
   airCoil: InfinityIcon,
   bareDie: CircuitBoardIcon,
+  dekatrons: LoaderIcon,
+  relay: MagnetIcon,
+  crystalDetector: GemIcon,
+  ferriteRod: RadioTowerIcon,
   hole: CircleDashedIcon,
   seed: DicesIcon,
 };

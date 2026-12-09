@@ -88,6 +88,21 @@ export function airCoil(size: readonly number[]) {
 }
 /** Pitch of the bond fingers round a bare die, mm. */
 export const DIE_PITCH = 0.65;
+/**
+ * A dekatron on an octal base in its socket: the octal pins' circle, the socket's radius, the
+ * base's radius and height, the bulb's radius and straight side, and the height to its pip (mm).
+ */
+export const DEKATRON = { pinR: 8.7, socket: 14.5, base: 12.5, baseH: 11, r: 12, side: 30, h: 55 } as const;
+/** An open relay under a clear cover: its half length, half width and height, and the pitch of its contact springs (mm). */
+export const RELAY = { hl: 14.5, hw: 6.4, h: 21, pitch: 2.54 } as const;
+/** A cat's-whisker detector: its base's half length, half width and height, where its cup and its pillar stand along it, and its height (mm). */
+export const DETECTOR = { hl: 15, hw: 6, base: 3, cup: 7.62, post: -7.62, h: 15 } as const;
+/** A ferrite rod aerial of length L and radius r: the height of its axis, where its clips stand and its coils' extents along it (mm). */
+export function ferriteRod(size: readonly number[]) {
+  const [L, r] = size, zc = r + 2.6, half = L / 2;
+  const clip = Math.round((half - 3) / 1.27) * 1.27;
+  return { L, r, zc, half, clip, coil: [-half * 0.3, half * 0.38], loop: [half * 0.46, half * 0.64], h: zc + r + 0.8 };
+}
 
 /** Pins that carry power and ground on a chip, as every so many pins: real chips spread them round. */
 function roleOf(i: number, n: number): Pad['role'] {
@@ -492,6 +507,38 @@ function shape(kind: string, size: readonly number[]): Foot {
       for (let k = 0; k < n; k++) pads.push({ a: -e, b: -along(k), ha: 0.45, hb: 0.16, role: 'sig', out: [-1, 0] });
       pads.forEach((p, i) => (p.role = roleOf(i, pads.length)));
       return { prefix: 'U', hl: e + 0.65, hw: e + 0.65, h: size[2] ? 1.5 : 0.45, pads };
+    }
+    case 'dekatron': {
+      // Eight octal pins on a circle round the base's key; the anode, the guides and the cathodes' common.
+      const pads: LocalPad[] = Array.from({ length: 8 }, (_, i) => {
+        const t = (i / 8) * Math.PI * 2 + Math.PI / 8;
+        return { a: Math.cos(t) * DEKATRON.pinR, b: Math.sin(t) * DEKATRON.pinR, ha: 0.9, hb: 0.9, round: true, role: (i === 0 ? 'pwr' : i === 4 ? 'gnd' : 'sig') as Pad['role'] };
+      });
+      return { prefix: 'V', hl: DEKATRON.socket + 0.3, hw: DEKATRON.socket + 0.3, h: DEKATRON.h, pads };
+    }
+    case 'relay': {
+      // Size: its poles, one or two. The coil's pins at −a; each pole's normally closed, common and
+      // normally open springs at +a, one row of pins under each pole.
+      const R = RELAY, poles = size[0] === 2 ? 2 : 1;
+      const pads: LocalPad[] = [{ a: -R.hl + 1.8, b: -3.81, ha: 0.8, hb: 0.8, round: true, role: 'pwr' }, { a: -R.hl + 1.8, b: 3.81, ha: 0.8, hb: 0.8, round: true, role: 'gnd' }];
+      for (let j = 0; j < poles; j++) {
+        const b = poles === 2 ? (j ? 3.175 : -3.175) : 0;
+        for (let i = 0; i < 3; i++) pads.push({ a: R.hl - 3.1 - (2 - i) * R.pitch, b: poles === 2 ? b : i === 1 ? 1.27 : -1.27, ha: 0.75, hb: 0.75, round: true, role: 'sig' });
+      }
+      return { prefix: 'K', hl: R.hl + 0.3, hw: R.hw + 0.3, h: R.h, pads };
+    }
+    case 'crystal-detector': {
+      // Two terminals through the base: one under the crystal's cup, one under the whisker's pillar.
+      const D = DETECTOR;
+      return { prefix: 'D', hl: D.hl + 0.3, hw: D.hw + 0.3, h: D.h, pads: [{ a: D.post, b: 0, ha: 0.9, hb: 0.9, round: true, role: 'sig' }, { a: D.cup, b: 0, ha: 0.9, hb: 0.9, round: true, role: 'sig' }] };
+    }
+    case 'ferrite-rod': {
+      // Size: the rod's length and radius. Each clip on a peg; the tuned coil's and the coupling loop's ends beside the rod.
+      const c = ferriteRod(size), side = c.r + 1.9;
+      const pads: LocalPad[] = [-c.clip, c.clip].map((a) => ({ a, b: 0, ha: 0.8, hb: 0.8, round: true, role: 'nc' as Pad['role'] }));
+      for (const a of [c.coil[0] + 1, c.coil[1] - 1]) pads.push({ a, b: side, ha: 0.75, hb: 0.75, round: true, role: 'sig' });
+      for (const a of [c.loop[0] + 0.6, c.loop[1] - 0.6]) pads.push({ a, b: -side, ha: 0.75, hb: 0.75, round: true, role: 'sig' });
+      return { prefix: 'L', hl: c.half + 0.3, hw: c.r + 2, h: c.h, pads };
     }
     case 'tp':
       return { prefix: 'TP', hl: size[0] / 2 + 0.3, hw: size[0] / 2 + 0.3, h: 0, pads: [{ a: 0, b: 0, ha: size[0] / 2, hb: size[0] / 2, round: true, role: 'sig' }] };
