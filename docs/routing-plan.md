@@ -45,11 +45,22 @@ Nets joined along the way are now always merged into one id at the end: a branch
 
 Against the drawing before this step, on the lines-wallpaper lab picture: buses between facing chips lay 237 lines where they laid 46 at the start of the plan; spreading buses kept 40 against 22; rails join 245 of 598 taps. Likeness rose (astronaut 51.2 → 51.9, wallpaper 63.0 → 64.8, typographic art 66.3 → 65.6, logo 25.9 → 25.7). Trace ink rose by about a quarter on most test boards; calibration moved zone tones by at most 0.01.
 
-## 5. Circuit motifs ☐
+## 5. Circuit motifs ✅
 
-- **Crystal**: two short, symmetric traces to neighbouring processor pins; each load capacitor from a crystal pin to a ground via.
-- **Power stage**: regulator, inductor, diode and bulk capacitors joined by short, wide traces (0.8–1.5 mm). Inductors are now wired as chips at 0.2 mm.
-- **Differential pairs**: the data lines of USB and RJ45 connectors to the processor as a coupled pair at a fixed gap, with a small symmetric meander where their lengths differ.
+Wired first, before buses and decoupling claim their pins (salts 6163, 6167, 6173). Parts in a motif are left out of decoupling and the passives' links; a stage's input and switching node feed no supply rail.
+
+- **Crystal**: the load capacitors are joined first. `beside()` stands them against the crystal's ends, where on a coarse grid they wall its pads in, so a straight stub joins pads facing each other across 1.5 mm or less when the search finds no way. Then two neighbouring pins of the chip beside the crystal run to its ends (or onto a capacitor's pad, the same node), ordered across so they never cross; the three nearest pairs of pins are tried, each way round. Each capacitor's other end goes down a via.
+- **Power stage**: an inductor, the regulator chip, diode and bulk capacitors standing within 2 mm of each other, or a TO-220 or DPAK with its capacitors, joined at 0.8–1.5 mm, narrower where only that fits. `connect(…, full)` necks a wide trace down by a pad only as far as the pad is narrower. A DPAK's tab now has a way out, away from its legs.
+- **Differential pairs**: a USB socket's middle pair, an Ethernet jack's three, to two neighbouring pins of the nearest chip ahead within 40 mm. The first line is searched keeping a cell clear either side for its partner (it falls back to an ordinary search), with the partner's pin and end kept free while it is found; the second is drawn to the cells `gap` off it on a pull field of its own, one more where it runs at 45°, since two diagonal lines a cell apart would cut each other's corners. The shorter meanders by what it lacks in swings of a cell or two. Laid whole or taken back.
+
+Getting these through on 0.75–1 mm grids needed two fixes that help everything else too:
+
+- The rim lanes of step 4 sampled every third of a cell up to half a cell past the courtyard; at 0.75 mm the only sample past the pad could land on the pad itself, so the lane was never made. Lanes now walk out cell by cell until open board.
+- Pins are paired a cell apart at least (`rowFacing`), as spreading buses do: 0.5 mm pins share cells.
+
+### Measured, step 5
+
+On the default lab pictures there are few motifs to wire: the wallpaper lays 4 differential pairs (of 14 tried), the astronaut 1, and each has a crystal or a stage at most. On a test board with two processors, three switching and two linear regulators and five connectors pinned, 1 of 2 crystals, 2 of 3 switching nodes and 5 of 8 stage capacitors are wired. Most failures are geometric: a pair's partner cut off by copper laid just before it, a crystal's way to its chip blocked by the decoupling capacitors beside it. Likeness held on all four lab pictures (astronaut 51.9, wallpaper 64.8, typographic art 65.6, logo 25.7); calibration moved zone tones by at most 0.02.
 
 ## 6. Who talks to whom ☐
 
