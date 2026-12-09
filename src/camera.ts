@@ -41,7 +41,7 @@ export class Camera {
   /** Each sheet's margin, mm, and the deeper margin below it for map notes. */
   readonly margins: [side: number, foot: number];
 
-  constructor(set: Pick<Settings, 'bearing' | 'tilt' | 'zoom' | 'sheet' | 'landscape' | 'margin' | 'marginalia'> & Partial<Pick<Settings, 'detail' | 'penWidth' | 'panelCols' | 'panelRows' | 'panelGap'>>) {
+  constructor(set: Pick<Settings, 'bearing' | 'tilt' | 'zoom' | 'sheet' | 'landscape' | 'margin'> & Partial<Pick<Settings, 'detail' | 'penWidth' | 'panelCols' | 'panelRows' | 'panelGap'>>) {
     const b = (set.bearing * Math.PI) / 180;
     const a = (set.tilt * Math.PI) / 180;
     this.sb = Math.sin(b);
@@ -56,8 +56,9 @@ export class Camera {
     this.sheet = this.layout.wall;
     const [w, h] = this.layout.sheet;
     const m = Math.min(set.margin, w / 2 - 10, h / 2 - 10);
-    // Margin notes need a deeper margin below, as in a drawing's title strip. The board stays centred in the drawing.
-    const foot = set.marginalia ? Math.min(clamp(m * 0.7, 8, 22), h / 2 - 10 - m) : 0;
+    // A deeper margin below for the notes, as in a drawing's title strip. It is kept with or without them,
+    // so turning the notes off never moves or rescales the drawing. The board stays centred in the drawing.
+    const foot = Math.min(clamp(m * 0.7, 8, 22), h / 2 - 10 - m);
     this.margins = [m, Math.max(0, foot)];
     // Every sheet of a set has the same margins, as identical frames would.
     const [W, H] = this.sheet;

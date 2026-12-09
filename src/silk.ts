@@ -174,7 +174,7 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
     if (h >= 1.2) {
       const cx = (x0 + x1) / 2;
       const base = (y0 + y1) / 2 + h * 0.15;
-      text.push({ text: title, x: cx, y: base, dx: 1, dy: 0, h, align: 'center' });
+      text.push({ text: title, x: cx, y: base, dx: 1, dy: 0, h, align: 'center', title: true });
       const small = Math.min(h * 0.45, (w * 0.8) / Math.max(1, measure(rev, 1, 0.3)));
       if (small >= 0.7) text.push({ text: rev, x: cx, y: base - small * 1.9, dx: 1, dy: 0, h: small, align: 'center' });
     }

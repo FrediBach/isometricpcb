@@ -28,6 +28,13 @@ describe('layout', () => {
     expect(a.sheet).toEqual([420, 297]);
   });
 
+  test('turning the margin notes off never moves or rescales the drawing', () => {
+    const on = new Camera({ ...REFERENCE_SETTINGS, marginalia: true });
+    const off = new Camera({ ...REFERENCE_SETTINGS, marginalia: false });
+    expect(off.rect).toEqual(on.rect);
+    expect([off.s, off.cx, off.cy]).toEqual([on.s, on.cx, on.cy]);
+  });
+
   test('every sheet of a set has the same margins, and the drawing runs on across the gaps', () => {
     const cam = new Camera(set);
     const [m, foot] = cam.margins;

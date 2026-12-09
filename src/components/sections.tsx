@@ -398,7 +398,7 @@ export function SheetSection() {
           </label>
         </div>
       )}
-      <Hint className="mt-2 mb-0">Margin notes letter the margin like an engineering drawing's title strip: the board's name, size and view, a scale bar and the imprint. A wider margin gives them more room.</Hint>
+      <Hint className="mt-2 mb-0">Margin notes letter the margin like an engineering drawing's title strip: the board's name (left out when the silkscreen already carries it), size and view, a scale bar and the imprint. The strip below the drawing is kept with them off, so the drawing never moves. A wider margin gives them more room.</Hint>
     </FoldingSection>
   );
 }

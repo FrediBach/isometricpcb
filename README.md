@@ -34,7 +34,7 @@ The connected-circuit preview is available at `/?circuits=1`. Its Plan view show
 
 **Light.** Cast shadows hatched on the board, sides that have their backs to the sun shaded, round sides shaded across their curve.
 
-**Margin.** A neat line, the board's name, size and view, a scale bar in board millimetres and the imprint, in single-stroke capitals.
+**Margin.** A double neat line, the board's name (unless the silkscreen already carries it), size and view, a scale bar in board millimetres and the imprint, in single-stroke capitals. Turning the notes off keeps their strip, so the drawing stays put.
 
 ## How a picture becomes a board
 

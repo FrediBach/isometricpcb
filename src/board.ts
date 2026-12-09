@@ -85,7 +85,7 @@ export type Via = { x: number; y: number; d: number; drill: number; net: number 
 /** A mounting hole, plated or not. */
 export type Hole = { x: number; y: number; r: number; ring: number };
 /** Lettering on the silkscreen: baseline start, direction and cap height, mm. */
-export type Text = { text: string; x: number; y: number; dx: number; dy: number; h: number; align: 'left' | 'center' | 'right' };
+export type Text = { text: string; x: number; y: number; dx: number; dy: number; h: number; align: 'left' | 'center' | 'right'; title?: boolean };
 
 export type Board = {
   /** Half the board's length and width, mm. */

@@ -11,7 +11,7 @@ import { ImageSpace } from './image-space';
 import { humanize } from './humanize';
 import { letter } from './lettering';
 import { LOD, shows } from './lod';
-import { marginalia } from './marginalia';
+import { frame, marginalia } from './marginalia';
 import { model } from './models';
 import { panelOrigin, trimToPanels } from './panels';
 import { Paper, type Test } from './raster';
@@ -207,12 +207,15 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
       paper.line3(SILK, flat(l), test);
     }
   });
+  // Whether the board letters its own name, so the margin notes needn't repeat it.
+  let titled = false;
   if (anywhere('silkscreen')) withPen('designators', () => {
     const test: Test = (x, y, d) => !paper.on(M.copper, x, y) && !(art && paper.on(art.mask, x, y)) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
     paper.fine(() => {
       for (const t of board.text) {
         if (!switchAt('silkscreen', t.x, t.y)) continue;
         if (!shows(cam, LOD.designator, t.h)) continue;
+        if (t.title) titled = true;
         for (const l of lettered(B, t)) paper.line3(SILK, l, test);
       }
     });
@@ -268,17 +271,17 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
   const size: [number, number] = [board.hw * 2, board.hh * 2];
   const marginPen = paper.pens[layerPen(set, 'margin', LINEWORK)];
   if (cam.panels.length === 1) {
-    if (set.frame) marginPen.push([rx0, ry0, rx1, ry0, rx1, ry1, rx0, ry1, rx0, ry0]);
-    if (set.marginalia) marginPen.push(...marginalia(set, cam, size));
+    if (set.frame) marginPen.push(...frame([rx0, ry0, rx1, ry1], cam.margins[0]));
+    if (set.marginalia) marginPen.push(...marginalia(set, cam, size, titled));
   } else {
     trimToPanels(paper.pens, tally, cam.panels);
     const { cols, rows } = cam.layout;
     cam.panels.forEach(([x0, y0, x1, y1], i) => {
-      if (set.frame) marginPen.push([x0, y0, x1, y0, x1, y1, x0, y1, x0, y0]);
+      if (set.frame) marginPen.push(...frame([x0, y0, x1, y1], cam.margins[0]));
       if (!set.marginalia) return;
       const col = i % cols;
       const notes = i < (rows - 1) * cols ? 'none' : cols === 1 ? 'all' : col === 0 ? 'title' : col === cols - 1 ? 'scale' : 'none';
-      marginPen.push(...marginalia(set, cam, size, undefined, { rect: [x0, y0, x1, y1], m: cam.margins[0], bottom: panelOrigin(cam.layout, i)[1] + cam.layout.sheet[1], notes }));
+      marginPen.push(...marginalia(set, cam, size, titled, undefined, { rect: [x0, y0, x1, y1], m: cam.margins[0], bottom: panelOrigin(cam.layout, i)[1] + cam.layout.sheet[1], notes }));
     });
   }
   return { pens: paper.pens, counts };
