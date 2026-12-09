@@ -29,8 +29,10 @@ describe('layout', () => {
   });
 
   test('turning the margin notes off never moves or rescales the drawing', () => {
-    const on = new Camera({ ...REFERENCE_SETTINGS, marginalia: true });
-    const off = new Camera({ ...REFERENCE_SETTINGS, marginalia: false });
+    const withNotes: Settings = { ...REFERENCE_SETTINGS, marginalia: true };
+    const without: Settings = { ...REFERENCE_SETTINGS, marginalia: false };
+    const on = new Camera(withNotes);
+    const off = new Camera(without);
     expect(off.rect).toEqual(on.rect);
     expect([off.s, off.cx, off.cy]).toEqual([on.s, on.cx, on.cy]);
   });

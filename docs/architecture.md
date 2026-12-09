@@ -20,7 +20,7 @@ App.tsx ── settings ──► Renderer ── Job ──► boardScene()   r
 
 ## The pipeline
 
-`boardScene()` (`src/scene.ts`) caches in two steps. Settings in `LOOK` (the picture's fit, brightness, contrast and colour, the sheet, the view) read the picture again; settings in `LAYOUT` (zoom, technology, density, routing, likeness, seed, …) lay the board out again; Detail, pen width and the pour switch are in it too, because tuning measures the drawing they change, though they place nothing differently; the rest (pens, shadows, the other layers, humanize) only redraw it.
+`boardScene()` (`src/scene.ts`) caches in two steps. Settings in `LOOK` (the picture's fit, brightness, contrast and colour, the sheet, the view) read the picture again; settings in `LAYOUT` (zoom, technology, density, routing, likeness, seed, …) lay the board out again; Detail, pen width, the pour switch and the pour's shape are in it too, because tuning measures the drawing they change, though they place nothing differently; the rest (pens, shadows, the other layers, humanize) only redraw it.
 
 1. **Board size** (`boardSize()` in `src/board.ts`): with its edge in view, the largest board of the picture's proportions (clamped to 0.5–2.2) whose projection, thickness and headroom for tall parts fit the drawing area; without, a board running past every edge.
 2. **Reading** (`readImage()` in `src/image-read.ts`): the picture laid on the board in perspective (`onBoard()`), or flat on the sheet when the board runs past it, sampled into a target on a 0.5 mm sheet grid.

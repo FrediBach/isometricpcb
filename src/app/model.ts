@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, LAYERS, PEN_COUNT, SHEETS, type Settings } from '../settings';
+import { DEFAULT_SETTINGS, LAYERS, PEN_COUNT, POUR_UNLIMITED, SHEETS, type Settings } from '../settings';
 import { PANEL_GAP_MAX, PANELS_MAX } from '../panels';
 import { validMasks } from '../image-masks';
 import { validPins } from '../image-pins';
@@ -11,6 +11,11 @@ const STORE = 'isometricpcb:settings';
 
 /** The zoom slider's range: from a board drawn at its real size to eight times it. */
 const ZOOM_MIN = 1;
+/** Ranges of the pour's shape: corner radius, mm on paper; smallest and largest plane, mm² on paper. */
+export const POUR_ROUND_MAX = 10;
+const POUR_LEAST_MIN = 2;
+const POUR_LEAST_MAX = 2000;
+const POUR_MOST_MIN = 100;
 const ZOOM_MAX = 8;
 
 export const MONO_INK = '#1b1e23';
@@ -73,7 +78,7 @@ const RANGES: [NumberKey | 'margin' | 'panelCols' | 'panelRows' | 'panelGap' | '
   ['imageLight', -1, 1], ['imageContrast', 0.5, 2], ['imageColour', 0, 1], ['imageHatching', 0, 1], ['imageHighlight', 0, 1], ['likeness', 0, 1],
   ['artX', 0, 1], ['artY', 0, 1], ['artSize', 0.05, 1.5], ['artTurn', -180, 180], ['artLine', 0.25, 4],
   ['zoom', ZOOM_MIN, ZOOM_MAX], ['bearing', 0, 359], ['tilt', 15, 80], ['heightScale', 0.25, 3], ['cornerRadius', 0, 10],
-  ['era', 0, 1], ['density', -1, 1], ['smallParts', 0, 2], ['mediumParts', 0, 2], ['largeParts', 0, 2], ['routing', 0, 12], ['contours', 0, 1], ['buses', 0, 1], ['traceWidth', 0.5, 2], ['bundling', 0, 1], ['meanders', 0, 1], ['blockSize', 0.5, 2], ['detail', 0.25, 2], ['humanize', 0, 1],
+  ['era', 0, 1], ['density', -1, 1], ['smallParts', 0, 2], ['mediumParts', 0, 2], ['largeParts', 0, 2], ['routing', 0, 12], ['contours', 0, 1], ['buses', 0, 1], ['traceWidth', 0.5, 2], ['bundling', 0, 1], ['meanders', 0, 1], ['blockSize', 0.5, 2], ['pourForm', 0, 1], ['pourRound', 0, POUR_ROUND_MAX], ['pourLeast', POUR_LEAST_MIN, POUR_LEAST_MAX], ['pourMost', POUR_MOST_MIN, POUR_UNLIMITED], ['detail', 0.25, 2], ['humanize', 0, 1],
   ['margin', 0, 60], ['panelCols', 1, PANELS_MAX], ['panelRows', 1, PANELS_MAX], ['panelGap', 0, PANEL_GAP_MAX],
   ['sunAngle', 0, 359], ['sunHeight', 10, 80], ['penWidth', 0.1, 2], ['speed', 5, 200],
 ];
@@ -186,15 +191,37 @@ export function selectPicture(set: Settings, pic: { id: string; name: string }):
   return pic.id === set.image ? set : { ...set, image: pic.id, imageName: pic.name, imageFocus: [0.5, 0.5] };
 }
 
-// The zoom slider is logarithmic between 1:1 and 8:1.
-export const toSlider = (zoom: number) => Math.round((Math.log(zoom / ZOOM_MIN) / Math.log(ZOOM_MAX / ZOOM_MIN)) * 1000);
-export const fromSlider = (v: number) => Math.round(ZOOM_MIN * (ZOOM_MAX / ZOOM_MIN) ** (v / 1000) * 20) / 20;
+/** Two significant figures, so a value read off a log dial is a round one. */
+const twoFigures = (v: number) => {
+  const unit = 10 ** (Math.floor(Math.log10(v)) - 1);
+  return Math.round(v / unit) * unit;
+};
 
-export type NumberKey = 'artX' | 'artY' | 'artSize' | 'artTurn' | 'artLine' | 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'smallParts' | 'mediumParts' | 'largeParts' | 'routing' | 'contours' | 'buses' | 'traceWidth' | 'bundling' | 'meanders' | 'blockSize' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius';
+/** Settings on a logarithmic dial, 0 to 1000, between their least and most, each with how a value read off it is rounded. */
+const LOG_DIALS: Partial<Record<NumberKey, [number, number, (v: number) => number]>> = {
+  zoom: [ZOOM_MIN, ZOOM_MAX, (v) => Math.round(v * 20) / 20],
+  pourLeast: [POUR_LEAST_MIN, POUR_LEAST_MAX, twoFigures],
+  pourMost: [POUR_MOST_MIN, POUR_UNLIMITED, twoFigures],
+};
+
+/** A setting's value as its slider's position. */
+export function toSlider(name: NumberKey, v: number): number {
+  const d = LOG_DIALS[name];
+  return d ? Math.round((Math.log(v / d[0]) / Math.log(d[1] / d[0])) * 1000) : v;
+}
+/** A slider's position as its setting's value. */
+export function fromSlider(name: NumberKey, v: number): number {
+  const d = LOG_DIALS[name];
+  return d ? d[2](d[0] * (d[1] / d[0]) ** (v / 1000)) : v;
+}
+
+export type NumberKey = 'artX' | 'artY' | 'artSize' | 'artTurn' | 'artLine' | 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'smallParts' | 'mediumParts' | 'largeParts' | 'routing' | 'contours' | 'buses' | 'traceWidth' | 'bundling' | 'meanders' | 'blockSize' | 'pourForm' | 'pourRound' | 'pourLeast' | 'pourMost' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius';
 export type BoolKey = 'artFill' | 'imagePreserveSpace' | 'boardEdge' | 'pour' | 'silkscreen' | 'designators' | 'heatsinks' | 'mountingHoles' | 'leads' | 'topHatch' | 'teardrops' | 'shadows' | 'shadeWalls' | 'frame' | 'marginalia' | 'mono' | 'customLayerPens' | 'customBackground';
 const BOOL_KEYS: (BoolKey | 'landscape')[] = ['artFill', 'imagePreserveSpace', 'boardEdge', 'pour', 'silkscreen', 'designators', 'heatsinks', 'mountingHoles', 'leads', 'topHatch', 'teardrops', 'shadows', 'shadeWalls', 'frame', 'marginalia', 'mono', 'customLayerPens', 'customBackground', 'landscape'];
 
 const percent = (v: number) => `${Math.round(v * 100)}%`;
+/** An area on paper, mm² below a square centimetre and cm² from there. */
+const area = (v: number) => (v < 100 ? `${Math.round(v)} mm²` : `${Number((v / 100).toFixed(v < 1000 ? 1 : 0))} cm²`);
 
 export const FORMAT: Record<NumberKey, (v: number) => string> = {
   artX: percent,
@@ -224,6 +251,10 @@ export const FORMAT: Record<NumberKey, (v: number) => string> = {
   bundling: percent,
   meanders: percent,
   blockSize: (v) => `${v.toFixed(2)}×`,
+  pourForm: (v) => (v === 0 ? 'Organic' : v === 1 ? '45° and 90° only' : `${percent(v)} angular`),
+  pourRound: (v) => (v === 0 ? 'Sharp' : `${v.toFixed(1)} mm`),
+  pourLeast: area,
+  pourMost: (v) => (v >= POUR_UNLIMITED ? 'No limit' : area(v)),
   detail: (v) => `${v.toFixed(2)}×`,
   humanize: percent,
   sunAngle: (v) => `${Math.round(v)}°`,

@@ -95,6 +95,14 @@ export type Settings = {
   blockSize: number;
   /** Ground pour: hatched copper with clearance round everything else. */
   pour: boolean;
+  /** How the pour's planes are drawn, from organic outlines (0) to only 45° and 90° edges in simple shapes (1). */
+  pourForm: number;
+  /** Radius the pour's corners are rounded to, mm on paper; 0 leaves them sharp. */
+  pourRound: number;
+  /** Smallest pour plane, mm² on paper: smaller ones are left out, and islands the copper cuts off a plane smaller than about a quarter of it. */
+  pourLeast: number;
+  /** Largest pour plane, mm² on paper: larger ones are split. `POUR_UNLIMITED` or more leaves them whole. */
+  pourMost: number;
   /** Silkscreen outlines, pin-one marks and the board's lettering. */
   silkscreen: boolean;
   /** Reference designators (R12, C3, U1) beside parts. */
@@ -176,6 +184,9 @@ export const PEN_COUNT = PEN_NAMES.length;
  * Fixed settings the goldens, the unit tests and the calibration lab start from, and the pens and
  * sun the layout measures tone with. They stay put when the app's defaults change.
  */
+/** Largest pour plane, mm² on paper, at which planes are no longer split. */
+export const POUR_UNLIMITED = 100000;
+
 export const REFERENCE_SETTINGS: Settings = {
   image: '',
   imageName: '',
@@ -225,6 +236,10 @@ export const REFERENCE_SETTINGS: Settings = {
   teardrops: false,
   blockSize: 1,
   pour: true,
+  pourForm: 0.5,
+  pourRound: 0,
+  pourLeast: 27.5,
+  pourMost: POUR_UNLIMITED,
   silkscreen: true,
   designators: true,
   heatsinks: true,

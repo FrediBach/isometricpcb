@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import type { PictureState } from '../app/use-picture';
 import type { ArtworkState } from '../app/use-artwork';
 import { ArtWell } from './art-well';
-import { circuitPreview, FORMAT, isDefault, MONO_INK, type BoolKey } from '../app/model';
+import { circuitPreview, FORMAT, isDefault, MONO_INK, POUR_ROUND_MAX, type BoolKey } from '../app/model';
 import { useSettings } from '../app/settings-context';
 import { useNativeChange } from '../app/use-native-change';
 import { harmonise, paletteSource, type Locks } from '../harmony';
@@ -270,6 +270,19 @@ function TraceSettings() {
   );
 }
 
+/** How the ground pour's planes are shaped. */
+function PourSettings() {
+  return (
+    <>
+      <Caption className="mt-4">Ground pour</Caption>
+      <NumberSetting name="pourForm" label="Organic to angular" min={0} max={1} step={0.01} hint="From outlines that follow the image’s own curves to planes with only 45° and 90° edges in broad, simple shapes." />
+      <NumberSetting name="pourRound" label="Rounded corners" min={0} max={POUR_ROUND_MAX} step={0.1} hint="Radius on paper that every corner of a plane is rounded to, square ones included." />
+      <NumberSetting name="pourLeast" label="Smallest pour" min={0} max={1000} step={1} hint="Planes smaller than this on paper are left out, scraps between traces included." />
+      <NumberSetting name="pourMost" label="Largest pour" min={0} max={1000} step={1} hint="Planes larger than this on paper are split across their middle, with a gap between the pieces. Kept at least twice the smallest." />
+    </>
+  );
+}
+
 const LAYER_KEYS: [BoolKey, string][] = [
   ['pour', 'Ground pour'],
   ['silkscreen', 'Silkscreen'],
@@ -299,6 +312,7 @@ export function PartsSection() {
           <BoolSetting key={k} name={k} label={label} />
         ))}
       </KeyGrid>
+      {set.pour && <PourSettings />}
       <Caption className="mt-4">Components</Caption>
       <KeyGrid className="mt-0">
         {PART_TYPE_IDS.map((t) => (

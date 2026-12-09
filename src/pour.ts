@@ -32,18 +32,27 @@ const PALE = [0.82, 0.92];
 const SOFT = 0.75;
 /** Pixels per hatch spacing the zones are shaped at: they are broad, so a coarse grid does. */
 const ZONE_PIXELS = 3;
-/** Narrowest part of a zone, in hatch spacings: finer detail of the picture is left to the parts and traces. */
+/** Narrowest part of a zone, in hatch spacings, at a middling form: finer detail of the picture is left to the parts and traces. */
 const BROAD = 3;
-/** Smallest zone, in hatch spacings squared. */
-const ZONE = 25;
-/** How far a zone's edge may stray from the band it outlines, in hatch spacings. */
+/** How far a zone's edge may stray from the band it outlines, in hatch spacings, at a middling form. */
 const STRAY = 0.7;
-/** Edges within this of one of the eight directions, radians, are set on it. */
-const SNAP = (12 * Math.PI) / 180;
+/** Edges within this of one of the eight directions, radians, are set on it, at the most angular form. */
+const SNAP = (24 * Math.PI) / 180;
 /** Narrowest neck of copper kept, in hatch spacings: narrower ones would hold only scraps of lines. */
 const NECK = 0.8;
-/** Smallest island of copper kept, in hatch spacings squared. */
+/** Smallest island of copper kept, in hatch spacings squared, however small a pour the style allows. */
 const ISLAND = 6;
+/** Smallest island the copper cuts off a plane, as a share of the smallest plane. */
+const SCRAP = 0.24;
+/** Most cuts that split one band's oversized planes, so a tiny largest area can't run away. */
+const CUTS = 400;
+
+/**
+ * How the planes are shaped, from the settings: `form` from organic (0) to only 45° and 90°
+ * edges in broad, simple shapes (1); `round`, the radius their corners are rounded to; `least`
+ * and `most`, the smallest and largest plane. Lengths are sheet mm, areas sheet mm².
+ */
+export type PourStyle = { form: number; round: number; least: number; most: number };
 /** Angle the shadows are hatched at on the sheet, degrees, which the pour keeps well away from. */
 const SHADOW_ANGLE = 62;
 
@@ -94,17 +103,17 @@ function toneAt(t: Target, sx: number, sy: number): number {
 /**
  * The pour's planes over the sheet. `inner` marks the board in from its edge (a paper mask);
  * `keep` holds the rings round the other copper the pour stays out of, each filled on its own;
- * `spacing` is the hatch spacing on paper and `gap` the board mm between two planes. `picture`,
- * when given, moves the bands' edges onto its own within each plan cell; `on`, when given, says
- * whether the pour is switched on at a board position.
+ * `spacing` is the hatch spacing on paper and `gap` the board mm between two planes; `style`
+ * shapes them. `picture`, when given, moves the bands' edges onto its own within each plan cell;
+ * `on`, when given, says whether the pour is switched on at a board position.
  */
-export function pourPlanes(paper: Paper, plan: Board['plan'], inner: Uint8Array, keep: number[][], spacing: number, gap: number, picture?: Target, on?: (x: number, y: number) => boolean): Planes {
+export function pourPlanes(paper: Paper, plan: Board['plan'], inner: Uint8Array, keep: number[][], spacing: number, gap: number, style: PourStyle, picture?: Target, on?: (x: number, y: number) => boolean): Planes {
   const { cam } = paper;
   const ppm = Math.min(paper.ppm, 1 / (PIXEL * cam.nib));
   const W = Math.ceil((paper.x1 - paper.x0) * ppm), H = Math.ceil((paper.y1 - paper.y0) * ppm);
   const planes: Planes = { W, H, ppm, x0: paper.x0, y0: paper.y0, level: new Uint8Array(W * H) };
   const { level } = planes;
-  const zones = zoneRings(paper, plan, inner, spacing, picture, on);
+  const { zones, cuts } = zoneRings(paper, plan, inner, spacing, gap, style, picture, on);
   if (!zones.some((z) => z.length)) return planes;
   // Each band's zone over the board, the darker over the lighter.
   const work = new Uint8Array(W * H);
@@ -128,11 +137,20 @@ export function pourPlanes(paper: Paper, plan: Board['plan'], inner: Uint8Array,
     for (const r of zones[k - 1]) for (const piece of strokeRings([...r, r[0], r[1]], gap)) fillRings(planes, cam, work, [piece]);
     for (let i = 0; i < level.length; i++) if (work[i] && level[i] < k) level[i] = 0;
   }
+  // Oversized planes split where the zones were cut, the gap kept exactly here: the zones'
+  // straightened edges may have narrowed it.
+  cuts.forEach((segs, b) => {
+    if (!segs.length) return;
+    work.fill(0);
+    for (const s of segs) for (const piece of strokeRings(s, gap / 2)) fillRings(planes, cam, work, [piece]);
+    for (let i = 0; i < level.length; i++) if (work[i] && level[i] === b + 1) level[i] = 0;
+  });
   const box = boxOf(level, W, H, Math.ceil(NECK * spacing * ppm) + 2);
   if (!box) return planes;
-  // No neck too thin to hold copper, and no island too small to read as a plane.
+  // No neck too thin to hold copper, and no island too small to read. Islands are what the copper
+  // cuts off a plane, so they keep down to about a quarter of the smallest plane.
   open(level, W, box, (NECK / 2) * spacing * ppm);
-  dropIslands(level, W, box, ISLAND * (spacing * ppm) ** 2);
+  dropIslands(level, W, box, Math.max(ISLAND * (spacing * ppm) ** 2, SCRAP * style.least * ppm * ppm));
   return planes;
 }
 
@@ -140,8 +158,10 @@ export function pourPlanes(paper: Paper, plan: Board['plan'], inner: Uint8Array,
  * Each band's zone as board rings, shaped on a coarse grid: the bands of the field and the
  * picture's detail, opened out to broad shapes with small ones dropped, traced, and drawn as
  * a designer draws a zone (see `zoneRing`). Holes come as rings of their own: fill them even-odd.
+ * Each band's planes larger than the style allows are cut apart; the cuts come back as board
+ * polylines by band, for the planes to keep a gap of `gap` board mm along them.
  */
-function zoneRings(paper: Paper, plan: Board['plan'], inner: Uint8Array, spacing: number, picture?: Target, on?: (x: number, y: number) => boolean): number[][][] {
+function zoneRings(paper: Paper, plan: Board['plan'], inner: Uint8Array, spacing: number, gap: number, style: PourStyle, picture?: Target, on?: (x: number, y: number) => boolean): { zones: number[][][]; cuts: number[][][] } {
   const { cam } = paper;
   const ppm = Math.min(paper.ppm, ZONE_PIXELS / spacing);
   const g: Grid = { W: Math.ceil((paper.x1 - paper.x0) * ppm), H: Math.ceil((paper.y1 - paper.y0) * ppm), ppm, x0: paper.x0, y0: paper.y0 };
@@ -174,23 +194,112 @@ function zoneRings(paper: Paper, plan: Board['plan'], inner: Uint8Array, spacing
     }
   }
   const pitch = spacing * ppm;
-  const box = boxOf(raw, g.W, g.H, Math.ceil(BROAD * pitch) + 2);
-  if (!box) return [[], [], []];
+  const form = Math.max(0, Math.min(1, style.form));
+  // Angular forms are broader and straighter, organic ones keep closer to the picture.
+  const broad = BROAD * (0.75 + 0.5 * form);
+  const box = boxOf(raw, g.W, g.H, Math.ceil(broad * pitch) + 2);
+  if (!box) return { zones: [[], [], []], cuts: [[], [], []] };
   const work = new Uint8Array(raw.length);
-  const tol = (STRAY * spacing) / cam.s;
+  const tol = (STRAY * 2 ** ((form - 0.5) * 1.6) * spacing) / cam.s;
   // Each band's own part too thin to read as a plane of its own, such as the rim a soft edge
   // leaves round a darker zone, falls to the band below, the darkest first, so the edge steps
   // cleanly from one plane to the next.
   for (const k of [3, 2, 1]) {
     for (let i = 0; i < raw.length; i++) work[i] = raw[i] === k ? 1 : 0;
-    open(work, g.W, box, (BROAD / 2) * pitch);
+    open(work, g.W, box, (broad / 2) * pitch);
     for (let i = 0; i < raw.length; i++) if (raw[i] === k && !work[i]) raw[i] = k - 1;
   }
-  return [1, 2, 3].map((k) => {
+  // Planes larger than the style allows, cut apart, the darkest first, as each cut falls to the band below.
+  const cuts: number[][][] = [[], [], []];
+  if (Number.isFinite(style.most)) for (const k of [3, 2, 1]) cuts[k - 1] = splitPlanes(g, cam, raw, box, k, style.most * ppm * ppm, gap);
+  const zones = [1, 2, 3].map((k) => {
     for (let i = 0; i < raw.length; i++) work[i] = raw[i] >= k ? 1 : 0;
-    dropIslands(work, g.W, box, ZONE * pitch * pitch);
-    return traceOutlines(g, work).map((l) => zoneRing(cam, l, tol)).filter((r) => r.length >= 6);
+    dropIslands(work, g.W, box, style.least * ppm * ppm);
+    return traceOutlines(g, work).map((l) => zoneRing(cam, l, tol, form, style.round / cam.s)).filter((r) => r.length >= 6);
   });
+  return { zones, cuts };
+}
+
+/**
+ * Cut each 4-connected plane of band `k` larger than `most` pixels in two, again and again until
+ * none is: straight across its middle, square to its length, along the nearest of the board's
+ * eight directions, as a designer splits a plane. The cut falls to the band below, `gap` board
+ * mm and a pixel wide so the pieces stay apart. Returns each cut as a board polyline.
+ */
+function splitPlanes(g: Grid, cam: Camera, raw: Uint8Array, box: Box, k: number, most: number, gap: number): number[][] {
+  const { W, ppm } = g;
+  // The board position of a pixel's centre is affine in the pixel: b = o + px·ex + py·ey.
+  const [ox, oy] = cam.ground(g.x0 + 0.5 / ppm, g.y0 + 0.5 / ppm);
+  const [ax, ay] = cam.ground(g.x0 + 1.5 / ppm, g.y0 + 0.5 / ppm);
+  const [bx, by] = cam.ground(g.x0 + 0.5 / ppm, g.y0 + 1.5 / ppm);
+  const exx = ax - ox, exy = ay - oy, eyx = bx - ox, eyy = by - oy;
+  // A pixel's longest reach on the board, so the cut is at least a pixel wide whichever way it runs.
+  const px = Math.max(Math.hypot(exx, exy), Math.hypot(eyx, eyy));
+  const half = gap / 2 + 0.75 * px;
+  const out: number[][] = [];
+  const seen = new Uint8Array(raw.length);
+  const queue = new Int32Array((box.x1 - box.x0) * (box.y1 - box.y0));
+  // Each round halves every plane still too large; sixteen rounds take one down to a 65 536th.
+  for (let round = 0, cut = 0; round < 16 && cut < CUTS; round++) {
+    seen.fill(0);
+    let any = false;
+    for (let y = box.y0; y < box.y1; y++)
+      for (let x = box.x0; x < box.x1; x++) {
+        const s = y * W + x;
+        if (raw[s] !== k || seen[s]) continue;
+        // The plane, its middle and its spread on the board.
+        let tail = 0, sx = 0, sy = 0;
+        queue[tail++] = s;
+        seen[s] = 1;
+        for (let h = 0; h < tail; h++) {
+          const i = queue[h], ix = i % W, iy = (i - ix) / W;
+          sx += ix;
+          sy += iy;
+          if (ix > box.x0 && !seen[i - 1] && raw[i - 1] === k) { seen[i - 1] = 1; queue[tail++] = i - 1; }
+          if (ix < box.x1 - 1 && !seen[i + 1] && raw[i + 1] === k) { seen[i + 1] = 1; queue[tail++] = i + 1; }
+          if (iy > box.y0 && !seen[i - W] && raw[i - W] === k) { seen[i - W] = 1; queue[tail++] = i - W; }
+          if (iy < box.y1 - 1 && !seen[i + W] && raw[i + W] === k) { seen[i + W] = 1; queue[tail++] = i + W; }
+        }
+        if (tail <= most || cut >= CUTS) continue;
+        const mx = sx / tail, my = sy / tail;
+        let cxx = 0, cxy = 0, cyy = 0;
+        for (let h = 0; h < tail; h++) {
+          const i = queue[h], ix = i % W, dx = ix - mx, dy = (i - ix) / W - my;
+          const u = dx * exx + dy * eyx, v = dx * exy + dy * eyy;
+          cxx += u * u;
+          cxy += u * v;
+          cyy += v * v;
+        }
+        // Square to the plane's length, set on the nearest of the eight directions.
+        const along = 0.5 * Math.atan2(2 * cxy, cxx - cyy) + Math.PI / 2;
+        const a = Math.round(along / (Math.PI / 4)) * (Math.PI / 4);
+        const ux = Math.cos(a), uy = Math.sin(a);
+        const cx = ox + mx * exx + my * eyx, cy = oy + mx * exy + my * eyy;
+        // Clear the pixels near the line, noting how far along it each lies.
+        const ts: number[] = [];
+        for (let h = 0; h < tail; h++) {
+          const i = queue[h], ix = i % W, iy = (i - ix) / W;
+          const dx = ox + ix * exx + iy * eyx - cx, dy = oy + ix * exy + iy * eyy - cy;
+          if (Math.abs(dx * uy - dy * ux) >= half) continue;
+          raw[i] = k - 1;
+          ts.push(dx * ux + dy * uy);
+        }
+        if (!ts.length) continue;
+        any = true;
+        cut++;
+        // One stretch of cut for each run across the plane, past its edges by the gap.
+        ts.sort((p, q) => p - q);
+        let from = ts[0];
+        for (let j = 1; j <= ts.length; j++) {
+          if (j < ts.length && ts[j] - ts[j - 1] <= 2 * px) continue;
+          const t0 = from - gap, t1 = ts[j - 1] + gap;
+          out.push([cx + ux * t0, cy + uy * t0, cx + ux * t1, cy + uy * t1]);
+          if (j < ts.length) from = ts[j];
+        }
+      }
+    if (!any) break;
+  }
+  return out;
 }
 
 /** Softened pictures, kept while their picture is, as tuning draws the same board again and again. */
@@ -210,16 +319,20 @@ function softened(t: Target, spacing: number): Target {
 /**
  * A traced outline (sheet mm) as a zone's ring on the board: simplified to straight edges within
  * `tol` board mm, and each edge within a few degrees of one of the traces' eight directions set
- * on it, as a designer draws a zone. Steeper edges keep their slant, so a picture's diagonals
- * don't turn into stairs.
+ * on it, as a designer draws a zone. How few degrees goes with `form`: in the middle, steeper
+ * edges keep their slant, so a picture's diagonals don't turn into stairs; towards organic
+ * (0) the outline keeps its own angles and its corners are cut into curves; towards angular (1)
+ * every edge is set on one of the eight, a slanted one in two steps. Corners are then rounded
+ * to `round` board mm where that's more than nothing.
  */
-function zoneRing(cam: Camera, line: number[], tol: number): number[] {
+function zoneRing(cam: Camera, line: number[], tol: number, form: number, round: number): number[] {
   const b: number[] = [];
   for (let i = 0; i < line.length - 2; i += 2) b.push(...cam.ground(line[i], line[i + 1]));
   const p = simplify(b, tol);
   p.length -= 2;
   const n = p.length / 2;
   if (n < 3) return [];
+  const snap = SNAP * form;
   // Each edge as a line: its middle and its direction, set on the nearest of the eight where close.
   const lx: number[] = [], ly: number[] = [], ux: number[] = [], uy: number[] = [];
   for (let i = 0; i < n; i++) {
@@ -227,7 +340,7 @@ function zoneRing(cam: Camera, line: number[], tol: number): number[] {
     const ax = p[i * 2], ay = p[i * 2 + 1], bx = p[j * 2], by = p[j * 2 + 1];
     let a = Math.atan2(by - ay, bx - ax);
     const k = Math.round(a / (Math.PI / 4));
-    if (Math.abs(a - k * (Math.PI / 4)) < SNAP) a = k * (Math.PI / 4);
+    if (Math.abs(a - k * (Math.PI / 4)) < snap) a = k * (Math.PI / 4);
     lx.push((ax + bx) / 2);
     ly.push((ay + by) / 2);
     ux.push(Math.cos(a));
@@ -248,6 +361,95 @@ function zoneRing(cam: Camera, line: number[], tol: number): number[] {
     const cx = lx[h] + ux[h] * t, cy = ly[h] + uy[h] * t;
     if (Math.hypot(cx - px, cy - py) > 3 * tol) out.push(px, py);
     else out.push(cx, cy);
+  }
+  let ring = out;
+  // Past the middle, slanted edges step along the eight directions, more of them the more angular.
+  if (form > 0.5) ring = octilinear(ring, (1 - form) * (Math.PI / 4));
+  // Short of it, corners are cut towards curves: by a quarter of each edge from a quarter of the way.
+  const cut = Math.min(0.25, 0.5 - form);
+  if (cut > 0) ring = chaikin(chaikin(ring, cut), cut);
+  if (round > 0) ring = fillet(ring, round);
+  return ring;
+}
+
+/** A closed ring with each edge more than `slack` radians off the eight directions replaced by two along the nearest of them, the bend on alternate sides. */
+function octilinear(p: number[], slack: number): number[] {
+  const n = p.length / 2, step = Math.PI / 4, out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const ax = p[i * 2], ay = p[i * 2 + 1], dx = p[j * 2] - ax, dy = p[j * 2 + 1] - ay;
+    out.push(ax, ay);
+    const a = Math.atan2(dy, dx);
+    if (Math.abs(a - Math.round(a / step) * step) <= slack + 1e-9 || Math.hypot(dx, dy) < 1e-9) continue;
+    // The edge as so much along each of the two directions either side of it.
+    const lo = Math.floor(a / step) * step, hi = lo + step;
+    const lx = Math.cos(lo), ly = Math.sin(lo), hx = Math.cos(hi), hy = Math.sin(hi);
+    const det = lx * hy - ly * hx;
+    const s = (dx * hy - dy * hx) / det, t = (lx * dy - ly * dx) / det;
+    if (i % 2) out.push(ax + lx * s, ay + ly * s);
+    else out.push(ax + hx * t, ay + hy * t);
+  }
+  return out;
+}
+
+/** Chaikin's corner cutting on a closed ring: each edge keeps its middle, from `q` to `1 - q` of the way along. */
+function chaikin(p: number[], q: number): number[] {
+  const n = p.length / 2, out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const ax = p[i * 2], ay = p[i * 2 + 1], bx = p[j * 2], by = p[j * 2 + 1];
+    out.push(ax + (bx - ax) * q, ay + (by - ay) * q, ax + (bx - ax) * (1 - q), ay + (by - ay) * (1 - q));
+  }
+  return out;
+}
+
+/** A closed ring without the points where it runs straight on, or doubles on itself, which aren't corners. */
+function corners(q: number[]): number[] {
+  const n = q.length / 2, out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const h = (i + n - 1) % n, j = (i + 1) % n;
+    const ax = q[i * 2] - q[h * 2], ay = q[i * 2 + 1] - q[h * 2 + 1], bx = q[j * 2] - q[i * 2], by = q[j * 2 + 1] - q[i * 2 + 1];
+    const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if (la < 1e-9 || lb < 1e-9 || (Math.abs(ax * by - ay * bx) < 1e-3 * la * lb && ax * bx + ay * by > 0)) continue;
+    out.push(q[i * 2], q[i * 2 + 1]);
+  }
+  return out.length >= 6 ? out : q;
+}
+
+/** A closed ring with every corner rounded on an arc of radius `r`, smaller where its edges are too short to take it. */
+function fillet(q: number[], r: number): number[] {
+  const p = corners(q);
+  const n = p.length / 2, out: number[] = [];
+  // Each edge's length, so a corner takes at most half of either edge.
+  const len: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    len.push(Math.hypot(p[j * 2] - p[i * 2], p[j * 2 + 1] - p[i * 2 + 1]));
+  }
+  for (let i = 0; i < n; i++) {
+    const h = (i + n - 1) % n, j = (i + 1) % n;
+    const px = p[i * 2], py = p[i * 2 + 1];
+    if (len[h] < 1e-9 || len[i] < 1e-9) { out.push(px, py); continue; }
+    const ax = (p[h * 2] - px) / len[h], ay = (p[h * 2 + 1] - py) / len[h];
+    const bx = (p[j * 2] - px) / len[i], by = (p[j * 2 + 1] - py) / len[i];
+    // The angle between the two edges at the corner; nearly straight on, nothing to round.
+    const angle = Math.acos(Math.max(-1, Math.min(1, ax * bx + ay * by)));
+    if (angle > Math.PI - 0.02) { out.push(px, py); continue; }
+    const tan = Math.tan(angle / 2);
+    const t = Math.min(r / tan, len[h] / 2, len[i] / 2), rr = t * tan;
+    // The arc's centre on the bisector, and its ends where it meets each edge.
+    const mx = ax + bx, my = ay + by, ml = Math.hypot(mx, my);
+    const d = rr / Math.sin(angle / 2);
+    const cx = px + (mx / ml) * d, cy = py + (my / ml) * d;
+    const a0 = Math.atan2(py + ay * t - cy, px + ax * t - cx);
+    let sweep = Math.atan2(py + by * t - cy, px + bx * t - cx) - a0;
+    if (sweep > Math.PI) sweep -= 2 * Math.PI;
+    if (sweep < -Math.PI) sweep += 2 * Math.PI;
+    const steps = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 16)));
+    for (let s = 0; s <= steps; s++) {
+      const a = a0 + (sweep * s) / steps;
+      out.push(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+    }
   }
   return out;
 }

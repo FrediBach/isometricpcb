@@ -15,7 +15,7 @@ import { model } from './models';
 import { panelOrigin, trimToPanels } from './panels';
 import { Paper, type Test } from './raster';
 import { ringArea, pointInRing, strokeRings } from './geo';
-import { COPPER, LINEWORK, SHADOWS, SILK, layerPen, sunBearing, type LayerId } from './settings';
+import { COPPER, LINEWORK, POUR_UNLIMITED, SHADOWS, SILK, layerPen, sunBearing, type LayerId } from './settings';
 import type { Scene } from './scene';
 import { circle, newSolid, prism, segments, type Build, type Solid } from './solid';
 import { PART_KEYS } from './image-masks';
@@ -173,7 +173,9 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
     const keep = pourKeepOut(B, board, drops, pourClearance(cam, CLEARANCE));
     const spacing = cam.gap(POUR_MM);
     const on = local?.varies('pour') ? (x: number, y: number) => local.on('pour', x, y) : undefined;
-    const planes = pourPlanes(paper, plan, M.inner, keep, spacing, pourClearance(cam, CLEARANCE), target, on);
+    // Cuts halve a plane, so the largest leaves room for two of the smallest.
+    const style = { form: set.pourForm, round: set.pourRound, least: set.pourLeast, most: set.pourMost >= POUR_UNLIMITED ? Infinity : Math.max(set.pourMost, 2 * set.pourLeast) };
+    const planes = pourPlanes(paper, plan, M.inner, keep, spacing, pourClearance(cam, CLEARANCE), style, target, on);
     const band = (x: number, y: number) => bandAt(planes, x, y);
     const [along, across] = pourAngles(cam);
     // Even hatching across each plane, none under shadows; the darkest band crossed.

@@ -4,7 +4,7 @@ import { Key, SliderField } from './fields';
 
 type NumberSettingProps = { name: NumberKey; label: string; min: number; max: number; step: number; hint?: string };
 
-/** A slider bound to one numeric setting. Zoom runs on a log dial. */
+/** A slider bound to one numeric setting. Zoom and the pour's areas run on a log dial: give them 0 to 1000. */
 export function NumberSetting({ name, label, min, max, step, hint }: NumberSettingProps) {
   const { set, change } = useSettings();
   return (
@@ -14,9 +14,9 @@ export function NumberSetting({ name, label, min, max, step, hint }: NumberSetti
       max={max}
       step={step}
       hint={hint}
-      value={name === 'zoom' ? toSlider(set.zoom) : set[name]}
+      value={toSlider(name, set[name])}
       display={FORMAT[name](set[name])}
-      onChange={(v) => change(name, name === 'zoom' ? fromSlider(v) : v, true)}
+      onChange={(v) => change(name, fromSlider(name, v), true)}
     />
   );
 }

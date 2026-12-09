@@ -46,4 +46,4 @@ A drawing can be split over a set of sheets (`panelCols` × `panelRows`, `src/pa
 
 - Placement draws from `sequence(set.seed × k + c)` streams and `hash(x, y, set.seed, SALT)`. Each decision gets its own salt; grep before reusing one.
 - Never use `Math.random()` in drawing code. The UI may (Shuffle picks a new seed).
-- The layout is a function of the picture and the `LAYOUT` settings only. Pens and the layers never move a part; Detail, pen width and the pour switch retune the ground pour, since tuning measures the drawing they change, but place and route nothing differently.
+- The layout is a function of the picture and the `LAYOUT` settings only. Pens and the layers never move a part; Detail, pen width, the pour switch and the pour's shape retune the ground pour, since tuning measures the drawing they change, but place and route nothing differently.
