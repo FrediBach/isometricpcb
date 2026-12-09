@@ -839,6 +839,34 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     for (let k = held.length - 2; k >= 0; k -= 2) if (grid.owner[held[k]] === 0) grid.owner[held[k]] = held[k + 1];
     held.length = 0;
   };
+  /**
+   * The cells a free pad gets out to, its courtyard's margin opened: up to `most` cells of open
+   * board or its own net, four ways, each stamped in `seen`. None if the pad isn't free.
+   */
+  const seen = new Int32Array(grid.owner.length);
+  let stamp = 0;
+  const reach = (k: number, most: number): number[] => {
+    const c0 = cellOf(pads[k].x, pads[k].y);
+    if (used[k] || bound[k] || c0 < 0 || grid.owner[c0] <= 0 || grid.root(grid.owner[c0]) !== grid.root(pads[k].net)) return [];
+    const held: number[] = [];
+    unwall(k, held);
+    const net = grid.root(pads[k].net), got = padCells[k].slice();
+    stamp++;
+    for (const c of got) seen[c] = stamp;
+    for (let h = 0; h < got.length && got.length < most; h++)
+      for (const d of [1, -1, grid.W, -grid.W]) {
+        const f = got[h] + d;
+        if (f < 0 || f >= seen.length || seen[f] === stamp) continue;
+        const o = grid.owner[f];
+        if (o !== 0 && (o < 0 || grid.root(o) !== net)) continue;
+        seen[f] = stamp;
+        got.push(f);
+      }
+    rewall(held);
+    return got;
+  };
+  /** Whether a pad is free and gets out to open board. */
+  const free = (k: number, room = 40) => reach(k, room).length >= room;
   // Circuit motifs, wired before anything else claims their pins: what every real board has
   // round its processor, its regulators and its fast connectors. Parts in a motif are left out
   // of decoupling and the passives' links after; pads in `noTap` feed no supply rail.
@@ -853,8 +881,9 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   const HOSTS = new Set(['gull', 'qfn', 'bga', 'dip', 'zif']);
   const isLoad = (part: Part) => (part.kind === 'chip' && part.size[3] === CAP) || part.kind === 'disc' || part.kind === 'film';
   /**
-   * The pins of a side of `part`, the side whose way out faces (x, y) best, in order across the
-   * line from (x, y) to the part, a cell apart at least: on a coarse grid close pins share a cell.
+   * The free pins of a side of `part`, the side whose way out faces (x, y) best, in order across
+   * the line from (x, y) to the part, a cell apart at least: on a coarse grid close pins share a
+   * cell, and a pin whose neighbours took the cells before its toe gets out to nowhere.
    */
   const rowFacing = (part: Part, x: number, y: number): number[] => {
     const d = Math.hypot(x - part.x, y - part.y) || 1, ux = (x - part.x) / d, uy = (y - part.y) / d;
@@ -866,7 +895,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     if (!face) return [];
     const across = (k: number) => -pads[k].x * uy + pads[k].y * ux;
     const row: number[] = [];
-    for (const k of part.pads.filter((k) => pads[k].out?.[0] === face![0] && pads[k].out?.[1] === face![1] && pads[k].role === 'sig' && spare(k)).sort((u, v) => across(u) - across(v)))
+    for (const k of part.pads.filter((k) => pads[k].out?.[0] === face![0] && pads[k].out?.[1] === face![1] && pads[k].role === 'sig' && spare(k) && free(k, 10)).sort((u, v) => across(u) - across(v)))
       if (!row.length || Math.abs(across(k) - across(row[row.length - 1])) >= p - 1e-6) row.push(k);
     return row;
   };
@@ -1127,38 +1156,73 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     });
   }
 
-  // Spend a bounded search on distant signal pins before local fan-outs close their exits.
+  // Who talks to whom: the chips and connectors as a tree, as a real design's block diagram
+  // is. Chips of 40 pins and more are processors, the tree's hubs; where none stands within 35 mm
+  // the largest chip there stands in as its region's controller, and hubs join the nearest larger
+  // hub. Every other chip, connector or control talks to the nearest chip a step nearer its hub
+  // and not far off the way there: a connector to the interface chip beside it, a logic chip to
+  // the next of its chain. Long lines and buses between chips follow the tree. Salt 6179.
+  const nodes = parts.map((_, i) => i).filter((i) => isChip(parts[i]) && parts[i].pads.filter((k) => pads[k].role === 'sig').length >= 3);
+  const partDist = (u: number, v: number) => Math.hypot(parts[u].x - parts[v].x, parts[u].y - parts[v].y);
+  const isHub = new Uint8Array(parts.length);
+  const hubs: number[] = [];
+  for (const i of nodes.filter((i) => HOSTS.has(parts[i].kind) && !parts[i].face).sort((u, v) => parts[v].pads.length - parts[u].pads.length || hash(u, set.seed, 6179) - hash(v, set.seed, 6179))) {
+    if (parts[i].pads.length < 40 && hubs.some((h) => partDist(i, h) < 35)) continue;
+    isHub[i] = 1;
+    hubs.push(i);
+  }
+  /** The part each talks to, a step nearer its hub, and its hub: -1 for none. */
+  const upTo = new Int32Array(parts.length).fill(-1), hubOf = new Int32Array(parts.length).fill(-1);
+  const hubDist = new Float64Array(parts.length).fill(Infinity);
+  for (const i of nodes)
+    for (const h of hubs)
+      if (partDist(i, h) < hubDist[i]) [hubOf[i], hubDist[i]] = [h, partDist(i, h)];
+  hubs.forEach((h, n) => {
+    for (const g of hubs.slice(0, n)) if (upTo[h] < 0 || partDist(h, g) < partDist(h, upTo[h])) upTo[h] = g;
+  });
+  for (const i of nodes) {
+    if (isHub[i] || hubOf[i] < 0) continue;
+    upTo[i] = hubOf[i];
+    for (const j of nodes)
+      if (j !== i && HOSTS.has(parts[j].kind) && !parts[j].face && hubOf[j] === hubOf[i] && hubDist[j] < hubDist[i] - 3 && partDist(i, j) + hubDist[j] < 1.3 * hubDist[i] && partDist(i, j) < partDist(i, upTo[i])) upTo[i] = j;
+  }
+  const talks = (u: number, v: number) => upTo[u] === v || upTo[v] === u;
+  /** Whether two parts talk, or one is the other's hub. */
+  const kin = (u: number, v: number) => talks(u, v) || hubOf[u] === v || hubOf[v] === u;
+
+  // At high Routing, long lines along the tree: from each part to the one it talks to and
+  // straight to its hub, as a processor's buses reach every chip it serves, and from connectors
+  // and hubs to the main processor, the largest hub. The links nearest the length Routing asks
+  // for go first, each from the free pin of either part facing the other.
   if (set.routing > 4) {
     const strength = (set.routing - 4) / 8;
-    const span = 2 * Math.max(hw, hh);
-    const ports: number[] = [];
-    for (const part of parts) {
-      const signals = part.pads.filter(k => !used[k] && pads[k].role === 'sig' && grid.owner[padCells[k][0]] === pads[k].net);
-      if (signals.length) ports.push(signals[Math.floor(hash(signals[0], set.seed, 6741) * signals.length)]);
-    }
-    ports.sort((a, b) => hash(a, set.seed, 6743) - hash(b, set.seed, 6743));
-    const sample = ports.slice(0, 180);
-    const pairs = [];
-    const target = span * (0.22 + 0.55 * strength);
-    for (let i = 0; i < sample.length; i++)
-      for (let j = i + 1; j < sample.length; j++) {
-        const a = pads[sample[i]], b = pads[sample[j]];
-        const dx = b.x - a.x, dy = b.y - a.y;
-        const distance = Math.hypot(dx, dy);
-        if (distance < target * 0.55) continue;
-        if (a.out && dx * a.out[0] + dy * a.out[1] < 0) continue;
-        if (b.out && dx * b.out[0] + dy * b.out[1] > 0) continue;
-        pairs.push({ a: sample[i], b: sample[j], error: Math.abs(distance - target) });
+    const target = 2 * Math.max(hw, hh) * (0.22 + 0.55 * strength);
+    const links: { u: number; v: number; error: number }[] = [];
+    for (const u of nodes)
+      for (const v of new Set([upTo[u], hubOf[u], parts[u].face || isHub[u] ? hubs[0] ?? -1 : -1]))
+        if (v >= 0 && v !== u && partDist(u, v) > 8) links.push({ u, v, error: Math.abs(partDist(u, v) - target) });
+    links.sort((a, b) => a.error - b.error || a.u - b.u || a.v - b.v);
+    const pinToward = (u: number, v: number) => {
+      const to = parts[v], d = partDist(u, v), ux = (to.x - parts[u].x) / d, uy = (to.y - parts[u].y) / d;
+      let best = -1, bd = Infinity;
+      for (const k of parts[u].pads) {
+        const o = pads[k].out;
+        if (pads[k].role !== 'sig' || !spare(k) || (o && o[0] * ux + o[1] * uy < 0.3)) continue;
+        if (near(k, to.x, to.y) < bd) [best, bd] = [k, near(k, to.x, to.y)];
       }
-    pairs.sort((a, b) => a.error - b.error);
-    const tried = new Set<number>();
+      return best;
+    };
+    // A link is a line or a few, more at higher Routing (salt 6181).
     let attempts = 0;
-    for (const { a, b } of pairs) {
-      if (tried.has(a) || tried.has(b)) continue;
-      tried.add(a);
-      tried.add(b);
-      connect(a, b, sig, 12000);
-      if (++attempts >= Math.ceil(48 * strength)) break;
+    for (const { u, v } of links) {
+      const lines = 1 + Math.floor(hash(u, v, set.seed, 6181) * (1 + 2 * strength));
+      for (let n = 0; n < lines && attempts < Math.ceil(48 * strength); n++) {
+        const a = pinToward(u, v), b = pinToward(v, u);
+        if (a < 0 || b < 0) break;
+        attempts++;
+        if (!connect(a, b, sig, 6000 + (400 * partDist(u, v)) / p, false, 2)) break;
+      }
+      if (attempts >= Math.ceil(48 * strength)) break;
     }
   }
 
@@ -1241,34 +1305,6 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
    */
   const spreadBuses = () => {
     const { W } = grid;
-    /**
-     * The cells a free pad gets out to, its courtyard's margin opened: up to `most` cells of open
-     * board or its own net, four ways, each stamped in `seen`. None if the pad isn't free.
-     */
-    const seen = new Int32Array(grid.owner.length);
-    let stamp = 0;
-    const reach = (k: number, most: number): number[] => {
-      const c0 = cellOf(pads[k].x, pads[k].y);
-      if (used[k] || bound[k] || c0 < 0 || grid.owner[c0] <= 0 || grid.root(grid.owner[c0]) !== grid.root(pads[k].net)) return [];
-      const held: number[] = [];
-      unwall(k, held);
-      const net = grid.root(pads[k].net), got = padCells[k].slice();
-      stamp++;
-      for (const c of got) seen[c] = stamp;
-      for (let h = 0; h < got.length && got.length < most; h++)
-        for (const d of [1, -1, W, -W]) {
-          const f = got[h] + d;
-          if (f < 0 || f >= seen.length || seen[f] === stamp) continue;
-          const o = grid.owner[f];
-          if (o !== 0 && (o < 0 || grid.root(o) !== net)) continue;
-          seen[f] = stamp;
-          got.push(f);
-        }
-      rewall(held);
-      return got;
-    };
-    /** Whether a pad is free and gets out to open board. */
-    const free = (k: number) => reach(k, 40).length >= 40;
     /** The board a bus's source gets out to, stamped. */
     const area = new Int32Array(grid.owner.length);
     let areaMark = 0;
@@ -1297,10 +1333,11 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       };
 
       // Pads a line may end at: free signal pads in front of the side, none facing away, none further
-      // aside than ahead, whose way out joins the board the side gets out to.
+      // aside than ahead, whose way out joins the board the side gets out to; on another chip only
+      // if the two talk.
       const cands: number[] = [];
       pads.forEach((pad, k) => {
-        if (pad.part === pi || pad.role !== 'sig' || (pad.out && pad.out[0] * ux + pad.out[1] * uy > 0.3) || (!pad.out && isChip(parts[pad.part]))) return;
+        if (pad.part === pi || pad.role !== 'sig' || (pad.out && pad.out[0] * ux + pad.out[1] * uy > 0.3) || (isChip(parts[pad.part]) && (!pad.out || !kin(pi, pad.part)))) return;
         const da = A(k) - edgeA, q = Q(k);
         if (da < 4 || da > 40) return;
         const dq = q < q0 ? q0 - q : q > q1 ? q - q1 : 0;
@@ -1450,11 +1487,16 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     for (const pi of order) {
       const part = parts[pi];
       if (hash(pi, set.seed, 6907) >= busesAt(part.x, part.y)) continue;
+      // The sides facing the parts it talks to first, the rest in an order of its own.
       const turn = Math.floor(hash(pi, set.seed, 6909) * 4);
-      for (let t = 0; t < 4; t++) {
+      const facing = [0, 1, 2, 3].map((t) => {
         const d = ((turn + t) % 4) * 2;
-        if (spreadFrom(pi, DX[d], DY[d])) break;
-      }
+        let n = 0;
+        for (const j of nodes) if (j !== pi && kin(pi, j) && ((parts[j].x - part.x) * DX[d] + (parts[j].y - part.y) * DY[d]) > 0.7 * partDist(pi, j)) n++;
+        return { d, n, t };
+      });
+      facing.sort((u, v) => v.n - u.n || u.t - v.t);
+      for (const { d } of facing) if (spreadFrom(pi, DX[d], DY[d])) break;
     }
   };
 
@@ -1484,39 +1526,64 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   });
 
 
-  // Buses between facing sides of chips and connectors, pins in order so they never cross.
-  const chips =parts.map((part, i) => ({ part, i })).filter(({ part }) => isChip(part) && part.pads.some((k) => pads[k].out));
-  const pairs: { a: number; b: number; d: number }[] = [];
+  // Buses between facing sides of chips and connectors, pins in order so they never cross. Parts
+  // that talk in the tree go first, as if half as far apart, and then pairs with a hub in them; a
+  // hub takes a bus on each side, other parts three.
+  const chips = parts.map((part, i) => ({ part, i })).filter(({ part }) => isChip(part) && part.pads.some((k) => pads[k].out));
+  const pairs: { a: number; b: number; d: number; rank: number }[] = [];
   for (let x = 0; x < chips.length; x++)
     for (let y = x + 1; y < chips.length; y++) {
-      const A = chips[x].part, Bp = chips[y].part;
-      const d = Math.hypot(A.x - Bp.x, A.y - Bp.y);
-      if (d < 45) pairs.push({ a: chips[x].i, b: chips[y].i, d });
+      const a = chips[x].i, b = chips[y].i, d = partDist(a, b);
+      if (d < (kin(a, b) ? 45 : 25)) pairs.push({ a, b, d, rank: d * (talks(a, b) ? 0.5 : isHub[a] || isHub[b] ? 0.8 : 1) });
     }
-  pairs.sort((u, v) => u.d - v.d);
+  pairs.sort((u, v) => u.rank - v.rank);
   const busy = new Map<number, number>();
+  const room = (i: number) => (busy.get(i) ?? 0) < (isHub[i] ? 4 : 3);
   for (const { a, b, d } of pairs) {
-    if ((busy.get(a) ?? 0) >= 3 || (busy.get(b) ?? 0) >= 3) continue;
+    if (!room(a) || !room(b)) continue;
     const A = parts[a], Bp = parts[b];
     const ux = (Bp.x - A.x) / d, uy = (Bp.y - A.y) / d;
-    const facingPins = (part: Part, sx: number, sy: number) => part.pads.filter((k) => !used[k] && pads[k].role === 'sig' && pads[k].out && pads[k].out![0] * sx + pads[k].out![1] * sy > 0.6);
-    const pa = facingPins(A, ux, uy), pb = facingPins(Bp, -ux, -uy);
+    // Free signal pins of the one side of each part that faces the other best, a cell apart at
+    // least, in order across the line between the parts: a bus taking pins round a corner wraps it.
+    const across = (k: number) => -pads[k].x * uy + pads[k].y * ux;
+    const facingPins = (part: Part, to: Part, sx: number, sy: number) => {
+      const row = rowFacing(part, to.x, to.y);
+      return row.length && pads[row[0]].out![0] * sx + pads[row[0]].out![1] * sy > 0.6 ? row.sort((u, v) => across(u) - across(v)) : [];
+    };
+    const pa = facingPins(A, Bp, ux, uy), pb = facingPins(Bp, A, -ux, -uy);
     const n = Math.min(pa.length, pb.length, Math.round((2 + rnd() * 8) * amountAt((A.x + Bp.x) / 2, (A.y + Bp.y) / 2)));
     if (n < 1) continue;
-    // Pins in order across the line between the parts, from the middle of each row.
-    const across = (k: number) => -pads[k].x * uy + pads[k].y * ux;
-    const pick = (list: number[]) => {
-      const sorted = list.slice().sort((u, v) => across(u) - across(v));
+    // From the middle of each row.
+    const pick = (sorted: number[]) => {
       const start = Math.max(0, Math.floor((sorted.length - n) / 2));
       return sorted.slice(start, start + n);
     };
     const la = pick(pa), lb = pick(pb);
     let made = 0;
     const lines: number[] = [];
-    for (let k = 0; k < n; k++) {
+    // The middle line first, then outwards on either side in turn, each drawn hard to run beside
+    // the bus's lines already laid (on a pull field of the bus's own, added to the board's after),
+    // so the bus holds together as a ribbon instead of drifting apart line by line.
+    const bundle = grid.bundle, hug = n > 1 ? grid.hug.slice() : null;
+    if (hug) {
+      grid.bundle = 0.8;
+      grid.hug.fill(0);
+    }
+    const order: number[] = [];
+    for (let i = 0, m = (n - 1) >> 1; order.length < n; i++) for (const k of i ? [m + i, m - i] : [m]) if (k >= 0 && k < n) order.push(k);
+    for (const k of order) {
       const before = traces.length;
-      if (connect(la[k], lb[k])) made++;
+      // Each pin's margin opened for its line, as spreading buses do; a line may run at most twice the straight way.
+      const held: number[] = [];
+      unwall(la[k], held);
+      unwall(lb[k], held);
+      if (connect(la[k], lb[k], sig, Infinity, true, 2)) made++;
+      rewall(held);
       if (traces.length > before) lines.push(before);
+    }
+    if (hug) {
+      grid.bundle = bundle;
+      for (let c = 0; c < hug.length; c++) grid.hug[c] = bundle ? Math.max(hug[c], grid.hug[c]) : 0;
     }
     // Length tuning: the shorter lines of some buses meander to match the longest.
     if (lines.length >= 2 && hash(a, b, set.seed, 6421) < set.meanders) match(lines);

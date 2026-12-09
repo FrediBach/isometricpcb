@@ -147,7 +147,7 @@ test('classic through-hole lettering keeps pad connections visible at print size
   const tally = new Map<string, number[][]>();
   render(scene, undefined, tally);
   const mm = (tally.get('traces') ?? []).reduce((sum, line) => sum + polylineLength(line), 0);
-  expect(mm).toBeGreaterThan(5000);
+  expect(mm).toBeGreaterThan(4800);
   const { parts, pads, routingReport } = scene.board;
   const connected = new Set<number>();
   for (const [from, to] of routingReport!.completed) {

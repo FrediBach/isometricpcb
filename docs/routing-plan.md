@@ -62,13 +62,34 @@ Getting these through on 0.75–1 mm grids needed two fixes that help everything
 
 On the default lab pictures there are few motifs to wire: the wallpaper lays 4 differential pairs (of 14 tried), the astronaut 1, and each has a crystal or a stage at most. On a test board with two processors, three switching and two linear regulators and five connectors pinned, 1 of 2 crystals, 2 of 3 switching nodes and 5 of 8 stage capacitors are wired. Most failures are geometric: a pair's partner cut off by copper laid just before it, a crystal's way to its chip blocked by the decoupling capacitors beside it. Likeness held on all four lab pictures (astronaut 51.9, wallpaper 64.8, typographic art 65.6, logo 25.7); calibration moved zone tones by at most 0.02.
 
-## 6. Who talks to whom ☐
+## 6. Who talks to whom ✅
 
-Above 100% Routing, distant pin pairs are chosen at random to match a target length, so long traces run between unrelated chips. Give the board a topology instead: the processor as hub, connectors to the processor or an interface chip beside them, logic in chains. Facing-side buses should prefer pairs that include a processor.
+Above 400% Routing, distant pin pairs were chosen at random to match a target length, so long traces ran between unrelated chips; at any Routing, spreading buses ended on whatever free pads lay ahead, often on chips with nothing to say to theirs. The board now has a topology (salts 6179, 6181): a tree with processors as hubs, connectors to the interface chip beside them or the processor, logic in chains.
 
-## 7. Buses that stay together ☐
+- Hubs are chips of 40 pins and more. The lab boards have few: the wallpaper one BGA, the astronaut none, its 28-pin gulls being logic. So where no hub stands within 35 mm the largest chip there stands in as its region's controller; hubs join the nearest larger one.
+- Every other part talks to the nearest chip a step nearer its hub and not far off the way there. Only chips (gulls, QFNs, BGAs, DIPs, ZIFs) are links of a chain: switches, displays and connectors are leaves.
+- The long-line pass runs along the tree: each part to the one it talks to and to its hub, connectors and hubs to the main processor. Each link is one to three lines from the pins of either part facing the other; a search budget that grows with the link's length (as spreading buses have) got twice as many through as the old fixed one, and they may run at most twice the straight way.
+- Spreading buses leave first by the side facing the parts their chip talks to and end on another chip only if the two talk (passives are always fair game); otherwise the line goes down a via, as before.
+- Facing-side buses take parts that talk first, then pairs with a hub; pairs that don't talk are joined only within 25 mm.
 
-Buses between facing sides route line by line with ordinary Bundling and drift apart after a few millimetres. Route them as spreading buses are (the bus's own pull field, middle line first), or search once for a ribbon as wide as the bus and offset the lines from it, falling back to line by line.
+### Measured, step 6
+
+Against the router before this step, both on the recalibrated tones: long (15 mm and more) traces between chips and connectors, and how many of them join parts that talk in the tree, went on the wallpaper at 100% Routing from 45 (11 talking) to 30 (17), at 800% from 49 (14) to 40 (27); on the astronaut at 100% from 25 (7) to 8 (4), at 800% from 13 (0) to 18 (11). Spreading buses fell a little (wallpaper 30 → 27 at 100% and 27 → 20 at 800%, astronaut 12 → 13 and 9 → 7): fewer pads ahead are fair game, and a line with none goes down a via. Letting a bus end on any chip of the same hub won back 3 of the 7 and brought half the unrelated lines back, so it was left out. At 1,200% on the astronaut traces still reach well past 400%'s (the unit test asks for 1.2 times the longest). The classic through-hole lettering test board wires more drilled parts (203 → 222) but lays about 5% less trace ink, the random 170 mm lines gone, so its floor went from 5,000 to 4,800 mm. Likeness held before recalibrating (astronaut 51.9 → 52.0, wallpaper 64.8 → 65.0, typographic art 65.6 → 65.9, logo 25.7); calibration then moved zone tones by at most 0.012, which moved a few parts on some boards (the astronaut gained seven, and its likeness settled at 51.0).
+
+## 7. Buses that stay together ✅
+
+Buses between facing sides routed line by line with ordinary Bundling and drifted apart after a few millimetres. Measuring them showed a bigger problem first: on the wallpaper they wanted 1,651 lines and laid 58. Pins share cells on a coarse grid, so most lines started from a pin whose way out a neighbour's exit lane had taken, and found no way at all, even with no clearance and no rule on how to leave.
+
+- Each part gives the free pins of the one side facing the other best, a cell apart (`rowFacing`, as motifs and spreading buses pair pins); a side taken round a corner made buses wrap it. A pin is free only if it gets out to ten cells of open board (`free`, hoisted from spreading buses); forty, as spreading buses ask, left out pairs of chips facing each other across a pocket smaller than that.
+- Each pin's margin is opened for its line, and a line may run at most twice the straight way.
+- Lines are laid as spreading buses' are: the middle one first, then outwards on either side in turn, on a pull field of the bus's own lines at 80%. The searches stay unbudgeted: a budgeted search weights its heuristic by 1.4 and runs straight past the pull field (with a budget, the field made no difference at all).
+- A ribbon searched once and offset into lines was not needed: the buses between facing chips are short (5–25 mm), and the pull field keeps them a cell or two apart.
+
+Since crystals and differential pairs also pick their pins with `rowFacing`, they gain the free check too.
+
+### Measured, step 7
+
+Before recalibrating: on the wallpaper, buses between facing sides now want 287 lines and lay 164 (58 before); on the astronaut they lay 26 (9). Neighbouring lines of a bus run within 2.2 mm of each other over 95% of their length, the median gap 1.3 mm (87% without the pull field, measured before the free check). Differential pairs: 5 laid of 11 tried on the wallpaper (4 of 14 before), astronaut 2 of 2. Layout time held (about 2.2 s for the wallpaper). Likeness held against step 6 on the same tones (astronaut 51.0 → 50.9, wallpaper 64.9, typographic art 65.9, logo 25.7); calibration moved zone tones by at most 0.007.
 
 ## 8. A two-layer board ☐
 
@@ -77,7 +98,7 @@ A blocked connection is now dropped or detours far. On a two-layer board it woul
 ## Smaller
 
 - ✅ A detour limit: decoupling and passive links to chip pins (2.5 times the straight way and 2 mm), rail links and spreading bus lines (twice) are dropped and the pad goes down a via instead. The loops round chips came mostly from spreading buses' lines.
-- Most searches fail. Pins walled in by their own courtyard's blocked rim were one cause (fixed in step 4); on the wallpaper picture the buses between facing chips still try about 5,000 pad pairs for under 300 lines, and leftover pins try about 1,400 vias for under 100 fan-outs. Cheap checks before searching (is the pad's exit open, is the target's?) would save time and leave room for more effort where it counts.
+- Most searches fail. Pins walled in by their own courtyard's blocked rim were one cause (fixed in step 4), pins whose neighbours took the cells before their toe another: buses between facing sides and motifs now check that a pin gets out to open board (`free`) before searching from it (step 7). Leftover pins still try about 1,400 vias for under 100 fan-outs; the same check there would save time and leave room for more effort where it counts.
 
 - Budgeted searches weight the heuristic by 1.4, which gives paths that hug obstacles and correct late; nearer 1.0 gives cleaner shortest paths if the budget allows.
 - Cell costs step at the plan's 2.5 mm cell edges; blurring them may stop traces stepping along zone boundaries (not yet seen by eye).

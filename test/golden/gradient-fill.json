@@ -1,80 +1,80 @@
 {
   "counts": {
-    "parts": 343,
-    "pads": 1246,
-    "traces": 557,
-    "vias": 817
+    "parts": 333,
+    "pads": 1216,
+    "traces": 566,
+    "vias": 868
   },
   "pens": {
     "Shadows": {
-      "strokes": 4648,
-      "ink": 10270
+      "strokes": 4574,
+      "ink": 10060
     },
     "Copper": {
-      "strokes": 7825,
-      "ink": 53150
+      "strokes": 7733,
+      "ink": 54460
     },
     "Silkscreen": {
-      "strokes": 1287,
-      "ink": 4440
+      "strokes": 1233,
+      "ink": 4220
     },
     "Packages": {
-      "strokes": 1460,
-      "ink": 6510
+      "strokes": 1359,
+      "ink": 6210
     },
     "Linework": {
-      "strokes": 3113,
-      "ink": 16920
+      "strokes": 2976,
+      "ink": 16450
     }
   },
   "features": {
     "connectors": {
-      "strokes": 45,
-      "ink": 230
+      "strokes": 30,
+      "ink": 160
     },
     "designators": {
-      "strokes": 1101,
-      "ink": 3410
+      "strokes": 1077,
+      "ink": 3270
     },
     "heatsinks": {
       "strokes": 36,
       "ink": 1430
     },
     "leads": {
-      "strokes": 903,
-      "ink": 1500
+      "strokes": 812,
+      "ink": 1380
     },
     "pads": {
-      "strokes": 2939,
-      "ink": 7190
+      "strokes": 2903,
+      "ink": 7160
     },
     "parts": {
-      "strokes": 1959,
-      "ink": 10320
+      "strokes": 1929,
+      "ink": 10050
     },
     "pour": {
-      "strokes": 4338,
-      "ink": 39510
+      "strokes": 4282,
+      "ink": 41360
     },
     "shadeWalls": {
-      "strokes": 2522,
-      "ink": 4940
+      "strokes": 2498,
+      "ink": 4890
     },
     "shadows": {
-      "strokes": 2126,
-      "ink": 5330
+      "strokes": 2076,
+      "ink": 5170
     },
     "silkscreen": {
-      "strokes": 186,
-      "ink": 1030
+      "strokes": 156,
+      "ink": 950
     },
     "tops": {
-      "strokes": 1490,
-      "ink": 6600
+      "strokes": 1388,
+      "ink": 6300
     },
     "traces": {
       "strokes": 545,
-      "ink": 6430
+      "ink": 5920
     }
   }
 }
