@@ -144,7 +144,14 @@ export function ImageWell({ picture, rect, fit, focus, onFile, onFocus }: Props)
   const crop = useCrop(rect, pic, fit, focus, onFocus, () => frame.current?.clientWidth ?? 0);
   const choose = () => input.current?.click();
   // The sample is the photograph the labs use, served with the app, so even it is never fetched from elsewhere.
-  const sample = () => void fetch('/sample.png').then((r) => r.blob()).then((b) => onFile(new File([b], 'Astronaut.png', { type: 'image/png' })));
+  const sample = () =>
+    void fetch('/sample.png')
+      .then((r) => {
+        if (!r.ok) throw new Error(`Couldn't load the sample (${r.status}).`);
+        return r.blob();
+      })
+      .then((b) => onFile(new File([b], 'Astronaut.png', { type: 'image/png' })))
+      .catch((e: unknown) => console.error(e));
 
   function drop(e: DragEvent): void {
     e.preventDefault();

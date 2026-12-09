@@ -1242,6 +1242,8 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
           if (!path || pathLength(path) > 1.8 * straight + 2) return -1;
           const t0 = traces.length;
           layNecked(path, net, sig, r, neck(r), neck(r), [A.x, A.y], [Bp.x, Bp.y]);
+          // Every piece too short to keep: nothing was laid, so there is no line to pair with.
+          if (traces.length === t0) return -1;
           grid.join(net, to);
           used[a] = used[b] = 1;
           routingReport?.completed.push([a, b]);
@@ -1271,7 +1273,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
           const bundle = grid.bundle, hug = grid.hug.slice(), { W } = grid;
           grid.hug.fill(0);
           grid.bundle = 0.9;
-          for (const c of laid.get(first)!.path) {
+          for (const c of laid.get(first)?.path ?? []) {
             const i = c % W, j = (c - i) / W;
             for (let dj = -gap - 1; dj <= gap + 1; dj++)
               for (let di = -gap - 1; di <= gap + 1; di++) {
@@ -1284,7 +1286,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
           grid.bundle = bundle;
           if (second < 0) return false;
           const mains = [first, second];
-          for (const t of mains) grid.alongside(laid.get(t)!.path, 0);
+          for (const t of mains) grid.alongside(laid.get(t)?.path ?? [], 0);
           // The shorter line meanders by what it lacks, in small swings beside its partner.
           const [l0, l1] = mains.map((t) => lengthOf(traces[t].pts));
           if (Math.abs(l0 - l1) > 2 * p) meander(mains[l0 < l1 ? 0 : 1], Math.abs(l0 - l1), Math.max(1, Math.round(0.4 / p)));

@@ -310,7 +310,7 @@ export const DEFAULT_SETTINGS: Settings = {
   humanize: 0.19,
   sunAngle: 57,
   sunHeight: 56,
-  pens: [...PALETTES.find((p) => p.name === 'Newsprint')!.pens],
+  pens: [...(PALETTES.find((p) => p.name === 'Newsprint') ?? PALETTES[0]).pens],
 };
 
 /** Sheet millimetres per board millimetre. */
