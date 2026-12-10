@@ -239,8 +239,12 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   // Likeness lets parts spill less over the edges of their blocks.
   const needAt = (x: number, y: number) => 0.6 + 0.3 * (masks ? masks.at('likeness', x, y) : set.likeness);
 
-  /** `swap` lets a likelier type take the place of a part its rule turns away (by default in the fillers); `chosen` marks such a part, which rules no longer weigh. */
-  type PutOptions = { edge?: boolean; need?: number; pinned?: boolean; swap?: boolean; chosen?: boolean };
+  /**
+   * `swap` lets a likelier type take the place of a part its rule turns away (by default in the
+   * fillers); `chosen` marks such a part, which rules no longer weigh. `fixed` keeps the turn given,
+   * as along an edge, where a rule's turn would stand the part off the board.
+   */
+  type PutOptions = { edge?: boolean; need?: number; pinned?: boolean; swap?: boolean; chosen?: boolean; fixed?: boolean };
   /** Whether a part fits: a type that is on and its rule allows here, on the board, clear of others and enough on its zones. A pinned part (`pinned`) goes wherever there is room, whatever its type or size. */
   const fits = (s: Spec, x: number, y: number, rot: Part['rot'], allowed: number[] | null, opts: PutOptions = {}): Foot | null => {
     refused = null;
@@ -265,17 +269,24 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     }
     return f;
   };
-  /** A part in a size its type's rule allows here: itself, the nearest in size of its type, or null. Edge connectors are sized before they are placed, as their size sets where they stand. */
-  const sized = (s: Spec, x: number, y: number): Spec | null => (rules ? rules.sized(s, x, y) : s);
-  /** Put a part down if it `fits`, in a size its rule allows, or one of a likelier type in its place. */
-  const put = (s0: Spec, x: number, y: number, rot: Part['rot'], allowed: number[] | null, opts: PutOptions = {}): Part | null => {
-    const s = opts.pinned || opts.edge || opts.chosen ? s0 : sized(s0, x, y);
+  /**
+   * A part in a size its type's rule allows here: itself, the nearest in size of its type, or null.
+   * A pinned part keeps its own when no size is allowed: the pin asked for it. Edge connectors are
+   * sized before they are placed, as their size sets where they stand.
+   */
+  const sized = (s: Spec, x: number, y: number, pinned = false): Spec | null => (rules ? rules.sized(s, x, y) ?? (pinned ? s : null) : s);
+  /** The quarter turn a part takes here for its type's rule: `rot`, or a quarter turn on from it. */
+  const turned = (s: Spec, rot: Part['rot'], x: number, y: number): Part['rot'] => (rules ? rules.turned(s, rot, x, y, anchor ?? [x, y], readingTurn() as 0 | 1) : rot);
+  /** Put a part down if it `fits`, in a size and turn its rule allows, or one of a likelier type in its place. */
+  const put = (s0: Spec, x: number, y: number, rot0: Part['rot'], allowed: number[] | null, opts: PutOptions = {}): Part | null => {
+    const s = opts.edge || opts.chosen ? s0 : sized(s0, x, y, opts.pinned);
     if (!s) return null;
+    const rot = opts.edge || opts.fixed ? rot0 : turned(s, rot0, x, y);
     const f = fits(s, x, y, rot, allowed, opts);
     if (!f) {
       if (refused !== 'chance' || !rules || !(opts.swap ?? filling)) return null;
       for (const other of rules.swaps(s, x, y, kept)) {
-        const p = put(other, x, y, rot, allowed, { ...opts, chosen: true, swap: false });
+        const p = put(other, x, y, rot0, allowed, { ...opts, chosen: true, swap: false });
         if (p) return p;
       }
       return null;
@@ -364,17 +375,17 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     try {
       for (const side of sides) {
         const [nx, ny] = [[1, 0], [0, 1], [-1, 0], [0, -1]][side];
-        // Along a side, the part's length runs with the side.
-        const rot = (side % 2 ? 0 : 1) as Part['rot'];
+        // Along a side, the part's length runs with the side, unless its rule turns it.
+        anchor = [host.x + nx * host.cx, host.y + ny * host.cy];
+        const rot = turned(s, (side % 2 ? 0 : 1) as Part['rot'], host.x, host.y);
         const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
         const dist = (nx ? host.cx + cx : host.cy + cy) + gap;
         const span = (nx ? host.cy : host.cx) - (nx ? cy : cx);
-        // A rule's likelihood is drawn once for each side, wherever along it the part is tried.
-        anchor = [host.x + nx * dist + (nx ? 0 : slide), host.y + ny * dist + (ny ? 0 : slide)];
+        // A rule's likelihood and turn are drawn once for each side, wherever along it the part is tried.
         for (const t of [slide, -slide, span * 0.5, -span * 0.5, span, -span, 0]) {
           const x = host.x + nx * dist + (nx ? 0 : t), y = host.y + ny * dist + (ny ? 0 : t);
           // A part's company stays its own type: no likelier type takes its place.
-          const p = put(s, x, y, rot, allowed, { need: 0.3, swap: false });
+          const p = put(s, x, y, rot, allowed, { need: 0.3, swap: false, fixed: true });
           if (p) return p;
         }
       }
@@ -427,9 +438,12 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
    * A row of parts centred near (x, y), each `pitch` on from the last in reading order: the first
    * of `counts` (all of them, then fewer) that fits. Returns how many were put down.
    */
-  const putRow = (given: Spec[], x: number, y: number, reach: number, allowed: number[] | null, opts: PutOptions, counts = given.map((_, i) => given.length - i), rot: Part['rot'] = 0): number => {
-    const specs = opts.pinned ? given : given.map((s) => sized(s, x, y));
+  const putRow = (given: Spec[], x: number, y: number, reach: number, allowed: number[] | null, opts0: PutOptions, counts = given.map((_, i) => given.length - i), rot0: Part['rot'] = 0): number => {
+    const specs = given.map((s) => sized(s, x, y, opts0.pinned));
     if (!specs.every((s): s is Spec => !!s)) return 0;
+    // The row turns as one, as its first part's rule asks.
+    const rot = turned(specs[0], rot0, x, y);
+    const opts = { ...opts0, fixed: true };
     const [sx, sy] = readingStep();
     const f = footprint(specs[0].kind, specs[0].size);
     const pitch = Math.ceil((((sx !== 0) === (rot % 2 === 0) ? f.hl : f.hw) * 2 + 0.4) / GRID) * GRID;
@@ -588,7 +602,8 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
 
   /** A connector on the board's edge nearest its pin, opening outwards, sliding along the edge to find room. */
   const pinEdge = (pin: PlacedPin): boolean => {
-    const s = EDGE_PARTS[pin.kind];
+    const given = EDGE_PARTS[pin.kind];
+    const s = given && sized(given, pin.x, pin.y, true);
     if (!edge || !pin.out || !s) return false;
     const [nx, ny] = pin.out;
     const rot = (nx === 1 ? 0 : ny === 1 ? 1 : nx === -1 ? 2 : 3) as Part['rot'];
@@ -601,7 +616,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       if (s.kind === 'header') {
         // A pin header runs along the edge, a little in from it.
         const inward = reach - EDGE - f0.hw - 0.6;
-        if (put(s, snap(nx * inward + ax * c), snap(ny * inward + ay * c), (rot % 2 ? 0 : 1) as Part['rot'], null, { pinned: true })) return true;
+        if (put(s, snap(nx * inward + ax * c), snap(ny * inward + ay * c), (rot % 2 ? 0 : 1) as Part['rot'], null, { pinned: true, fixed: true })) return true;
         continue;
       }
       const inward = reach + (FLUSH.has(s.kind) ? -0.5 : 1) - f0.hl;
@@ -759,7 +774,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
           const along = f0.hl + 0.2;
           const c = t + along;
           const inward = e.reach - EDGE - f0.hw - 0.6;
-          placed = put(s, snap(e.normal[0] * inward + e.along[0] * c), snap(e.normal[1] * inward + e.along[1] * c), rot, null);
+          placed = put(s, snap(e.normal[0] * inward + e.along[0] * c), snap(e.normal[1] * inward + e.along[1] * c), rot, null, { fixed: true });
           if (placed) t = c + along + 3;
         } else {
           // Connectors stand out over the edge by a millimetre, their openings facing out.

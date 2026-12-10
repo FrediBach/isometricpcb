@@ -5,13 +5,20 @@
  * name and revision in its largest stretch of bare board. Lines are cut back from copper when
  * drawn. See docs/board-rules.md.
  */
-import { BARE, axes, type Part, type Plan, type Text } from './board';
+import { BARE, axes, boardOutline, type Board, type Part, type Text, type TitleArea } from './board';
+import type { Camera } from './camera';
+import { pointInRing } from './geo';
 import { to92Ring } from './footprints';
-import { measure } from './lettering';
+import { letter, measure } from './lettering';
 import { boardYear } from './markings';
-import type { ArtKeep } from './art';
 
-export type Silk = { silk: number[][]; text: Text[] };
+/** Clearance between the silkscreen and the board edge, mm. */
+export const SILK_EDGE = 0.4;
+
+type SilkBoard = Pick<Board, 'hw' | 'hh' | 'r' | 'plan' | 'parts' | 'art'>;
+
+/** The part outlines and designators, and the ground available for the board's title. */
+export type Silk = { silk: number[][]; text: Text[]; titleArea?: TitleArea };
 
 type Box = [number, number, number, number];
 const overlaps = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
@@ -28,9 +35,11 @@ function loop(cx: number, cy: number, r: number, n: number): number[] {
 
 /**
  * Outlines, designators and lettering for the placed parts. `designators` can say, by where a
- * part stands, whether it gets one. Lettering keeps off ground `art` keeps.
+ * part stands, whether it gets one. Lettering keeps clear of board art.
  */
-export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, name: string, seed: number, zoom: number, designators: boolean | ((x: number, y: number) => boolean), art?: ArtKeep): Silk {
+export function silkscreen(board: SilkBoard, cam: Camera, name: string, seed: number, designators: boolean | ((x: number, y: number) => boolean)): Silk {
+  const { hw, hh, parts } = board;
+  const art = board.art?.keep;
   const silk: number[][] = [];
   const text: Text[] = [];
   const rect = (x0: number, y0: number, x1: number, y1: number) => silk.push([x0, y0, x1, y0, x1, y1, x0, y1, x0, y0]);
@@ -151,7 +160,7 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
   // Designators where there's room beside their parts, never over a part or another designator.
   const taken: Box[] = parts.map((p) => [p.x - p.cx, p.y - p.cy, p.x + p.cx, p.y + p.cy]);
   if (designators) {
-    const h = Math.max(0.7, Math.min(1.4, 2.2 / zoom));
+    const h = Math.max(0.7, Math.min(1.4, 2.2 / cam.s));
     for (const p of parts) {
       if ((p.kind === 'tp' && h > 1) || (typeof designators === 'function' && !designators(p.x, p.y))) continue;
       const w = measure(p.ref, h, 0.3);
@@ -167,45 +176,79 @@ export function silkscreen(hw: number, hh: number, parts: Part[], plan: Plan, na
     }
   }
 
-  // The board's name in its biggest clear stretch of bare board, with a revision under it.
-  const spot = largestBare(plan, taken, art);
-  if (spot) {
-    const [x0, y0, x1, y1] = spot;
-    const title = name.toUpperCase();
-    const rev = `REV ${String.fromCharCode(65 + (seed % 5))} · ${boardYear(seed)}`;
-    const w = x1 - x0, hgt = y1 - y0;
-    const h = Math.min(hgt * 0.38, (w * 0.85) / Math.max(1, measure(title, 1, 0.8)), 6);
-    if (h >= 1.2) {
-      const cx = (x0 + x1) / 2;
-      const base = (y0 + y1) / 2 + h * 0.15;
-      text.push({ text: title, x: cx, y: base, dx: 1, dy: 0, h, align: 'center', title: true });
-      const small = Math.min(h * 0.45, (w * 0.8) / Math.max(1, measure(rev, 1, 0.3)));
-      if (small >= 0.7) text.push({ text: rev, x: cx, y: base - small * 1.9, dx: 1, dy: 0, h: small, align: 'center' });
-    }
-  }
-  return { silk, text };
+  const rev = `REV ${String.fromCharCode(65 + (seed % 5))} · ${boardYear(seed)}`;
+  const titleArea = name ? { ...titleGround(board, cam, taken), title: name.toUpperCase(), rev } : undefined;
+  return { silk, text, titleArea };
 }
 
 function plus(out: number[][], x: number, y: number, r: number): void {
   out.push([x - r, y, x + r, y], [x, y - r, x, y + r]);
 }
 
-/** The largest rectangle of bare board cells clear of every part and the artwork, in board mm, or null. */
-function largestBare(plan: Plan, taken: Box[], art?: ArtKeep): Box | null {
-  const { W, H, cell, x0, y0 } = plan;
+/** Bounds of the actual strokes at unit cap height, including accents and descenders. */
+function inkBounds(text: string): Box {
+  const b: Box = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const line of letter(text, 0, 0, { h: 1, align: 'center', track: 0.3 }))
+    for (let i = 0; i < line.length; i += 2) {
+      b[0] = Math.min(b[0], line[i]); b[2] = Math.max(b[2], line[i]);
+      b[1] = Math.min(b[1], line[i + 1]); b[3] = Math.max(b[3], line[i + 1]);
+    }
+  return b;
+}
+
+/** Free half-cells of the plan inside the board edge and one printable panel. */
+function titleGround(board: SilkBoard, cam: Camera, taken: Box[]) {
+  const { plan } = board;
+  // Half cells let the lettering use the clear side of a block crossed by a trace or a frame.
+  const { x0, y0 } = plan, cell = plan.cell / 2, W = plan.W * 2, H = plan.H * 2;
   const open = new Uint8Array(W * H);
+  const inset = SILK_EDGE + cam.nib / (2 * cam.s * cam.sa);
+  const inner = boardOutline(board.hw - inset, board.hh - inset, Math.max(0, board.r - inset));
+  const sxHalf = (Math.abs(cam.cb) + Math.abs(cam.sb)) * cell * cam.s / 2;
+  const syHalf = sxHalf * cam.sa;
+  const rim = cam.nib / 2;
   for (let j = 0; j < H; j++)
     for (let i = 0; i < W; i++) {
-      const k = j * W + i;
-      if (plan.zone[k] !== BARE || plan.weight[k] <= 0) continue;
-      const b: Box = [x0 + i * cell, y0 + j * cell, x0 + (i + 1) * cell, y0 + (j + 1) * cell];
-      if (!taken.some((t) => overlaps(t, b)) && !art?.hits(...b)) open[k] = 1;
+      const k = (j >> 1) * plan.W + (i >> 1);
+      if (plan.zone[k] !== BARE) continue;
+      const x = x0 + (i + 0.5) * cell, y = y0 + (j + 0.5) * cell;
+      // The corner farthest from the centre decides for the whole cell on a rounded board.
+      if (!pointInRing(Math.abs(x) + cell / 2, Math.abs(y) + cell / 2, inner)) continue;
+      const sx = cam.sx(x, y), sy = cam.sy(x, y, 0);
+      if (!cam.panels.some(([l, t, r, b]) => sx - sxHalf >= l + rim && sx + sxHalf <= r - rim && sy - syHalf >= t + rim && sy + syHalf <= b - rim)) continue;
+      if (!board.art?.keep.hits(x - cell / 2, y - cell / 2, x + cell / 2, y + cell / 2)) open[j * W + i] = 1;
     }
-  // Largest rectangle in a histogram, row by row, preferring wide ones as lettering is.
+
+  for (const [l, b, r, t] of taken) {
+    const first = Math.max(0, Math.floor((l - x0) / cell)), end = Math.min(W, Math.ceil((r - x0) / cell));
+    if (first >= end) continue;
+    for (let j = Math.max(0, Math.floor((b - y0) / cell)); j < Math.min(H, Math.ceil((t - y0) / cell)); j++)
+      open.fill(0, j * W + first, j * W + end);
+  }
+  return { open, W, H, cell, x0, y0 };
+}
+
+/** Fit the two lines together in a clear patch wholly on the board and on one sheet. */
+export function boardTitle(area: TitleArea, cam: Camera, clear: (left: number, top: number, right: number, bottom: number) => boolean): Text[] {
+  const { title, rev, open, W, H, cell, x0, y0 } = area;
+  const t = inkBounds(title), r = inkBounds(rev);
+  if (!Number.isFinite(t[0])) return [];
+  const small = 0.45, gap = 0.4;
+  const width = Math.max(t[2] - t[0], (r[2] - r[0]) * small);
+  const height = t[3] - t[1] + gap + (r[3] - r[1]) * small;
+  const sxHalf = (Math.abs(cam.cb) + Math.abs(cam.sb)) * cam.s * cell / 2;
+  const syHalf = sxHalf * cam.sa;
+  // Each rectangle of open cells competes on the size of lettering it can hold.
   const heights = new Int32Array(W);
-  let best: Box | null = null, bestScore = 0;
+  let best: Box | null = null, bestScore = 0, bestArea = 0;
   for (let j = 0; j < H; j++) {
-    for (let i = 0; i < W; i++) heights[i] = open[j * W + i] ? heights[i] + 1 : 0;
+    const y = y0 + (j + 0.5) * cell;
+    for (let i = 0; i < W; i++) {
+      if (!open[j * W + i]) { heights[i] = 0; continue; }
+      const x = x0 + (i + 0.5) * cell;
+      const sx = cam.sx(x, y), sy = cam.sy(x, y, 0);
+      heights[i] = clear(sx - sxHalf, sy - syHalf, sx + sxHalf, sy + syHalf) ? heights[i] + 1 : 0;
+    }
     const stack: number[] = [];
     for (let i = 0; i <= W; i++) {
       const hgt = i < W ? heights[i] : 0;
@@ -214,9 +257,9 @@ function largestBare(plan: Plan, taken: Box[], art?: ArtKeep): Box | null {
         const h = heights[top];
         const left = stack.length ? stack[stack.length - 1] + 1 : 0;
         const w = i - left;
-        // Lettering wants a strip about four times as wide as it is tall.
-        const score = Math.min(w, h * 4) * Math.min(h, w / 4);
-        if (h > 0 && score > bestScore) {
+        const score = Math.min(w * cell / width, h * cell / height);
+        if (h > 0 && (score > bestScore || (score === bestScore && w * h > bestArea))) {
+          bestArea = w * h;
           bestScore = score;
           best = [x0 + left * cell, y0 + (j - h + 1) * cell, x0 + (left + w) * cell, y0 + (j + 1) * cell];
         }
@@ -224,5 +267,18 @@ function largestBare(plan: Plan, taken: Box[], art?: ArtKeep): Box | null {
       stack.push(i);
     }
   }
-  return best && (best[2] - best[0]) * (best[3] - best[1]) > 60 ? best : null;
+  if (!best) return [];
+  const h = Math.min(6, bestScore * 0.8);
+  if (h < 1.2) return [];
+  const dir = cam.cb < 0 ? -1 : 1;
+  const cx = (best[0] + best[2]) / 2, cy = (best[1] + best[3]) / 2;
+  const withRev = h * small >= 0.7;
+  const top = cy + dir * h * (withRev ? height : t[3] - t[1]) / 2;
+  const line = (text: string, bounds: Box, size: number, inkTop: number): Text => ({
+    text, h: size, dx: dir, dy: 0, align: 'center',
+    x: cx - dir * size * (bounds[0] + bounds[2]) / 2, y: inkTop + dir * size * bounds[1],
+  });
+  const lines: Text[] = [{ ...line(title, t, h, top), title: true }];
+  if (withRev) lines.push(line(rev, r, h * small, top - dir * h * (t[3] - t[1] + gap)));
+  return lines;
 }

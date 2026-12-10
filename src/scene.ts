@@ -214,8 +214,8 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
       art?.keep
     );
     const designate = field?.varies('designators') ? (x: number, y: number) => field.on('designators', x, y) : set.designators;
-    const silk = silkscreen(hw, hh, placed.parts, plan, boardName(set), set.seed, set.zoom, designate, art?.keep);
-    return { ...base, ...placed, ...routed, pour: [], ...silk };
+    const board = { ...base, ...placed, ...routed };
+    return { ...board, pour: [], ...silkscreen(board, cam, boardName(set), set.seed, designate) };
   };
 
   note('Placing and routing');

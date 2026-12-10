@@ -1,5 +1,6 @@
 import { useId } from 'react';
-import { Trash2Icon } from 'lucide-react';
+import { RotateCcwIcon, Trash2Icon } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { EXOTIC_TYPE_IDS, PART_TYPE_IDS } from '../part-types';
@@ -10,6 +11,7 @@ const ICON_BUTTON = 'grid size-7 shrink-0 place-items-center rounded-md text-mut
 
 const likelihood = (v: number) => (v === 0 ? 'Never' : `${Math.round(v * 100)}%`);
 const size = (v: number, end: boolean) => (end ? 'No limit' : `${v.toFixed(1)} mm`);
+const orientation = (v: number | undefined) => (v === undefined ? 'As laid out' : v === 0 ? 'All vertical' : v === 1 ? 'All horizontal' : `${Math.round(v * 100)}% horizontal`);
 
 type Props = {
   rules: readonly PartRule[];
@@ -59,7 +61,7 @@ export function RulePanel({ rules, onChange, start = neutralRule, idle }: Props)
 
 type CardProps = { rule: PartRule; note?: string; update: (r: PartRule, fromSlider?: boolean) => void; onRemove: () => void };
 
-/** One type's rule: how likely its parts are, and the sizes they may be. */
+/** One type's rule: how likely its parts are, the sizes they may be and which way they lie. */
 function RuleCard({ rule, note, update, onRemove }: CardProps) {
   const [lo, hi] = SIZE_RANGE[rule.type];
   const name = typeName(rule.type);
@@ -75,24 +77,49 @@ function RuleCard({ rule, note, update, onRemove }: CardProps) {
       <Dial label="Likelihood" value={rule.chance} min={0} max={CHANCE_MAX} step={0.05} display={likelihood(rule.chance)} onChange={(chance) => update({ ...rule, chance }, true)} />
       <Dial label="Smallest" value={rule.least} min={lo} max={hi} step={0.5} display={size(rule.least, rule.least <= lo)} onChange={(least) => update({ ...rule, least, most: Math.max(rule.most, least) }, true)} />
       <Dial label="Largest" value={rule.most} min={lo} max={hi} step={0.5} display={size(rule.most, rule.most >= hi)} onChange={(most) => update({ ...rule, most, least: Math.min(rule.least, most) }, true)} />
+      <Dial
+        label="Orientation"
+        value={rule.turn ?? 0.5}
+        min={0}
+        max={1}
+        step={0.05}
+        display={orientation(rule.turn)}
+        inherited={rule.turn === undefined}
+        onReset={
+          rule.turn === undefined
+            ? undefined
+            : () => {
+                const { turn: _turn, ...rest } = rule;
+                update(rest);
+              }
+        }
+        onChange={(turn) => update({ ...rule, turn }, true)}
+      />
     </div>
   );
 }
 
-type DialProps = { label: string; value: number; min: number; max: number; step: number; display: string; onChange: (v: number) => void };
+type DialProps = { label: string; value: number; min: number; max: number; step: number; display: string; inherited?: boolean; onReset?: () => void; onChange: (v: number) => void };
 
-/** A slider in a rule's card, its readout on the same line. */
-function Dial({ label, value, min, max, step, display, onChange }: DialProps) {
+/** A slider in a rule's card, its readout on the same line; grey while it leaves the layout be, with a key to go back to that. */
+function Dial({ label, value, min, max, step, display, inherited = false, onReset, onChange }: DialProps) {
   const id = useId();
   return (
     <div className="mb-2">
       <div className="flex items-baseline justify-between gap-2">
-        <span id={id} className="text-[13px]">
+        <span id={id} className={cn('text-[13px]', inherited && 'text-muted-foreground')}>
           {label}
         </span>
-        <output className="readout text-foreground">{display}</output>
+        <span className="flex shrink-0 items-baseline gap-1.5">
+          {onReset && (
+            <button type="button" onClick={onReset} className="self-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50" aria-label={`${label}: as laid out`} title="Turn parts as the layout would">
+              <RotateCcwIcon aria-hidden className="size-3" />
+            </button>
+          )}
+          <output className={cn('readout', inherited ? 'text-muted-foreground' : 'text-foreground')}>{display}</output>
+        </span>
       </div>
-      <Slider className="mt-0.5" aria-labelledby={id} value={[value]} min={min} max={max} step={step} onValueChange={([v]) => onChange(v)} />
+      <Slider className={cn('mt-0.5', inherited && 'opacity-60')} aria-labelledby={id} value={[value]} min={min} max={max} step={step} onValueChange={([v]) => onChange(v)} />
     </div>
   );
 }

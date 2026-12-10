@@ -87,6 +87,9 @@ export type Hole = { x: number; y: number; r: number; ring: number };
 /** Lettering on the silkscreen: baseline start, direction and cap height, mm. */
 export type Text = { text: string; x: number; y: number; dx: number; dy: number; h: number; align: 'left' | 'center' | 'right'; title?: boolean };
 
+/** Bare board cells available for a title, before the drawing masks and depth hide any of them. */
+export type TitleArea = Pick<Plan, 'x0' | 'y0' | 'cell' | 'W' | 'H'> & { open: Uint8Array; title: string; rev: string };
+
 export type Board = {
   /** Half the board's length and width, mm. */
   hw: number;
@@ -110,6 +113,7 @@ export type Board = {
   pour: number[][];
   silk: number[][];
   text: Text[];
+  titleArea?: TitleArea;
   /** What became of each pin in the layout. */
   pins?: PinOutcomes;
   /** Graphics laid in the copper or silkscreen, which nothing is wired to and everything keeps clear of. */

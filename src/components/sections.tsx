@@ -334,7 +334,7 @@ export function PartsSection() {
       <Hint className="mt-2 mb-0">Off until switched on. Each type switched on puts a few of its parts where the picture suits them. Pins place them either way.</Hint>
       <Caption className="mt-4">Component rules</Caption>
       <RulePanel rules={set.partRules} onChange={(rules, fromSlider) => change('partRules', rules, fromSlider)} idle={idle} />
-      <Hint className="mt-2 mb-0">Pick a type of component to make it more or less likely and to set the smallest and largest of its parts, measured along the longer side with the pads. Parts outside the sizes are swapped for the nearest size that is allowed. Masks can set rules of their own. Pinned parts follow none.</Hint>
+      <Hint className="mt-2 mb-0">Pick a type of component to make it more or less likely and to set the smallest and largest of its parts, measured along the longer side with the pads. Parts outside the sizes are swapped for the nearest size that is allowed. Orientation lays the type’s parts across the sheet or up it, or mixes the two. Masks can set rules of their own. Pins follow a rule’s sizes and orientation, but always put their part down.</Hint>
     </FoldingSection>
   );
 }

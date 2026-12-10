@@ -316,7 +316,9 @@ export class MaskField {
       if (c < 0) c = this.cell(x, y);
       const k = w[c];
       if (k <= 0) continue;
-      out = { chance: out.chance + k * (r.chance - out.chance), least: out.least + k * (r.least - out.least), most: out.most + k * (r.most - out.most) };
+      // A turn mixes like the others where both set one; where only one does, the nearer side of the feather wins.
+      const turn = r.turn === undefined ? out.turn : out.turn === undefined ? (k >= 0.5 ? r.turn : undefined) : out.turn + k * (r.turn - out.turn);
+      out = { chance: out.chance + k * (r.chance - out.chance), least: out.least + k * (r.least - out.least), most: out.most + k * (r.most - out.most), ...(turn === undefined ? {} : { turn }) };
     }
     return out;
   }

@@ -7,7 +7,10 @@
  * Size is the longer side of a part's footprint with its pads, in board mm, as the part mix
  * measures it. A part outside its type's sizes is swapped for the nearest in size of the type's
  * catalogue that is inside them; a type made less likely is left out now and then; a type made
- * more likely takes the place of others' parts in the fillers.
+ * more likely takes the place of others' parts in the fillers. A rule can also turn a type's parts
+ * to lie along the sheet or stand up it, or a mix of the two.
+ *
+ * Pins follow a rule's sizes and turn, but not its likelihood: a pin asks for its part.
  */
 import { AXIALS, CHIPS, GULLS, BEAD, CAP, LED, RES, footprint } from './footprints';
 import { EXOTIC_TYPE_IDS, EXOTIC_TYPES, PART_TYPE_IDS, PART_TYPES, partType, type ExoticTypeId, type PartTypeId } from './part-types';
@@ -26,8 +29,12 @@ export const typeName = (t: ComponentTypeId) => (isExotic(t) ? EXOTIC_TYPES[t] :
 /** A part to put down: its kind, its size and, for those that can wear one, a heat sink. */
 export type PartSpec = { kind: string; size: number[]; sink?: boolean };
 
-/** What a rule sets: likelihood against the usual 1, and the smallest and largest size, mm. */
-export type RuleValues = { chance: number; least: number; most: number };
+/**
+ * What a rule sets: likelihood against the usual 1, the smallest and largest size, mm, and the
+ * share of its parts that lie with their length across the sheet (horizontal) rather than up it
+ * (vertical), 0 to 1; without `turn` they are turned as the layout would.
+ */
+export type RuleValues = { chance: number; least: number; most: number; turn?: number };
 /** A rule for one type of component. At the ends of the type's `SIZE_RANGE` a size is no limit. */
 export type PartRule = RuleValues & { type: ComponentTypeId };
 
@@ -36,6 +43,8 @@ export const CHANCE_MAX = 4;
 
 /** Salt for whether a type made less likely is left out at a site. */
 const CHANCE_SALT = 7411;
+/** Salt for whether a part of a mixed turn lies across the sheet or up it. */
+const TURN_SALT = 7433;
 /** Salt for which favoured type takes another's place. */
 const SWAP_SALT = 7417;
 /** How many of the favoured type's sizes a site tries before it gives up. */
@@ -115,7 +124,7 @@ export const SIZE_RANGE = Object.fromEntries(
 export const neutralRule = (type: ComponentTypeId): PartRule => ({ type, chance: 1, least: SIZE_RANGE[type][0], most: SIZE_RANGE[type][1] });
 
 /** Whether a rule changes anything. */
-export const isNeutral = (r: PartRule) => r.chance === 1 && r.least <= SIZE_RANGE[r.type][0] && r.most >= SIZE_RANGE[r.type][1];
+export const isNeutral = (r: PartRule) => r.chance === 1 && r.turn === undefined && r.least <= SIZE_RANGE[r.type][0] && r.most >= SIZE_RANGE[r.type][1];
 
 /** The sizes a rule allows, with the ends of the type's range as no limit. */
 function limits(t: ComponentTypeId, r: RuleValues): [number, number] {
@@ -131,13 +140,13 @@ export function validRules(raw: unknown): PartRule[] {
   const out: PartRule[] = [];
   for (const r of raw) {
     if (!r || typeof r !== 'object') continue;
-    const { type, chance, least, most } = r as Record<string, unknown>;
+    const { type, chance, least, most, turn } = r as Record<string, unknown>;
     if (!COMPONENT_TYPE_IDS.includes(type as ComponentTypeId) || out.some((o) => o.type === type)) continue;
     const t = type as ComponentTypeId;
     const [lo, hi] = SIZE_RANGE[t];
     const l = finite(least) ? Math.max(lo, Math.min(hi, least)) : lo;
     const m = finite(most) ? Math.max(lo, Math.min(hi, most)) : hi;
-    out.push({ type: t, chance: finite(chance) ? Math.max(0, Math.min(CHANCE_MAX, chance)) : 1, least: Math.min(l, m), most: Math.max(l, m) });
+    out.push({ type: t, chance: finite(chance) ? Math.max(0, Math.min(CHANCE_MAX, chance)) : 1, least: Math.min(l, m), most: Math.max(l, m), ...(finite(turn) ? { turn: Math.max(0, Math.min(1, turn)) } : {}) });
   }
   return out;
 }
@@ -231,6 +240,20 @@ export class PartRules {
     if (p >= 1) return null;
     if (p <= 0) return 'chance';
     return hash(Math.round(anchor[0] * 100), Math.round(anchor[1] * 100), COMPONENT_TYPE_IDS.indexOf(t), this.seed, CHANCE_SALT) < p ? null : 'chance';
+  }
+
+  /**
+   * The quarter turn a part takes at (x, y) for its type's rule, from the `rot` the layout chose:
+   * that one when it already lies the way the rule asks, or the next. `across` is the quarter turn
+   * that lays a part's length across the sheet. A mixed turn is drawn once at `anchor`.
+   */
+  turned<R extends number>(s: PartSpec, rot: R, x: number, y: number, anchor: readonly [number, number], across: 0 | 1): R {
+    const t = partType(s.kind, s.size);
+    const turn = t ? this.at(t, x, y)?.turn : undefined;
+    if (!t || turn === undefined) return rot;
+    const lies = turn >= 1 || (turn > 0 && hash(Math.round(anchor[0] * 100), Math.round(anchor[1] * 100), COMPONENT_TYPE_IDS.indexOf(t), this.seed, TURN_SALT) < turn);
+    const want = lies ? across : 1 - across;
+    return (rot % 2 === want ? rot : (rot + 1) % 4) as R;
   }
 
   /** Whether a part may not stand at a position at all: its size outside its type's, or its type ruled out there. */

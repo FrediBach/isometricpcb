@@ -8,6 +8,7 @@ import type { StageProgress } from './app/stages';
 import { ImageHatching } from './image-hatching';
 import { ImageSpace } from './image-space';
 import { humanize } from './humanize';
+import { boardTitle, SILK_EDGE } from './silk';
 import { letter } from './lettering';
 import { LOD, shows } from './lod';
 import { frame, marginalia } from './marginalia';
@@ -33,8 +34,6 @@ const CLEARANCE = 0.35;
 /** Spacing of the pour's hatching, and of the shadows', mm on paper. */
 const POUR_MM = 1.05;
 const SHADOW_MM = 0.95;
-/** How far the silkscreen keeps in from the board's edge, mm. */
-const SILK_EDGE = 0.4;
 /** Spacing of the hatching that fills board art, as solid copper or ink, mm on paper. */
 const ART_MM = 0.5;
 
@@ -49,8 +48,10 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
   // Settings masks vary: over the board, and over the sheet for what is read off the picture.
   const local = scene.masks?.board;
   const sheetMasks = scene.masks?.sheet;
+  const silkMask = local?.varies('silkscreen') ? local : undefined;
+  const pourMask = local?.varies('pour') ? local : undefined;
   /** Whether a switch is on at a board position, as the masks have it there. */
-  const switchAt = (key: 'pour' | 'silkscreen', x: number, y: number) => (local?.varies(key) ? local.on(key, x, y) : set[key]);
+  const silkAt = (x: number, y: number) => silkMask?.on('silkscreen', x, y) ?? set.silkscreen;
   const anywhere = (key: 'pour' | 'silkscreen') => (local?.varies(key) ? local.peak(key) >= 0.5 : set[key]);
   const paper = cam.panels.length === 1 ? new Paper(cam) : new Paper(cam, Math.min(PAPER_PIXELS * cam.panels.length, PAPER_PIXELS_MAX));
   paper.tally = tally;
@@ -172,7 +173,7 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
     // The pour's own keep-out: the copper's clearance with round corners, opened out where it would close up on paper.
     const keep = pourKeepOut(B, board, drops, pourClearance(cam, CLEARANCE));
     const spacing = cam.gap(POUR_MM);
-    const on = local?.varies('pour') ? (x: number, y: number) => local.on('pour', x, y) : undefined;
+    const on = pourMask ? (x: number, y: number) => pourMask.on('pour', x, y) : undefined;
     // Cuts halve a plane, so the largest leaves room for two of the smallest.
     const style = { form: set.pourForm, round: set.pourRound, least: set.pourLeast, most: set.pourMost >= POUR_UNLIMITED ? Infinity : Math.max(set.pourMost, 2 * set.pourLeast) };
     const planes = pourPlanes(paper, plan, M.inner, keep, spacing, pourClearance(cam, CLEARANCE), style, target, on);
@@ -211,19 +212,35 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
   if (anywhere('silkscreen')) withPen('silkscreen', () => {
     const test: Test = (x, y, d) => !paper.on(M.clear, x, y) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
     for (const l of board.silk) {
-      if (!switchAt('silkscreen', l[0], l[1])) continue;
+      if (!silkAt(l[0], l[1])) continue;
       const big = Math.max(...l.filter((_, i) => i % 2 === 0)) - Math.min(...l.filter((_, i) => i % 2 === 0)) + Math.max(...l.filter((_, i) => i % 2 === 1)) - Math.min(...l.filter((_, i) => i % 2 === 1));
       if (!shows(cam, LOD.outline, big / 2)) continue;
       paper.line3(SILK, flat(l), test);
     }
   });
+  const cutoffs = sheetMasks?.field('imageHighlight');
+  const space = cutoffs || set.imagePreserveSpace ? new ImageSpace(target, cutoffs ?? set.imageHighlight, set.penWidth) : undefined;
   // Whether the board letters its own name, so the margin notes needn't repeat it.
   let titled = false;
   if (anywhere('silkscreen')) withPen('designators', () => {
     const test: Test = (x, y, d) => !paper.on(M.copper, x, y) && !(art && paper.on(art.mask, x, y)) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
+    const title = board.titleArea && boardTitle(board.titleArea, cam, (l, t, r, b) => {
+      if (space && !space.keepsBox(l, t, r, b)) return false;
+      if (silkMask && !silkMask.on('silkscreen', ...cam.ground((l + r) / 2, (t + b) / 2))) return false;
+      // Every pixel under this patch must be clear of copper and visible past the parts in front.
+      const first = paper.index(l, t), last = paper.index(r, b);
+      const width = last % paper.W - first % paper.W;
+      for (let row = first; row <= last; row += paper.W) {
+        const sy = paper.y0 + (Math.floor(row / paper.W) + 0.5) / paper.ppm;
+        const depth = cam.groundDepth(sy);
+        for (let p = row; p <= row + width; p++)
+          if (M.clear[p] || paper.z[p] < depth) return false;
+      }
+      return true;
+    });
     paper.fine(() => {
-      for (const t of board.text) {
-        if (!switchAt('silkscreen', t.x, t.y)) continue;
+      for (const t of title ? [...board.text, ...title] : board.text) {
+        if (!silkAt(t.x, t.y)) continue;
         if (!shows(cam, LOD.designator, t.h)) continue;
         if (t.title) titled = true;
         for (const l of lettered(B, t)) paper.line3(SILK, l, test);
@@ -251,8 +268,6 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
   for (const s of solids) if (s.layer !== 'board') drawSolid(s);
   paper.layer = '';
 
-  const cutoffs = sheetMasks?.field('imageHighlight');
-  const space = cutoffs || set.imagePreserveSpace ? new ImageSpace(target, cutoffs ?? set.imageHighlight, set.penWidth) : undefined;
   space?.trim(paper.pens, tally);
   for (const s of solids) if (s.layer === 'board') drawSolid(s);
   if (board.edge) withPen('board', () => {

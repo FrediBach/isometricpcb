@@ -47,6 +47,8 @@ export function assemble(
   rules?: PartRules
 ): Assembly[] {
   const groups: Assembly[] = [];
+  // The quarter turn that lays a part's length across the sheet, as the placer reads it.
+  const across: 0 | 1 = Math.abs(cam.cb) >= Math.abs(cam.sb) ? 0 : 1;
   const accepts = partMix(set);
   const kept = partTypes(set.partsOff);
   if (!set.routing) return groups;
@@ -121,9 +123,9 @@ export function assemble(
         py = ty(s.x, s.y),
         rr = turn(s.rot + rot);
       if (kept && !kept(s.kind, s.size)) return false;
-      // A recipe needs its own parts: one a rule turns away, by size or likelihood, turns the
-      // recipe away. Likelihood is drawn once where the recipe would stand.
-      if (rules?.refuses(s, px, py, [x, y])) return false;
+      // A recipe needs its own parts: one a rule turns away, by size, likelihood or turn, turns
+      // the recipe away, and another of its turns is tried. Each is drawn once where the recipe would stand.
+      if (rules && (rules.refuses(s, px, py, [x, y]) || rules.turned(s, rr, px, py, [x, y], across) !== rr)) return false;
       const f = footprint(s.kind, s.size),
         cx = rr % 2 ? f.hw : f.hl,
         cy = rr % 2 ? f.hl : f.hw;

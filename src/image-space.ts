@@ -52,6 +52,11 @@ export class ImageSpace {
     return this.area(x, y, x, y) === 'ink';
   }
 
+  /** Whether the pen can use the whole sheet rectangle, including its boundary. */
+  keepsBox(left: number, top: number, right: number, bottom: number): boolean {
+    return this.area(left, top, right, bottom) === 'ink';
+  }
+
   private clip(line: number[]): number[][] {
     let x0 = line[0], x1 = x0, y0 = line[1], y1 = y0;
     for (let i = 2; i < line.length; i += 2) {

@@ -15,16 +15,16 @@
       "ink": 2220
     },
     "Silkscreen": {
-      "strokes": 42,
-      "ink": 140
+      "strokes": 23,
+      "ink": 60
     },
     "Packages": {
       "strokes": 90,
       "ink": 460
     },
     "Linework": {
-      "strokes": 252,
-      "ink": 4800
+      "strokes": 256,
+      "ink": 4900
     }
   },
   "features": {
@@ -33,8 +33,8 @@
       "ink": 1400
     },
     "designators": {
-      "strokes": 36,
-      "ink": 120
+      "strokes": 17,
+      "ink": 40
     },
     "leads": {
       "strokes": 14,

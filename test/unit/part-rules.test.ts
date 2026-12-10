@@ -4,6 +4,7 @@
  */
 import { describe, expect, test } from 'vitest';
 import { MaskField, newMask, validMasks } from '@/image-masks';
+import { newPin } from '@/image-pins';
 import { neutralRule, SIZE_RANGE, span, validRules, type PartRule } from '@/part-rules';
 import { partType } from '@/part-types';
 import { boardScene } from '@/scene';
@@ -20,11 +21,11 @@ describe('links', () => {
       { type: 'chips', chance: 1 },
       { type: 'gizmos', chance: 1 },
       null,
-      { type: 'valves', chance: -1, least: -5, most: 999 },
+      { type: 'valves', chance: -1, least: -5, most: 999, turn: 3 },
     ]);
     expect(out).toEqual([
       { type: 'chips', chance: 4, least: 6, most: 20 },
-      { type: 'valves', chance: 0, least: SIZE_RANGE.valves[0], most: SIZE_RANGE.valves[1] },
+      { type: 'valves', chance: 0, least: SIZE_RANGE.valves[0], most: SIZE_RANGE.valves[1], turn: 1 },
     ]);
     expect(lo).toBeLessThan(4);
     expect(hi).toBeGreaterThan(40);
@@ -50,7 +51,7 @@ describe.each([false, true])('the layout keeps to them (circuits %s)', (circuits
   const pic = fixturePicture('typographic-art');
   const set: Settings = { ...REFERENCE_SETTINGS, bearing: 0, tilt: 70 };
   const board = (more: Partial<Settings>) => boardScene(pic, { ...set, ...more }, undefined, circuits).board;
-  const ofType = (parts: { kind: string; size: number[] }[], t: string) => parts.filter((p) => partType(p.kind, p.size) === t);
+  const ofType = <P extends { kind: string; size: number[] }>(parts: P[], t: string) => parts.filter((p) => partType(p.kind, p.size) === t);
   const plain = board({});
 
   test('a rule that changes nothing changes nothing', () => {
@@ -80,6 +81,21 @@ describe.each([false, true])('the layout keeps to them (circuits %s)', (circuits
     expect(count(more.parts, 'chips')).toBeGreaterThan(count(plain.parts, 'chips') * 1.5);
   }, 30000);
 
+  test('orientation lays a type’s parts across the sheet, up it, or a mix', () => {
+    // Bearing 0: a part lies across the sheet when its length runs along x, at quarter turns 0 and 2.
+    const lying = (parts: { kind: string; size: number[]; rot: number }[]) => ofType(parts, 'chips').map((p) => p.rot % 2 === 0);
+    const across = lying(board({ partRules: [rule('chips', { turn: 1 })] }).parts);
+    expect(across.length).toBeGreaterThan(5);
+    expect(across.every(Boolean)).toBe(true);
+    const up = lying(board({ partRules: [rule('chips', { turn: 0 })] }).parts);
+    expect(up.length).toBeGreaterThan(5);
+    expect(up.some(Boolean)).toBe(false);
+    if (!circuits) {
+      const mixed = lying(board({ partRules: [rule('chips', { turn: 0.5 })] }).parts);
+      expect(mixed.some(Boolean) && !mixed.every(Boolean)).toBe(true);
+    }
+  }, 30000);
+
   test('a mask’s rule applies under it', () => {
     const all = { ...newMask('rect', [], 100, 100), pts: [0.5, 0.5, 0.7, 0.7], feather: 0, rules: [rule('capacitors', { chance: 0 })] };
     expect(ofType(plain.parts, 'capacitors').length).toBeGreaterThan(0);
@@ -88,3 +104,22 @@ describe.each([false, true])('the layout keeps to them (circuits %s)', (circuits
     expect(masked.parts.length).toBeGreaterThan(0);
   }, 30000);
 });
+
+test('pins follow a rule’s sizes and orientation, and are put down whatever its likelihood', () => {
+  const pic = fixturePicture('typographic-art');
+  const rods = (more: Partial<Settings>, seed: number) =>
+    boardScene(pic, { ...REFERENCE_SETTINGS, bearing: 0, tilt: 70, seed, imagePins: [newPin('ferriteRod', [], 0.5, 0.5)], ...more }).board.parts.filter((p) => p.kind === 'ferrite-rod');
+  const seen = new Set<number>();
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    for (const p of rods({}, seed)) seen.add(p.size[0]);
+    const small = rods({ partRules: [rule('ferriteRods', { chance: 0, most: 45, turn: 0 })] }, seed);
+    expect(small).toHaveLength(1);
+    expect(small[0].size[0]).toBe(40);
+    expect(small[0].rot % 2).toBe(1);
+    const large = rods({ partRules: [rule('ferriteRods', { least: 50, turn: 1 })] }, seed);
+    expect(large).toHaveLength(1);
+    expect(large[0].size[0]).toBe(56);
+    expect(large[0].rot % 2).toBe(0);
+  }
+  expect(seen).toEqual(new Set([40, 56]));
+}, 60000);

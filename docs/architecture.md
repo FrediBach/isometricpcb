@@ -27,7 +27,7 @@ App.tsx ── settings ──► Renderer ── Job ──► boardScene()   r
 3. **Zoning** (`planBoard()` in `src/zones.ts`): a grid of cells over the board, each with a zone and a fill.
 4. **Placement** (`place()` in `src/place.ts`).
 5. **Routing** (`route()` in `src/route.ts`).
-6. **Silkscreen** (`silkscreen()` in `src/silk.ts`).
+6. **Silkscreen** (`silkscreen()` in `src/silk.ts`) places the outlines and designators and records bare ground for the board’s name. During rendering, `boardTitle()` fits the name and revision where both can be seen.
 7. **Tuning** (`src/tune.ts`): three passes of drawing the board, measuring its tone, and moving each cell's pour towards the picture.
 
 **Board art** (`src/art.ts`) is an SVG laid into the copper or silkscreen as graphics. The main thread checks and stores it (`app/art-store.ts`, Cache Storage, like the picture) and the worker reads its source again with `readSvg()`, which needs no DOM. `placeArt()` lays it on the board through the picture's map and makes an `ArtKeep`: its dark shapes grown by 0.5 mm on a 0.25 mm grid. Placement takes that ground before anything else, the router blocks it, and designators and the board's name keep off it; nothing is wired to it. Its settings are part of the `LAYOUT` key only while the artwork is on hand.

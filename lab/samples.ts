@@ -43,7 +43,7 @@ export function sampleBoard(recipe: Recipe, zoom: number) {
   }
   const assemblies = [bindRecipe(recipe, recipe.wires, parts, pads, 0, 0)];
   const copper = route(hw, hh, parts, pads, [], plan, set, undefined, assemblies);
-  const board: Board = {
+  const base = {
     hw,
     hh,
     r: 0,
@@ -58,9 +58,8 @@ export function sampleBoard(recipe: Recipe, zoom: number) {
     holes: [],
     fiducials: [],
     pour: [],
-    ...silkscreen(hw, hh, parts, plan, '', 1, zoom, false),
   };
-  board.text = [];
+  const board: Board = { ...base, ...silkscreen(base, cam, '', 1, false) };
   return { cam, set, target, board };
 }
 
