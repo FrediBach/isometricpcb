@@ -5,7 +5,7 @@ import { CHIPS, GULLS, footprint } from '@/footprints';
 import { ringArea } from '@/geo';
 import { model } from '@/models';
 import { partType } from '@/part-types';
-import { REFERENCE_SETTINGS, type Settings } from '@/settings';
+import { COPPER, REFERENCE_SETTINGS, type Settings } from '@/settings';
 
 const set = (more: Partial<Settings> = {}): Settings => ({ ...structuredClone(REFERENCE_SETTINGS), ...more });
 
@@ -75,6 +75,30 @@ const KINDS: [string, number[]][] = [
   ['dekatron', [0]], ['dekatron', [13]], ['relay', [1]], ['relay', [2]], ['crystal-detector', []], ['ferrite-rod', [40, 4]], ['ferrite-rod', [56, 5]],
   ['jst', [4]], ['terminal', [3]], ['sdslot', []], ['to220', []], ['dip', [16]], ['axial', [6.3, 2.4, 10.16]], ['disc', [5]], ['coin', []], ['tp', [1.5]],
 ];
+
+test('each terminal position has its own screw above its pad', () => {
+  const s = set(), size = [3], f = footprint('terminal', size);
+  const part: Part = { kind: 'terminal', ref: 'J1', x: 0, y: 0, rot: 0, cx: f.hl, cy: f.hw, h: f.h, seed: 1, size, pads: [] };
+  const solid = model({ cam: new Camera(s), set: s, sun: [0, 1] }, part);
+  const screws = solid.lines.filter(l => l.closed && l.layer === 'connectors' && l.pts.length > 12 && l.pts[2] >= f.h);
+  const centres = screws.map(l => {
+    const ys = l.pts.filter((_, i) => i % 3 === 1);
+    return (Math.max(...ys) + Math.min(...ys)) / 2;
+  });
+  expect(centres).toHaveLength(f.pads.length);
+  f.pads.forEach((pad, i) => expect(centres[i]).toBeCloseTo(pad.b));
+});
+
+test('all eight fluorescent digits still show lit segments at board scale', () => {
+  const s = set({ zoom: 1, bearing: 0, topHatch: false }), f = footprint('vfd', []);
+  const part: Part = { kind: 'vfd', ref: 'DS1', x: 0, y: 0, rot: 0, cx: f.hl, cy: f.hw, h: f.h, seed: 1, size: [], pads: [] };
+  const solid = model({ cam: new Camera(s), set: s, sun: [0, 1] }, part);
+  const lit = solid.lines.filter(l => l.pen === COPPER);
+  expect(lit.every(l => !l.closed && l.pts.length === 6)).toBe(true);
+  const cell = 5.5;
+  const digits = lit.map(l => Math.floor((l.pts[0] + l.pts[3]) / (2 * cell) + 4));
+  expect(new Set(digits).size).toBe(8);
+});
 
 describe.each(KINDS)('%s %j', (kind, size) => {
   const f = footprint(kind, size);

@@ -19,7 +19,7 @@ export const MATERIALS: { zoom: number; zones: Record<Zone, Material> }[] = [
       passives: { light: 0.901, dark: 0.354 },
       logic: { light: 0.922, dark: 0.082 },
       core: { light: 0.908, dark: 0.082 },
-      power: { light: 0.271, dark: 0.237 },
+      power: { light: 0.271, dark: 0.236 },
     },
   },
   {
@@ -31,7 +31,7 @@ export const MATERIALS: { zoom: number; zones: Record<Zone, Material> }[] = [
       passives: { light: 0.907, dark: 0.431 },
       logic: { light: 0.913, dark: 0.007 },
       core: { light: 0.858, dark: 0.048 },
-      power: { light: 0.414, dark: 0.346 },
+      power: { light: 0.413, dark: 0.344 },
     },
   },
   {
@@ -43,7 +43,7 @@ export const MATERIALS: { zoom: number; zones: Record<Zone, Material> }[] = [
       passives: { light: 0.923, dark: 0.479 },
       logic: { light: 0.935, dark: 0.024 },
       core: { light: 0.806, dark: 0.128 },
-      power: { light: 0.486, dark: 0.393 },
+      power: { light: 0.485, dark: 0.389 },
     },
   },
   {
@@ -55,7 +55,7 @@ export const MATERIALS: { zoom: number; zones: Record<Zone, Material> }[] = [
       passives: { light: 0.922, dark: 0.604 },
       logic: { light: 0.934, dark: 0.259 },
       core: { light: 0.685, dark: 0.353 },
-      power: { light: 0.54, dark: 0.427 },
+      power: { light: 0.542, dark: 0.416 },
     },
   },
   {
@@ -67,7 +67,7 @@ export const MATERIALS: { zoom: number; zones: Record<Zone, Material> }[] = [
       passives: { light: 0.934, dark: 0.689 },
       logic: { light: 0.834, dark: 0.397 },
       core: { light: 0.621, dark: 0.505 },
-      power: { light: 0.606, dark: 0.481 },
+      power: { light: 0.611, dark: 0.489 },
     },
   },
   {
@@ -79,7 +79,7 @@ export const MATERIALS: { zoom: number; zones: Record<Zone, Material> }[] = [
       passives: { light: 0.944, dark: 0.696 },
       logic: { light: 0.746, dark: 0.47 },
       core: { light: 0.73, dark: 0.483 },
-      power: { light: 0.602, dark: 0.571 },
+      power: { light: 0.608, dark: 0.571 },
     },
   },
   {
@@ -90,7 +90,7 @@ export const MATERIALS: { zoom: number; zones: Record<Zone, Material> }[] = [
       traces: { light: 1, dark: 0.842 },
       passives: { light: 0.92, dark: 0.736 },
       logic: { light: 0.713, dark: 0.557 },
-      core: { light: 0.879, dark: 0.58 },
+      core: { light: 0.879, dark: 0.581 },
       power: { light: 0.727, dark: 0.485 },
     },
   },
