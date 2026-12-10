@@ -5,13 +5,37 @@
 import { describe, expect, test } from 'vitest';
 import { MaskField, newMask, validMasks } from '@/image-masks';
 import { newPin } from '@/image-pins';
-import { neutralRule, SIZE_RANGE, span, validRules, type PartRule } from '@/part-rules';
-import { partType } from '@/part-types';
+import { LOGIC } from '@/board';
+import { place } from '@/place';
+import { neutralRule, PARTS, SIZE_RANGE, span, validRules, type PartRule } from '@/part-rules';
+import { PART_TYPE_IDS, partType } from '@/part-types';
 import { boardScene } from '@/scene';
 import { REFERENCE_SETTINGS, type Settings } from '@/settings';
 import { fixturePicture } from '../support/pictures';
 
 const rule = (type: PartRule['type'], more: Partial<PartRule> = {}): PartRule => ({ ...neutralRule(type), ...more });
+
+test.each([
+  ['spiderwebCoils', 'spiderwebCoil'], ['eproms', 'eprom'], ['waferSwitches', 'waferSwitch'],
+  ['reedSwitches', 'reedSwitch'], ['humiditySensors', 'humiditySensor'], ['filamentLamps', 'filamentLamp'], ['potCores', 'potCore'],
+] as const)('%s honours its own size and orientation rules in automatic placement and as a pin', (type, pin) => {
+  const field = new Float32Array(400).fill(1);
+  const plan = { x0: -50, y0: -50, W: 20, H: 20, cell: 5, zone: new Uint8Array(400).fill(LOGIC), fill: field, pour: field, weight: field, tone: field };
+  const set = { ...REFERENCE_SETTINGS, bearing: 0, partsOff: [...PART_TYPE_IDS] };
+  const [small, large] = PARTS[type];
+  const middle = (span(small.kind, small.size) + span(large.kind, large.size)) / 2;
+  const automatic = place(50, 50, plan, { ...set, exotics: [type], partRules: [rule(type, { most: middle, turn: 1 })] }, false);
+  expect(automatic.parts.length).toBeGreaterThan(0);
+  for (const part of automatic.parts) {
+    expect(part).toMatchObject(small);
+    expect(part.rot % 2).toBe(0);
+  }
+  const pinned = place(50, 50, plan, { ...set, partRules: [rule(type, { least: middle, turn: 0, chance: 0 })] }, false,
+    undefined, undefined, [{ id: 'p1', kind: pin, x: 0, y: 0 }]);
+  expect(pinned.parts).toHaveLength(1);
+  expect(pinned.parts[0]).toMatchObject(large);
+  expect(pinned.parts[0].rot % 2).toBe(1);
+});
 
 describe('links', () => {
   test('rules keep known types once, numbers in range, least no more than most', () => {

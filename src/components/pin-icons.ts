@@ -61,6 +61,13 @@ export const PIN_ICONS: Record<PinKindId, typeof CpuIcon> = {
   relay: MagnetIcon,
   crystalDetector: GemIcon,
   ferriteRod: RadioTowerIcon,
+  spiderwebCoil: AntennaIcon,
+  eprom: MicrochipIcon,
+  waferSwitch: CircleGaugeIcon,
+  reedSwitch: ToggleLeftIcon,
+  humiditySensor: WavesIcon,
+  filamentLamp: LightbulbIcon,
+  potCore: DonutIcon,
   hole: CircleDashedIcon,
   seed: DicesIcon,
 };

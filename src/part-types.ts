@@ -46,6 +46,13 @@ export const EXOTIC_TYPES = {
   relays: 'Open relays',
   detectors: 'Crystal detectors',
   ferriteRods: 'Ferrite aerials',
+  spiderwebCoils: 'Spiderweb tuning coils',
+  eproms: 'Windowed UV EPROMs',
+  waferSwitches: 'Rotary wafer switches',
+  reedSwitches: 'Glass reed switches',
+  humiditySensors: 'Capacitive humidity sensors',
+  filamentLamps: 'Subminiature incandescent lamps',
+  potCores: 'Ferrite pot-core inductors',
 } as const;
 export type ExoticTypeId = keyof typeof EXOTIC_TYPES;
 export const EXOTIC_TYPE_IDS = Object.keys(EXOTIC_TYPES) as ExoticTypeId[];
@@ -63,6 +70,13 @@ export const EXOTIC_KINDS: Record<ExoticTypeId, string> = {
   relays: 'relay',
   detectors: 'crystal-detector',
   ferriteRods: 'ferrite-rod',
+  spiderwebCoils: 'spiderweb-coil',
+  eproms: 'eprom',
+  waferSwitches: 'wafer-switch',
+  reedSwitches: 'reed-switch',
+  humiditySensors: 'humidity-sensor',
+  filamentLamps: 'filament-lamp',
+  potCores: 'pot-core',
 };
 const EXOTIC_OF = Object.fromEntries(EXOTIC_TYPE_IDS.map((t) => [EXOTIC_KINDS[t], t])) as Record<string, ExoticTypeId>;
 

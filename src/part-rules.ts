@@ -56,7 +56,7 @@ const sized = (kind: string, ...sizes: number[][]) => sizes.map((size) => ({ kin
 const range = (a: number, b: number, step = 1) => Array.from({ length: Math.floor((b - a) / step) + 1 }, (_, i) => a + i * step);
 
 /** The parts the layout picks from for each type, in all the sizes it uses. */
-const PARTS: Record<ComponentTypeId, PartSpec[]> = {
+export const PARTS: Record<ComponentTypeId, PartSpec[]> = {
   resistors: [...chip(RES), { kind: 'axial', size: [...AXIALS.resistor] }, ...sized('sip', [4], [6], [8])],
   capacitors: [
     ...chip(CAP), ...kinds('tantalum', 'film'), ...sized('disc', [5], [6]),
@@ -98,6 +98,13 @@ const PARTS: Record<ComponentTypeId, PartSpec[]> = {
   relays: sized('relay', [1], [2]),
   detectors: kinds('crystal-detector'),
   ferriteRods: sized('ferrite-rod', [40, 4], [56, 5]),
+  spiderwebCoils: sized('spiderweb-coil', [11], [16]),
+  eproms: sized('eprom', [24], [28]),
+  waferSwitches: sized('wafer-switch', [2], [3]),
+  reedSwitches: sized('reed-switch', [10], [14]),
+  humiditySensors: sized('humidity-sensor', [7], [11]),
+  filamentLamps: sized('filament-lamp', [3], [5]),
+  potCores: sized('pot-core', [14], [20]),
 };
 
 /** The longer side of a part's footprint, pads included, mm. */

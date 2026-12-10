@@ -25,7 +25,7 @@ type Box = [number, number, number, number];
 const overlaps = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
 /** Packages whose box carries a pin-one dot. */
-const PIN_ONE = new Set<Part['kind']>(['gull', 'qfn', 'bga', 'sot', 'dip', 'zif', 'header', 'sot223', 'sip', 'trimmer', 'dip-switch', 'seven-segment', 'radio-module', 'reflective-sensor']);
+const PIN_ONE = new Set<Part['kind']>(['gull', 'qfn', 'bga', 'sot', 'dip', 'eprom', 'zif', 'header', 'sot223', 'sip', 'trimmer', 'dip-switch', 'seven-segment', 'radio-module', 'reflective-sensor']);
 
 /** A closed circle of `n` segments, its last point on its first. */
 function loop(cx: number, cy: number, r: number, n: number): number[] {
@@ -93,6 +93,8 @@ export function silkscreen(board: SilkBoard, cam: Camera, name: string, seed: nu
       case 'photoresistor':
       case 'drum-inductor':
       case 'toroid':
+      case 'filament-lamp':
+      case 'pot-core':
       case 'valve':
       case 'nixie':
       case 'dekatron':

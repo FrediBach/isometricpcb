@@ -13,8 +13,8 @@ import { hash, sequence } from './rng';
 import type { Settings } from './settings';
 
 import { partMix } from './part-mix';
-import { EXOTIC_KINDS, EXOTIC_TYPE_IDS, partTypes, type ExoticTypeId } from './part-types';
-import { partRules, type PartSpec, type Refusal } from './part-rules';
+import { EXOTIC_TYPE_IDS, partTypes, type ExoticTypeId } from './part-types';
+import { PARTS, partRules, type PartSpec, type Refusal } from './part-rules';
 import { assemble } from './circuits';
 import type { Assembly } from './recipes';
 import type { Camera } from './camera';
@@ -181,6 +181,13 @@ const EXOTIC_PLACES: Record<ExoticTypeId, { zones: number[]; per: number; most: 
   relays: { zones: [POWER, LOGIC], per: 8000, most: 3, apart: 35 },
   detectors: { zones: [PASSIVES, LOGIC, POUR], per: 10000, most: 2, apart: 40 },
   ferriteRods: { zones: [PASSIVES, LOGIC, POUR, CORE], per: 12000, most: 2, apart: 50 },
+  spiderwebCoils: { zones: [PASSIVES, LOGIC, POUR], per: 8000, most: 3, apart: 32 },
+  eproms: { zones: [CORE, LOGIC], per: 7000, most: 3, apart: 34 },
+  waferSwitches: { zones: [LOGIC, POWER, PASSIVES], per: 11000, most: 2, apart: 40 },
+  reedSwitches: { zones: [PASSIVES, LOGIC, POUR], per: 4500, most: 5, apart: 20 },
+  humiditySensors: { zones: [PASSIVES, LOGIC, POUR], per: 5000, most: 4, apart: 22 },
+  filamentLamps: { zones: [LOGIC, POWER, PASSIVES], per: 5000, most: 4, apart: 20 },
+  potCores: { zones: [POWER, PASSIVES, LOGIC], per: 6500, most: 3, apart: 26 },
 };
 
 /**
@@ -423,8 +430,11 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       case 'airCoils': return { kind: 'air-coil', size: [4 + Math.floor(r * 6), [1.8, 2.5, 3.2][Math.floor(rnd() * 3)]] };
       case 'bareDies': return { kind: 'die', size: r < 0.35 ? [5, 10, 1] : r < 0.7 ? [4, 8] : [6, 12] };
       case 'relays': return { kind: 'relay', size: [r < 0.4 ? 2 : 1] };
-      case 'ferriteRods': return { kind: 'ferrite-rod', size: r < 0.5 ? [40, 4] : [56, 5] };
-      default: return { kind: EXOTIC_KINDS[t], size: [] };
+      default: {
+        const variants = PARTS[t];
+        const spec = variants[Math.floor(r * variants.length)];
+        return { kind: spec.kind, size: [...spec.size] };
+      }
     }
   };
   /** Which way a row of parts runs to read left to right on the sheet: a unit step along x or y. */
@@ -591,6 +601,13 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         return !!nearPin(pin, exotic('relays'));
       case 'crystalDetector':
         return !!nearPin(pin, exotic('detectors'), [0, 1, 2, 3]);
+      case 'spiderwebCoil': return !!nearPin(pin, exotic('spiderwebCoils'));
+      case 'eprom': return !!nearPin(pin, exotic('eproms'));
+      case 'waferSwitch': return !!nearPin(pin, exotic('waferSwitches'));
+      case 'reedSwitch': return !!nearPin(pin, exotic('reedSwitches'));
+      case 'humiditySensor': return !!nearPin(pin, exotic('humiditySensors'));
+      case 'filamentLamp': return !!nearPin(pin, exotic('filamentLamps'));
+      case 'potCore': return !!nearPin(pin, exotic('potCores'));
       case 'ferriteRod': {
         const s = exotic('ferriteRods');
         return !!(nearPin(pin, s) || (s.size[0] > 40 && nearPin(pin, { ...s, size: [40, 4] })));

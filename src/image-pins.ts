@@ -82,6 +82,13 @@ const kinds = {
   relay: { label: 'Open relay', stage: 'part', note: 'A relay under a clear cover: its copper coil, armature and contact springs, with one pole or two.', hint: PART_HINT },
   crystalDetector: { label: 'Crystal detector', stage: 'part', note: 'A cat\'s-whisker detector: a lump of galena in a cup and a fine spring wire touching it from an arm on a ball joint.', hint: PART_HINT },
   ferriteRod: { label: 'Ferrite aerial', stage: 'part', note: 'A ferrite rod in two clips, with a tuned coil close-wound in copper and a coupling loop.', hint: PART_HINT },
+  spiderwebCoil: { label: 'Spiderweb tuning coil', stage: 'part', note: 'Bare wire woven around the spokes of an upright former.', hint: PART_HINT },
+  eprom: { label: 'Windowed UV EPROM', stage: 'part', note: 'A ceramic DIP with its memory die visible through a round quartz window.', hint: PART_HINT },
+  waferSwitch: { label: 'Rotary wafer switch', stage: 'part', note: 'A spindle passing through stacked contact wafers with solder lugs around their rims.', hint: PART_HINT },
+  reedSwitch: { label: 'Glass reed switch', stage: 'part', note: 'Two overlapping contact blades sealed in a glass capsule on bent wire leads.', hint: PART_HINT },
+  humiditySensor: { label: 'Capacitive humidity sensor', stage: 'part', note: 'Two interleaved comb electrodes on the face of a ceramic tile.', hint: PART_HINT },
+  filamentLamp: { label: 'Subminiature incandescent lamp', stage: 'part', note: 'A clear wire-ended bulb with a coiled filament between two support wires.', hint: PART_HINT },
+  potCore: { label: 'Ferrite pot-core inductor', stage: 'part', note: 'Clipped ferrite cups enclose a winding visible through two side windows.', hint: PART_HINT },
 
   usbc: { label: 'USB-C socket', stage: 'edge', note: 'A USB-C socket on the edge nearest the pin, opening outwards.', hint: EDGE_HINT },
   usba: { label: 'USB-A socket', stage: 'edge', note: 'A USB-A socket on the edge nearest the pin, opening outwards.', hint: EDGE_HINT },
@@ -112,7 +119,7 @@ export const PIN_GROUPS: { caption: string; kinds: PinKindId[] }[] = [
   { caption: 'Controls and indicators', kinds: ['button', 'slideSwitch', 'dipSwitch', 'trimmer', 'pot', 'toggle', 'encoder', 'display', 'led', 'sounder', 'piezo', 'mic'] },
   { caption: 'Connectors on the edge', kinds: ['usbc', 'usba', 'rj45', 'jack', 'terminal', 'sdslot', 'jst', 'ffc', 'edgeHeader', 'edgeButton'] },
   { caption: 'On the board', kinds: ['coax', 'header', 'testLoop', 'hole'] },
-  { caption: 'Exotic', kinds: ['valve', 'nixies', 'vfd', 'airVariable', 'coreMemory', 'airCoil', 'bareDie', 'dekatrons', 'relay', 'crystalDetector', 'ferriteRod'] },
+  { caption: 'Exotic', kinds: ['valve', 'nixies', 'vfd', 'airVariable', 'coreMemory', 'airCoil', 'bareDie', 'dekatrons', 'relay', 'crystalDetector', 'ferriteRod', 'spiderwebCoil', 'eprom', 'waferSwitch', 'reedSwitch', 'humiditySensor', 'filamentLamp', 'potCore'] },
   { caption: 'Variation', kinds: ['seed'] },
 ];
 

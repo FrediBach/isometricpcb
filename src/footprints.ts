@@ -540,6 +540,44 @@ function shape(kind: string, size: readonly number[]): Foot {
       for (const a of [c.loop[0] + 0.6, c.loop[1] - 0.6]) pads.push({ a, b: -side, ha: 0.75, hb: 0.75, round: true, role: 'sig' });
       return { prefix: 'L', hl: c.half + 0.3, hw: c.r + 2, h: c.h, pads };
     }
+    case 'spiderweb-coil': {
+      // The radius of the upright former, carried on two terminal feet.
+      const r = size[0];
+      return { prefix: 'L', hl: r + 0.4, hw: 2.4, h: 2 * r + 2, pads: row(2, r, 0, 0.85) };
+    }
+    case 'eprom': {
+      // Wide ceramic DIP, numbered counter-clockwise from the pin-one end.
+      const n = size[0] / 2;
+      const pads = [...row(n, 2.54, -7.62, 0.85, 'sig', [0, -1]), ...row(n, 2.54, 7.62, 0.85, 'sig', [0, 1]).reverse()];
+      pads[n - 1].role = 'gnd';
+      pads[2 * n - 1].role = 'pwr';
+      return { prefix: 'U', hl: n * 1.27 + 0.5, hw: 8.7, h: 4.6, pads };
+    }
+    case 'wafer-switch': {
+      // Six solder tails per wafer, bent into two rows either side of the spindle.
+      const decks = size[0], pads: LocalPad[] = [];
+      for (let i = 0; i < decks; i++) {
+        const a = (i - (decks - 1) / 2) * 7.62 - 2.54;
+        for (const side of [-1, 1]) for (const pin of row(3, 2.54, side * 8.89, 0.75)) pads.push({ ...pin, a: a + pin.a });
+      }
+      return { prefix: 'SW', hl: (decks - 1) * 3.81 + 9, hw: 10, h: 16, pads };
+    }
+    case 'reed-switch': {
+      const length = size[0];
+      return { prefix: 'SW', hl: length / 2 + 4, hw: length * 0.11 + 0.4, h: length * 0.22 + 1.2, pads: row(2, length + 6, 0, 0.7) };
+    }
+    case 'humidity-sensor': {
+      const length = size[0];
+      return { prefix: 'C', hl: length / 2 + 0.3, hw: length * 0.32 + 0.3, h: 2.2, pads: row(2, length - 2, 0, 0.65) };
+    }
+    case 'filament-lamp': {
+      const diameter = size[0];
+      return { prefix: 'DS', hl: diameter / 2 + 0.3, hw: diameter / 2 + 0.3, h: diameter * 2.4, pads: row(2, diameter * 0.5, 0, 0.56) };
+    }
+    case 'pot-core': {
+      const diameter = size[0];
+      return { prefix: 'L', hl: diameter / 2 + 0.7, hw: diameter / 2 + 0.4, h: diameter * 0.76 + 1, pads: row(2, diameter * 0.56, 0, 0.85) };
+    }
     case 'tp':
       return { prefix: 'TP', hl: size[0] / 2 + 0.3, hw: size[0] / 2 + 0.3, h: 0, pads: [{ a: 0, b: 0, ha: size[0] / 2, hb: size[0] / 2, round: true, role: 'sig' }] };
     default:
