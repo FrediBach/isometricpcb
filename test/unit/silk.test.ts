@@ -46,6 +46,22 @@ test.each([0, 180])('both lines fit at a rounded board edge, turned %i°', (bear
   expect(Math.max(...title)).toBeLessThan(Math.min(...rev));
 });
 
+test.each([0, 180])('a clear patch above the bottom border wins over a wider edge strip at %i°', (bearing) => {
+  const cam = new Camera({ ...REFERENCE_SETTINGS, bearing, tilt: 70, zoom: 1.5 });
+  const board = bareBoard(72, 56);
+  const area = silkscreen(board, cam, 'Art Circuit', 9, false).titleArea!;
+  const edge = cam.sy(0, bearing === 0 ? -40 : 40, 0);
+  const inStrip = (_l: number, top: number) => top >= edge - 1e-6;
+  const strip = boardTitle(area, cam, inStrip);
+  expect(strip).toHaveLength(2);
+  for (const t of strip) expect(cam.sy(t.x, t.y, 0)).toBeGreaterThan(edge);
+
+  const text = boardTitle(area, cam, (l, t, r, b) => inStrip(l, t) ||
+    (l >= cam.cx - 31 && r <= cam.cx + 31 && t >= cam.cy - 18 && b <= cam.cy + 18));
+  expect(text).toHaveLength(2);
+  for (const [x, y] of text.flatMap(vertices)) expect(Math.abs(cam.cy - cam.sy(x, y, 0))).toBeLessThan(18);
+});
+
 test('a board running past two sheets puts the whole title block inside one printable panel', () => {
   const cam = new Camera({ ...REFERENCE_SETTINGS, bearing: 154, zoom: 3, panelCols: 2, panelGap: 12 });
   const board = bareBoard(220, 130);

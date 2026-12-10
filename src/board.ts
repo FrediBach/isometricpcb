@@ -87,7 +87,7 @@ export type Hole = { x: number; y: number; r: number; ring: number };
 /** Lettering on the silkscreen: baseline start, direction and cap height, mm. */
 export type Text = { text: string; x: number; y: number; dx: number; dy: number; h: number; align: 'left' | 'center' | 'right'; title?: boolean };
 
-/** Bare board cells available for a title, before the drawing masks and depth hide any of them. */
+/** Bare cells for the title before drawing masks and depth: 0 blocked, 1 near an edge, 2 farther inside. */
 export type TitleArea = Pick<Plan, 'x0' | 'y0' | 'cell' | 'W' | 'H'> & { open: Uint8Array; title: string; rev: string };
 
 export type Board = {

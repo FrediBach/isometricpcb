@@ -10,6 +10,7 @@ import type { Camera } from './camera';
 import { pointInRing } from './geo';
 import { to92Ring } from './footprints';
 import { letter, measure } from './lettering';
+import { LOD, shows } from './lod';
 import { boardYear } from './markings';
 
 /** Clearance between the silkscreen and the board edge, mm. */
@@ -203,7 +204,11 @@ function titleGround(board: SilkBoard, cam: Camera, taken: Box[]) {
   const { x0, y0 } = plan, cell = plan.cell / 2, W = plan.W * 2, H = plan.H * 2;
   const open = new Uint8Array(W * H);
   const inset = SILK_EDGE + cam.nib / (2 * cam.s * cam.sa);
-  const inner = boardOutline(board.hw - inset, board.hh - inset, Math.max(0, board.r - inset));
+  const outlineAt = (d: number) => boardOutline(board.hw - d, board.hh - d, Math.max(0, board.r - d));
+  const inner = outlineAt(inset);
+  // Leave a visual margin inside both the physical board and the trimmed sheet when space allows.
+  const margin = 0.07;
+  const interior = outlineAt(inset + margin * 2 * Math.min(board.hw, board.hh));
   const sxHalf = (Math.abs(cam.cb) + Math.abs(cam.sb)) * cell * cam.s / 2;
   const syHalf = sxHalf * cam.sa;
   const rim = cam.nib / 2;
@@ -215,8 +220,11 @@ function titleGround(board: SilkBoard, cam: Camera, taken: Box[]) {
       // The corner farthest from the centre decides for the whole cell on a rounded board.
       if (!pointInRing(Math.abs(x) + cell / 2, Math.abs(y) + cell / 2, inner)) continue;
       const sx = cam.sx(x, y), sy = cam.sy(x, y, 0);
-      if (!cam.panels.some(([l, t, r, b]) => sx - sxHalf >= l + rim && sx + sxHalf <= r - rim && sy - syHalf >= t + rim && sy + syHalf <= b - rim)) continue;
-      if (!board.art?.keep.hits(x - cell / 2, y - cell / 2, x + cell / 2, y + cell / 2)) open[j * W + i] = 1;
+      const panel = cam.panels.find(([l, t, r, b]) => sx - sxHalf >= l + rim && sx + sxHalf <= r - rim && sy - syHalf >= t + rim && sy + syHalf <= b - rim);
+      if (!panel || board.art?.keep.hits(x - cell / 2, y - cell / 2, x + cell / 2, y + cell / 2)) continue;
+      const [l, t, r, b] = panel;
+      const gap = Math.min(sx - sxHalf - l, r - sx - sxHalf, sy - syHalf - t, b - sy - syHalf);
+      open[j * W + i] = gap >= rim + margin * Math.min(r - l, b - t) && pointInRing(Math.abs(x) + cell / 2, Math.abs(y) + cell / 2, interior) ? 2 : 1;
     }
 
   for (const [l, b, r, t] of taken) {
@@ -238,40 +246,30 @@ export function boardTitle(area: TitleArea, cam: Camera, clear: (left: number, t
   const height = t[3] - t[1] + gap + (r[3] - r[1]) * small;
   const sxHalf = (Math.abs(cam.cb) + Math.abs(cam.sb)) * cam.s * cell / 2;
   const syHalf = sxHalf * cam.sa;
-  // Each rectangle of open cells competes on the size of lettering it can hold.
-  const heights = new Int32Array(W);
-  let best: Box | null = null, bestScore = 0, bestArea = 0;
+  // Check the rendered copper and depth just once for the two fits.
+  const visible = open.slice();
   for (let j = 0; j < H; j++) {
     const y = y0 + (j + 0.5) * cell;
     for (let i = 0; i < W; i++) {
-      if (!open[j * W + i]) { heights[i] = 0; continue; }
+      const k = j * W + i;
+      if (!open[k]) continue;
       const x = x0 + (i + 0.5) * cell;
       const sx = cam.sx(x, y), sy = cam.sy(x, y, 0);
-      heights[i] = clear(sx - sxHalf, sy - syHalf, sx + sxHalf, sy + syHalf) ? heights[i] + 1 : 0;
-    }
-    const stack: number[] = [];
-    for (let i = 0; i <= W; i++) {
-      const hgt = i < W ? heights[i] : 0;
-      while (stack.length && heights[stack[stack.length - 1]] >= hgt) {
-        const top = stack.pop()!;
-        const h = heights[top];
-        const left = stack.length ? stack[stack.length - 1] + 1 : 0;
-        const w = i - left;
-        const score = Math.min(w * cell / width, h * cell / height);
-        if (h > 0 && (score > bestScore || (score === bestScore && w * h > bestArea))) {
-          bestArea = w * h;
-          bestScore = score;
-          best = [x0 + left * cell, y0 + (j - h + 1) * cell, x0 + (left + w) * cell, y0 + (j + 1) * cell];
-        }
-      }
-      stack.push(i);
+      if (!clear(sx - sxHalf, sy - syHalf, sx + sxHalf, sy + syHalf)) visible[k] = 0;
     }
   }
-  if (!best) return [];
-  const h = Math.min(6, bestScore * 0.8);
-  if (h < 1.2) return [];
+
+  const whole = titleFit(area, visible, 1, width, height, 6);
+  if (whole.h < 1.2) return [];
+  const interior = titleFit(area, visible, 2, width, height, whole.h);
+  // Accept a smaller title farther in when both lines keep their detail at this zoom.
+  const linesAt = (h: number) => {
+    if (!shows(cam, LOD.designator, h)) return 0;
+    return h * small >= 0.7 && shows(cam, LOD.designator, h * small) ? 2 : 1;
+  };
+  const useInset = interior.h >= Math.max(1.2, whole.h * 2 / 3) && linesAt(interior.h) === linesAt(whole.h);
+  const { h, cx, cy } = useInset ? interior : whole;
   const dir = cam.cb < 0 ? -1 : 1;
-  const cx = (best[0] + best[2]) / 2, cy = (best[1] + best[3]) / 2;
   const withRev = h * small >= 0.7;
   const top = cy + dir * h * (withRev ? height : t[3] - t[1]) / 2;
   const line = (text: string, bounds: Box, size: number, inkTop: number): Text => ({
@@ -281,4 +279,40 @@ export function boardTitle(area: TitleArea, cam: Camera, clear: (left: number, t
   const lines: Text[] = [{ ...line(title, t, h, top), title: true }];
   if (withRev) lines.push(line(rev, r, h * small, top - dir * h * (t[3] - t[1] + gap)));
   return lines;
+}
+
+/** The largest readable title in a rectangle of clear cells, with spare room on all four sides. */
+function titleFit(area: TitleArea, visible: Uint8Array, level: number, width: number, height: number, maxH: number) {
+  const { W, H, cell, x0, y0 } = area;
+  // The inset already provides a margin, so the lettering can use more of that rectangle.
+  const fill = level === 1 ? 0.8 : 0.95;
+  const heights = new Int32Array(W);
+  let best = { h: 0, cx: 0, cy: 0 }, bestGap = 0, bestArea = 0;
+  for (let j = 0; j < H; j++) {
+    for (let i = 0; i < W; i++) heights[i] = visible[j * W + i] >= level ? heights[i] + 1 : 0;
+    const stack: number[] = [];
+    for (let i = 0; i <= W; i++) {
+      const next = i < W ? heights[i] : 0;
+      while (stack.length && heights[stack[stack.length - 1]] >= next) {
+        const rows = heights[stack.pop()!];
+        if (!rows) continue;
+        const left = stack.length ? stack[stack.length - 1] + 1 : 0;
+        const w = (i - left) * cell, d = rows * cell;
+        const h = Math.min(maxH, fill * Math.min(w / width, d / height));
+        const gap = Math.min(w - h * width, d - h * height);
+        if (h < best.h || (h === best.h && gap < bestGap)) continue;
+        const cx = x0 + (left + i) * cell / 2, cy = y0 + (j + 1 - rows / 2) * cell;
+        if (h === best.h && gap === bestGap) {
+          if (w * d < bestArea) continue;
+          // Equal patches favour the one nearer the board centre, independent of scan order.
+          if (w * d === bestArea && cx * cx + cy * cy >= best.cx * best.cx + best.cy * best.cy) continue;
+        }
+        best = { h, cx, cy };
+        bestGap = gap;
+        bestArea = w * d;
+      }
+      stack.push(i);
+    }
+  }
+  return best;
 }
