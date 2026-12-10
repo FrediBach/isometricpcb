@@ -62,7 +62,7 @@ The Sheet section's **Sheets across** and **Sheets down** (1–4 each) split the
 
 Below them, Reset to defaults keeps the picture and the board art.
 
-The title block (`components/title-block.tsx`) records the board's name (editable in place: it is lettered on the silkscreen and in the margin), the sheet, the scale and the pens with a palette menu.
+The title block (`components/title-block.tsx`) records the board's name (editable in place), the sheet, the scale and the pens with a palette menu. Under **Board → Title and revision**, Auto finds room for the lettering, Manual lets you drag the block or click a spot on the preview, and Hidden omits it from the board and margin. Dropping the title finishes placement and removes the guide. Choose **Move on preview** to adjust it again, or **Done** to leave it in place. In Manual, **Title X** and **Title Y** position the centre as percentages from the board’s left and far edges. **Letter height** sets the title’s cap height in board millimetres. These settings travel with shared links.
 
 ## Masks and pins
 

@@ -55,6 +55,7 @@ export function validate(raw: Settings): Settings {
   s.art = typeof s.art === 'string' && /^([0-9a-f]{16})?$/.test(s.art) ? s.art : '';
   for (const k of ['imageName', 'imageCreator', 'boardName', 'artName'] as const) s[k] = typeof s[k] === 'string' ? s[k].slice(0, 80) : '';
   s.imageFit = oneOf(s.imageFit, ['fill', 'fit'], d.imageFit);
+  s.titleMode = oneOf(s.titleMode, ['auto', 'manual', 'hidden'], d.titleMode);
   s.artLayer = oneOf(s.artLayer, ['copper', 'silk'], d.artLayer);
   s.traceCorners = oneOf(s.traceCorners, ['angled', 'curved'], d.traceCorners);
   const f = Array.isArray(s.imageFocus) ? s.imageFocus : [];
@@ -79,6 +80,7 @@ export function validate(raw: Settings): Settings {
 /** Each number setting's range. */
 const RANGES: [NumberKey | 'margin' | 'panelCols' | 'panelRows' | 'panelGap' | 'cornerRadius', number, number][] = [
   ['imageLight', -1, 1], ['imageContrast', 0.5, 2], ['imageColour', 0, 1], ['imageHatching', 0, 1], ['imageHighlight', 0, 1], ['likeness', 0, 1],
+  ['titleX', 0, 1], ['titleY', 0, 1], ['titleHeight', 1.6, 6],
   ['artX', 0, 1], ['artY', 0, 1], ['artSize', 0.05, 1.5], ['artTurn', -180, 180], ['artLine', 0.25, 4],
   ['zoom', ZOOM_MIN, ZOOM_MAX], ['bearing', 0, 359], ['tilt', 15, 80], ['heightScale', 0.25, 3], ['cornerRadius', 0, 10],
   ['era', 0, 1], ['density', -1, 1], ['smallParts', 0, 2], ['mediumParts', 0, 2], ['largeParts', 0, 2], ['routing', 0, 12], ['contours', 0, 1], ['buses', 0, 1], ['traceWidth', 0.5, 2], ['bundling', 0, 1], ['meanders', 0, 1], ['blockSize', 0.5, 2], ['pourForm', 0, 1], ['pourRound', 0, POUR_ROUND_MAX], ['pourLeast', POUR_LEAST_MIN, POUR_LEAST_MAX], ['pourMost', POUR_MOST_MIN, POUR_UNLIMITED], ['detail', 0.25, 2], ['humanize', 0, 1],
@@ -219,7 +221,7 @@ export function fromSlider(name: NumberKey, v: number): number {
   return d ? d[2](d[0] * (d[1] / d[0]) ** (v / 1000)) : v;
 }
 
-export type NumberKey = 'artX' | 'artY' | 'artSize' | 'artTurn' | 'artLine' | 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'smallParts' | 'mediumParts' | 'largeParts' | 'routing' | 'contours' | 'buses' | 'traceWidth' | 'bundling' | 'meanders' | 'blockSize' | 'pourForm' | 'pourRound' | 'pourLeast' | 'pourMost' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius';
+export type NumberKey = 'titleX' | 'titleY' | 'titleHeight' | 'artX' | 'artY' | 'artSize' | 'artTurn' | 'artLine' | 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'smallParts' | 'mediumParts' | 'largeParts' | 'routing' | 'contours' | 'buses' | 'traceWidth' | 'bundling' | 'meanders' | 'blockSize' | 'pourForm' | 'pourRound' | 'pourLeast' | 'pourMost' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius';
 export type BoolKey = 'artFill' | 'imagePreserveSpace' | 'boardEdge' | 'pour' | 'silkscreen' | 'designators' | 'heatsinks' | 'mountingHoles' | 'leads' | 'topHatch' | 'teardrops' | 'shadows' | 'shadeWalls' | 'frame' | 'marginalia' | 'mono' | 'customLayerPens' | 'customBackground';
 const BOOL_KEYS: (BoolKey | 'landscape')[] = ['artFill', 'imagePreserveSpace', 'boardEdge', 'pour', 'silkscreen', 'designators', 'heatsinks', 'mountingHoles', 'leads', 'topHatch', 'teardrops', 'shadows', 'shadeWalls', 'frame', 'marginalia', 'mono', 'customLayerPens', 'customBackground', 'landscape'];
 
@@ -228,6 +230,9 @@ const percent = (v: number) => `${Math.round(v * 100)}%`;
 const area = (v: number) => (v < 100 ? `${Math.round(v)} mm²` : `${Number((v / 100).toFixed(v < 1000 ? 1 : 0))} cm²`);
 
 export const FORMAT: Record<NumberKey, (v: number) => string> = {
+  titleX: percent,
+  titleY: percent,
+  titleHeight: (v) => `${num(v)} mm`,
   artX: percent,
   artY: percent,
   artSize: percent,

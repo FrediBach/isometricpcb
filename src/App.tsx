@@ -15,7 +15,7 @@ import { boardSize } from './board';
 import { boardAspect } from './scene';
 import { recolor } from './plot';
 import { layout, panelCount, panelName, panelSvg } from './panels';
-import { boardName, type Settings } from './settings';
+import { boardName, DEFAULT_SETTINGS, type Settings } from './settings';
 import { zip } from './app/zip';
 import { pictureMap, type PictureMap } from './image-map';
 import { useEditing } from './app/use-editing';
@@ -138,6 +138,28 @@ export function App() {
     schedule(0);
   }
 
+  function setTitleMode(mode: Settings['titleMode']) {
+    const current = live.current;
+    let next = { ...current, titleMode: mode };
+    editing.editTitle(mode === 'manual');
+    if (mode === 'manual') {
+      // The first move starts on the visible lettering. Subsequent visits keep the manual position.
+      const title = result?.title;
+      if (current.titleMode === 'auto' && result?.titleMode === 'auto' && result.titleVisible && title &&
+          current.titleX === DEFAULT_SETTINGS.titleX && current.titleY === DEFAULT_SETTINGS.titleY && current.titleHeight === DEFAULT_SETTINGS.titleHeight) {
+        next = { ...next, titleX: 0.5 + title.cx / result.size[0], titleY: 0.5 - title.cy / result.size[1], titleHeight: Math.max(1.6, title.h) };
+      }
+    }
+    commit(next);
+    schedule(0);
+  }
+
+  function moveTitle(x: number, y: number) {
+    editing.editTitle(false);
+    commit({ ...live.current, titleX: x, titleY: y });
+    schedule(0);
+  }
+
   function setSeed(seed: number): void {
     commit({ ...live.current, seed });
     schedule(0);
@@ -228,7 +250,7 @@ export function App() {
           <MasksSection map={map} selected={editing.maskId} onSelect={editing.selectMask} />
           <PinsSection selected={editing.pinId} onSelect={editing.selectPin} onAdd={editing.addPin} outcomes={result?.pins} />
           <ArtworkSection artwork={artwork} picture={picture} rect={rect} onFile={(f) => void chooseArt(f)} onRemove={removeArt} />
-          <BoardSection />
+          <BoardSection onTitleMode={setTitleMode} movingTitle={editing.movingTitle} onEditTitle={editing.editTitle} titleUnavailable={result?.titleMode === 'manual' && !result.titleVisible && status.state !== 'working'} />
           <PartsSection />
           <DrawingSection />
           <LightSection />
@@ -265,6 +287,8 @@ export function App() {
           plan={planned && result ? result.plan : null}
           masking={editing.masking}
           pinning={editing.pinning}
+          titlePosition={editing.movingTitle ? [set.titleX, set.titleY] : undefined}
+          onTitleMove={moveTitle}
         />
         {!full && <Stats result={result} look={scoreLook(set)} onPlot={openPlot} />}
       </main>

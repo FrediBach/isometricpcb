@@ -42,6 +42,11 @@ function measured(fn: (x: number, y: number) => [number, number]): Affine {
   return [x1 - e, y1 - f, x2 - e, y2 - f, e, f];
 }
 
+/** Board millimetres to sheet millimetres for a point on the top face. */
+export function boardProjection(cam: Camera): Affine {
+  return measured((x, y) => [cam.sx(x, y), cam.sy(x, y, 0)]);
+}
+
 /**
  * Where a picture `w` × `h` pixels lies. Board millimetres have y up, as everywhere in the
  * drawing code; picture pixels and sheet millimetres have y down.
@@ -67,7 +72,7 @@ export type PictureMap = {
  */
 export function pictureMap(cam: Camera, set: Pick<Settings, 'boardEdge' | 'imageFit' | 'imageFocus'>, pic: { w: number; h: number }, size: [number, number]): PictureMap {
   const [hw, hh] = size;
-  const boardToSheet = measured((x, y) => [cam.sx(x, y), cam.sy(x, y, 0)]);
+  const boardToSheet = boardProjection(cam);
   let toSheet: Affine;
   if (set.boardEdge) {
     // On the board: its top along the board's far (+y) edge, pixels down the board's −y.

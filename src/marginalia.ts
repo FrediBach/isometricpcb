@@ -115,7 +115,7 @@ export function marginalia(set: Settings, cam: Camera, size: [number, number], t
   const width = right - x0;
   if (area.notes === 'scale' || width < 30) return out;
   let line1: number;
-  if (titled) {
+  if (titled || set.titleMode !== 'auto') {
     // Without a title, the two lines of notes stand level with the scale bar's middle.
     line1 = Math.max(top + s * 1.4, (top + bottom) / 2 - s * 0.45);
   } else {

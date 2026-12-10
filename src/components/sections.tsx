@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import { CheckIcon, CopyIcon, LockIcon, LockOpenIcon, ShuffleIcon, Undo2Icon, WandSparklesIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
@@ -222,7 +223,7 @@ export function PinsSection({ selected, onSelect, onAdd, outcomes }: PinsSection
   );
 }
 
-export function BoardSection() {
+export function BoardSection({ onTitleMode, movingTitle, onEditTitle, titleUnavailable }: { onTitleMode: (mode: Settings['titleMode']) => void; movingTitle: boolean; onEditTitle: (active: boolean) => void; titleUnavailable: boolean }) {
   const { set } = useSettings();
   return (
     <FoldingSection index={6} title="Board" summary={[FORMAT.zoom(set.zoom), FORMAT.bearing(set.bearing), FORMAT.tilt(set.tilt), FORMAT.era(set.era)].join(SEP)}>
@@ -234,6 +235,20 @@ export function BoardSection() {
       </KeyGrid>
       <Hint>{set.boardEdge ? 'The whole board in view, with its edges, corners and mounting holes. It takes the picture’s proportions.' : 'The board runs past the drawing on every side, and the picture lies flat on the sheet.'}</Hint>
       {set.boardEdge && <NumberSetting name="cornerRadius" label="Corner radius" min={0} max={10} step={0.5} />}
+      <Caption className="mt-4">Title and revision</Caption>
+      <Segmented aria-label="Title placement" value={set.titleMode} onValueChange={onTitleMode} className="mb-2 flex w-full"
+        items={[{ value: 'auto', label: 'Auto' }, { value: 'manual', label: 'Manual' }, { value: 'hidden', label: 'Hidden' }]} />
+      {set.titleMode === 'manual' && <>
+        <Button type="button" variant="outline" size="sm" className="mb-2" onClick={() => onEditTitle(!movingTitle)}>
+          {movingTitle ? 'Done' : 'Move on preview'}
+        </Button>
+        {movingTitle && <Hint>Drag the title or click a clear spot. Releasing it finishes placement.</Hint>}
+        <Hint>X runs from the board’s left edge and Y from its far edge.</Hint>
+        <NumberSetting name="titleX" label="Title X" min={0} max={1} step={0.001} />
+        <NumberSetting name="titleY" label="Title Y" min={0} max={1} step={0.001} />
+        <NumberSetting name="titleHeight" label="Letter height" min={1.6} max={6} step={0.1} />
+        {titleUnavailable && <Hint role="status">The title cannot be drawn here. Choose clear, visible silkscreen or adjust the letter height.</Hint>}
+      </>}
       <NumberSetting name="era" label="Technology" min={0} max={1} step={0.01} hint="From surface-mount parts to through-hole parts in the manner of older boards: DIP chips, axial resistors, radial capacitors, regulators on heat sinks." />
       <NumberSetting name="density" label="Density" min={-1} max={1} step={0.01} hint="Pack parts more sparsely or more densely than the image alone asks for." />
       <NumberSetting name="blockSize" label="Block size" min={0.5} max={2} step={0.01} hint="Small blocks keep a patchwork of the image; large ones merge it into a few functional areas." />

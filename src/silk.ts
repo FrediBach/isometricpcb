@@ -236,14 +236,68 @@ function titleGround(board: SilkBoard, cam: Camera, taken: Box[]) {
   return { open, W, H, cell, x0, y0 };
 }
 
+type TitleFit = { cx: number; cy: number; h: number };
+type ClearPatch = (left: number, top: number, right: number, bottom: number) => boolean;
+
+/** The lettering and its footprint on the board, shared with the preview's drag handle. */
+export type TitleBlock = TitleFit & { width: number; height: number; lines: Text[] };
+
 /** Fit the two lines together in a clear patch wholly on the board and on one sheet. */
-export function boardTitle(area: TitleArea, cam: Camera, clear: (left: number, top: number, right: number, bottom: number) => boolean): Text[] {
-  const { title, rev, open, W, H, cell, x0, y0 } = area;
+export function boardTitle(area: TitleArea, cam: Camera, clear: ClearPatch, manual?: TitleFit): TitleBlock | null {
+  const { title, rev } = area;
   const t = inkBounds(title), r = inkBounds(rev);
-  if (!Number.isFinite(t[0])) return [];
+  if (!Number.isFinite(t[0])) return null;
   const small = 0.45, gap = 0.4;
   const width = Math.max(t[2] - t[0], (r[2] - r[0]) * small);
   const height = t[3] - t[1] + gap + (r[3] - r[1]) * small;
+  const fit = manual ?? autoTitleFit(area, cam, clear, width, height, small);
+  if (!fit) return null;
+  const { cx, cy, h } = fit;
+  const dir = cam.cb < 0 ? -1 : 1;
+  const withRev = h * small >= 0.7;
+  const top = cy + dir * h * (withRev ? height : t[3] - t[1]) / 2;
+  const line = (text: string, bounds: Box, size: number, inkTop: number): Text => ({
+    text, h: size, dx: dir, dy: 0, align: 'center',
+    x: cx - dir * size * (bounds[0] + bounds[2]) / 2, y: inkTop + dir * size * bounds[1],
+  });
+  const lines: Text[] = [{ ...line(title, t, h, top), title: true }];
+  if (withRev) lines.push(line(rev, r, h * small, top - dir * h * (t[3] - t[1] + gap)));
+  return { ...fit, width: width * h, height: (withRev ? height : t[3] - t[1]) * h, lines };
+}
+
+/** Check a manual footprint exactly where the user put it, including ground outside bare zones. */
+export function titleFits(block: TitleBlock, board: Board, cam: Camera, clear: ClearPatch): boolean {
+  const { cx, cy, width, height } = block;
+  const box: Box = [cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2];
+  const inset = SILK_EDGE + cam.nib / (2 * cam.s * cam.sa);
+  const inner = boardOutline(board.hw - inset, board.hh - inset, Math.max(0, board.r - inset));
+  const panel = cam.panelAtGround(cx, cy);
+  if (panel < 0 || board.art?.keep.hits(...box)) return false;
+  const [left, top, right, bottom] = cam.panels[panel];
+  const rim = cam.nib / 2;
+  for (const x of [box[0], box[2]]) for (const y of [box[1], box[3]]) {
+    const sx = cam.sx(x, y), sy = cam.sy(x, y, 0);
+    if (!pointInRing(x, y, inner) || sx < left + rim || sx > right - rim || sy < top + rim || sy > bottom - rim) return false;
+  }
+  if (board.parts.some(p => overlaps(box, [p.x - p.cx, p.y - p.cy, p.x + p.cx, p.y + p.cy]))) return false;
+  for (const t of board.text) {
+    const half = measure(t.text, t.h, 0.3) / 2;
+    if (overlaps(box, [t.x - half, t.y, t.x + half, t.y + t.h])) return false;
+  }
+  // Test strips along the lettering so the empty corners of a rotated sheet box do not rule it out.
+  const strips = Math.max(1, Math.ceil(width / height));
+  for (let i = 0; i < strips; i++) {
+    const x = box[0] + (i + 0.5) * width / strips;
+    const sx = cam.sx(x, cy), sy = cam.sy(x, cy, 0);
+    const dx = (Math.abs(cam.cb) * width / strips + Math.abs(cam.sb) * height) * cam.s / 2;
+    const dy = (Math.abs(cam.sb) * width / strips + Math.abs(cam.cb) * height) * cam.s * cam.sa / 2;
+    if (!clear(sx - dx, sy - dy, sx + dx, sy + dy)) return false;
+  }
+  return true;
+}
+
+function autoTitleFit(area: TitleArea, cam: Camera, clear: ClearPatch, width: number, height: number, small: number): TitleFit | null {
+  const { open, W, H, cell, x0, y0 } = area;
   const sxHalf = (Math.abs(cam.cb) + Math.abs(cam.sb)) * cam.s * cell / 2;
   const syHalf = sxHalf * cam.sa;
   // Check the rendered copper and depth just once for the two fits.
@@ -260,7 +314,7 @@ export function boardTitle(area: TitleArea, cam: Camera, clear: (left: number, t
   }
 
   const whole = titleFit(area, visible, 1, width, height, 6);
-  if (whole.h < 1.2) return [];
+  if (whole.h < 1.2) return null;
   const interior = titleFit(area, visible, 2, width, height, whole.h);
   // Accept a smaller title farther in when both lines keep their detail at this zoom.
   const linesAt = (h: number) => {
@@ -268,17 +322,7 @@ export function boardTitle(area: TitleArea, cam: Camera, clear: (left: number, t
     return h * small >= 0.7 && shows(cam, LOD.designator, h * small) ? 2 : 1;
   };
   const useInset = interior.h >= Math.max(1.2, whole.h * 2 / 3) && linesAt(interior.h) === linesAt(whole.h);
-  const { h, cx, cy } = useInset ? interior : whole;
-  const dir = cam.cb < 0 ? -1 : 1;
-  const withRev = h * small >= 0.7;
-  const top = cy + dir * h * (withRev ? height : t[3] - t[1]) / 2;
-  const line = (text: string, bounds: Box, size: number, inkTop: number): Text => ({
-    text, h: size, dx: dir, dy: 0, align: 'center',
-    x: cx - dir * size * (bounds[0] + bounds[2]) / 2, y: inkTop + dir * size * bounds[1],
-  });
-  const lines: Text[] = [{ ...line(title, t, h, top), title: true }];
-  if (withRev) lines.push(line(rev, r, h * small, top - dir * h * (t[3] - t[1] + gap)));
-  return lines;
+  return useInset ? interior : whole;
 }
 
 /** The largest readable title in a rectangle of clear cells, with spare room on all four sides. */

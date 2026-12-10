@@ -6,22 +6,38 @@ import { edgeStart, isEdge, newPin, PINS_MAX, SEED_MAX, type PinKindId, type Pin
 import type { Settings } from '../settings';
 import type { Change } from './settings-context';
 
-/** What is being edited over the preview, a mask or a pin but never both, and how the panels change it. */
+/** What is being edited over the preview, one mask, pin or title at a time, and how the panels change it. */
 export function useEditing(set: Settings, change: Change, map: PictureMap | null, area: [number, number, number, number], outcomes: PinOutcomes | undefined) {
   const [maskId, setMaskId] = useState<string | null>(null);
   const [pinId, setPinId] = useState<string | null>(null);
 
+  const [movingTitle, setMovingTitle] = useState(false);
+
   const selectMask = (id: string | null) => {
     setMaskId(id);
-    if (id) setPinId(null);
+    if (id) {
+      setPinId(null);
+      setMovingTitle(false);
+    }
   };
   const selectPin = (id: string | null) => {
     setPinId(id);
-    if (id) setMaskId(null);
+    if (id) {
+      setMaskId(null);
+      setMovingTitle(false);
+    }
+  };
+  const editTitle = (active: boolean) => {
+    if (active) {
+      setMaskId(null);
+      setPinId(null);
+    }
+    setMovingTitle(active);
   };
   const clear = () => {
     setMaskId(null);
     setPinId(null);
+    setMovingTitle(false);
   };
 
   const masking: MaskEditing | null = map && maskId && set.imageMasks.some((m) => m.id === maskId)
@@ -42,5 +58,5 @@ export function useEditing(set: Settings, change: Change, map: PictureMap | null
     }
     : undefined;
 
-  return { maskId, pinId, selectMask, selectPin, clear, masking, pinning, addPin };
+  return { maskId, pinId, movingTitle, editTitle, selectMask, selectPin, clear, masking, pinning, addPin };
 }

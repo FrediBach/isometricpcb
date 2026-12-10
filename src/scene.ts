@@ -180,7 +180,7 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
         imageHatching: REFERENCE_SETTINGS.imageHatching,
       }
     : {};
-  const quiet: Settings = { ...set, ...canonical, frame: false, marginalia: false, humanize: 0, imagePreserveSpace: false };
+  const quiet: Settings = { ...set, ...canonical, titleMode: 'auto', frame: false, marginalia: false, humanize: 0, imagePreserveSpace: false };
   const base = { hw, hh, r, thickness: THICKNESS, edge: set.boardEdge, outline: boardOutline(hw, hh, r), plan, art };
   const measure = (placed: Placement) => {
     const traces = placed.assemblies.flatMap((g) =>

@@ -1,6 +1,8 @@
 /// <reference lib="webworker" />
 import { planDrawing } from './panels';
 import { polylineLength, type PlotStats } from './plot';
+import { boardProjection, type Affine } from './image-map';
+import type { TitleBlock } from './silk';
 import { render, type Counts } from './render';
 import type { Settings } from './settings';
 import type { StageProgress } from './app/stages';
@@ -29,7 +31,7 @@ export type Job =
 export type Reply =
   | { id: number; kind: 'scored'; likeness: Likeness | null }
   | ({ id: number; kind: 'progress' } & StageProgress)
-  | { id: number; kind: 'done'; svg: string; stats: PlotStats; counts: Counts; features: Features; ms: number; likeness?: Likeness; size: [number, number]; plan: PlanView; pins?: PinOutcomes; tinted?: Blob }
+  | { id: number; kind: 'done'; svg: string; stats: PlotStats; projection: Affine; title?: TitleBlock; titleVisible: boolean; counts: Counts; features: Features; ms: number; likeness?: Likeness; size: [number, number]; plan: PlanView; pins?: PinOutcomes; tinted?: Blob }
   | { id: number; kind: 'error'; text: string; missing?: string };
 
 /** Pictures sent, the last two used, by id. */
@@ -161,7 +163,7 @@ self.onmessage = async (e: MessageEvent<Job>) => {
     }
     const ink = features(filed);
     const longestTraceMm = board.traces.reduce((max, trace) => Math.max(max, polylineLength(trace.pts)), 0);
-    post({ id, kind: 'done', svg: planned.svg, stats: planned.stats, counts: drawing.counts, features: ink, ms: performance.now() - t0, likeness: score(set) ?? undefined, size: [board.hw * 2, board.hh * 2], plan: { W: p.W, H: p.H, zone, corners, shares, sizes: partCounts(board.parts), traceMm: ink.traces?.[1] ?? 0, longestTraceMm, circuits }, pins: board.pins, tinted }, [zone.buffer]);
+    post({ id, kind: 'done', projection: boardProjection(cam), title: drawing.title, titleVisible: drawing.titleVisible, svg: planned.svg, stats: planned.stats, counts: drawing.counts, features: ink, ms: performance.now() - t0, likeness: score(set) ?? undefined, size: [board.hw * 2, board.hh * 2], plan: { W: p.W, H: p.H, zone, corners, shares, sizes: partCounts(board.parts), traceMm: ink.traces?.[1] ?? 0, longestTraceMm, circuits }, pins: board.pins, tinted }, [zone.buffer]);
   } catch (err) {
     post({ id, kind: 'error', text: err instanceof Error ? err.message : String(err) });
   }

@@ -54,6 +54,13 @@ export type Settings = {
 
   /** Text on the board's silkscreen; empty uses the image's name. */
   boardName: string;
+  /** Where the title and revision are lettered. Hidden also omits the name in the margin. */
+  titleMode: 'auto' | 'manual' | 'hidden';
+  /** Manual centre as fractions of the board from its left and far edges. */
+  titleX: number;
+  titleY: number;
+  /** Manual title cap height in board millimetres. */
+  titleHeight: number;
   /** Sheet millimetres per board millimetre. */
   zoom: number;
   /** Turn of the board on the sheet, degrees: 0 shows its long edge square to the viewer. */
@@ -219,6 +226,10 @@ export const REFERENCE_SETTINGS: Settings = {
   artFill: true,
 
   boardName: '',
+  titleMode: 'auto',
+  titleX: 0.5,
+  titleY: 0.5,
+  titleHeight: 3,
   zoom: 2,
   bearing: 30,
   tilt: 45,

@@ -8,7 +8,7 @@ import type { StageProgress } from './app/stages';
 import { ImageHatching } from './image-hatching';
 import { ImageSpace } from './image-space';
 import { humanize } from './humanize';
-import { boardTitle, SILK_EDGE } from './silk';
+import { boardTitle, SILK_EDGE, titleFits, type TitleBlock } from './silk';
 import { letter } from './lettering';
 import { LOD, shows } from './lod';
 import { frame, marginalia } from './marginalia';
@@ -24,7 +24,7 @@ import { BAND_DENSITY, bandAt, pourAngles, pourClearance, pourPlanes, traceOutli
 import type { BoardArt } from './art';
 
 export type Counts = { parts: number; pads: number; traces: number; vias: number };
-export type Drawing = { pens: number[][][]; counts: Counts };
+export type Drawing = { pens: number[][][]; counts: Counts; title?: TitleBlock; titleVisible: boolean };
 
 /** Depth-buffer pixels for one sheet, and the most a set of sheets gets (each takes about 30 bytes). */
 const PAPER_PIXELS = 7e6;
@@ -222,9 +222,10 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
   const space = cutoffs || set.imagePreserveSpace ? new ImageSpace(target, cutoffs ?? set.imageHighlight, set.penWidth) : undefined;
   // Whether the board letters its own name, so the margin notes needn't repeat it.
   let titled = false;
+  let title: TitleBlock | undefined;
   if (anywhere('silkscreen')) withPen('designators', () => {
     const test: Test = (x, y, d) => !paper.on(M.copper, x, y) && !(art && paper.on(art.mask, x, y)) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
-    const title = board.titleArea && boardTitle(board.titleArea, cam, (l, t, r, b) => {
+    const clear = (l: number, t: number, r: number, b: number) => {
       if (space && !space.keepsBox(l, t, r, b)) return false;
       if (silkMask && !silkMask.on('silkscreen', ...cam.ground((l + r) / 2, (t + b) / 2))) return false;
       // Every pixel under this patch must be clear of copper and visible past the parts in front.
@@ -237,9 +238,16 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
           if (M.clear[p] || paper.z[p] < depth) return false;
       }
       return true;
-    });
+    };
+    const manual = set.titleMode === 'manual' ? {
+      cx: (2 * set.titleX - 1) * board.hw, cy: (1 - 2 * set.titleY) * board.hh, h: set.titleHeight,
+    } : undefined;
+    if (board.titleArea && set.titleMode !== 'hidden') title = boardTitle(board.titleArea, cam, clear, manual) ?? undefined;
+    let letters = board.text;
+    if (title && (!manual || (title.lines.every(t => silkAt(t.x, t.y)) && titleFits(title, board, cam, clear))))
+      letters = [...letters, ...title.lines];
     paper.fine(() => {
-      for (const t of title ? [...board.text, ...title] : board.text) {
+      for (const t of letters) {
         if (!silkAt(t.x, t.y)) continue;
         if (!shows(cam, LOD.designator, t.h)) continue;
         if (t.title) titled = true;
@@ -309,7 +317,7 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
       marginPen.push(...marginalia(set, cam, size, titled, undefined, { rect: [x0, y0, x1, y1], m: cam.margins[0], bottom: panelOrigin(cam.layout, i)[1] + cam.layout.sheet[1], notes }));
     });
   }
-  return { pens: paper.pens, counts };
+  return { pens: paper.pens, counts, title, titleVisible: titled };
 }
 
 /** Board art's mask, and the rings whose edges outline it: fills, and strokes wide enough to draw as two edges. */

@@ -15,6 +15,7 @@ import type { PlanView } from '../worker';
 import { PenDot } from './title-block';
 import { MaskEditor, type MaskEditing } from './mask-editor';
 import { PinLayer, type PinEditing } from './pin-layer';
+import { TitleEditor } from './title-editor';
 import { PinLens } from './pin-lens';
 import { apply } from '../image-map';
 import { onEdge } from '../image-pins';
@@ -124,6 +125,8 @@ type PreviewProps = {
   masking?: MaskEditing | null;
   /** The pin being edited, over the drawing; a click on the drawing moves it there. */
   pinning?: PinEditing | null;
+  titlePosition?: [number, number];
+  onTitleMove: (x: number, y: number) => void;
 };
 
 /** The image over the preview: flat on the sheet as Fill or Fit put it, or on the board, with its corners on the sheet. */
@@ -132,7 +135,7 @@ export type Overlay = { url: string; placed: Placed; rect: [number, number, numb
 /** How far Squint blurs, mm on the sheet: about what arm's length does to a pen line. */
 const SQUINT_MM = 1.5;
 
-export function Preview({ result, sheet, layout, zoom, pens, mono, status, overlay, squint = false, plan, masking, pinning }: PreviewProps) {
+export function Preview({ result, sheet, layout, zoom, pens, mono, status, overlay, squint = false, plan, masking, pinning, titlePosition, onTitleMove }: PreviewProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const ink = useRef<HTMLDivElement>(null);
@@ -200,7 +203,7 @@ export function Preview({ result, sheet, layout, zoom, pens, mono, status, overl
           <div ref={ink} className="relative size-full" style={squint ? { filter: `blur(calc(var(--mm) * ${SQUINT_MM}))` } : undefined} />
           {plan && <PlanLayer plan={plan} sheet={sheet} />}
           {overlay && <ImageOverlay overlay={overlay} sheet={sheet} />}
-          <Editors masking={masking} pinning={pinning} sheet={sheet} />
+          <Editors masking={masking} pinning={pinning} sheet={sheet} result={result} titlePosition={titlePosition} onTitleMove={onTitleMove} />
         </div>
       </div>
       {plan && <PlanLegend plan={plan} />}
@@ -236,9 +239,10 @@ function usePinPick(paper: RefObject<HTMLDivElement | null>, ink: RefObject<HTML
 }
 
 /** The mask or the pins being edited, over the drawing: a mask being edited hides the pins. */
-function Editors({ masking, pinning, sheet }: { masking?: MaskEditing | null; pinning?: PinEditing | null; sheet: [number, number] }) {
+function Editors({ masking, pinning, sheet, result, titlePosition, onTitleMove }: Pick<PreviewProps, 'masking' | 'pinning' | 'sheet' | 'result' | 'titlePosition' | 'onTitleMove'>) {
   if (masking) return <MaskEditor {...masking} sheet={sheet} />;
-  return pinning ? <PinLayer {...pinning} sheet={sheet} /> : null;
+  if (pinning) return <PinLayer {...pinning} sheet={sheet} />;
+  return result && titlePosition ? <TitleEditor result={result} position={titlePosition} onMove={onTitleMove} /> : null;
 }
 
 /** A sheet of paper lying on the stage. */

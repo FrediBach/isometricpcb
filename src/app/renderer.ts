@@ -2,6 +2,8 @@ import { circuitPreview } from './model';
 import type { Picture } from '../picture';
 import type { Likeness } from '../image-tone';
 import { recolor, type PlotStats } from '../plot';
+import type { Affine } from '../image-map';
+import type { TitleBlock } from '../silk';
 import type { Counts } from '../render';
 import { layout, type Layout } from '../panels';
 import type { Settings } from '../settings';
@@ -35,6 +37,10 @@ export type RenderResult = {
   features: Features;
   /** The board's length and width, mm. */
   size: [number, number];
+  projection: Affine;
+  title?: TitleBlock;
+  titleVisible: boolean;
+  titleMode: Settings['titleMode'];
   /** The board's plan, for the Plan view. */
   plan: PlanView;
   ms: number;
@@ -106,7 +112,7 @@ export class Renderer {
         this.onStatus({ text: '', state: 'idle' });
         // Pens may have changed while this drawing was on the worker; colour costs no redraw.
         const likeness = r.likeness && { ...r.likeness, look: scoreLook(drawn) };
-        this.onResult(recolor({ svg: r.svg, sheet: layout(drawn).wall, layout: layout(drawn), stats: r.stats, counts: r.counts, features: r.features, size: r.size, plan: r.plan, ms: r.ms, mono: drawn.mono, speed: drawn.speed, likeness, pins: r.pins, tinted: r.tinted }, { ...set, mono: drawn.mono }));
+        this.onResult(recolor({ svg: r.svg, sheet: layout(drawn).wall, layout: layout(drawn), stats: r.stats, counts: r.counts, features: r.features, size: r.size, projection: r.projection, title: r.title, titleVisible: r.titleVisible, titleMode: drawn.titleMode, plan: r.plan, ms: r.ms, mono: drawn.mono, speed: drawn.speed, likeness, pins: r.pins, tinted: r.tinted }, { ...set, mono: drawn.mono }));
       }
       this.dispatch();
     };
