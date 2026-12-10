@@ -1,0 +1,90 @@
+/**
+ * Rules for types of component: what survives a link, and that the layout keeps to them, for the
+ * whole drawing and under a mask. The board rules with rules on are checked in layout.test.ts.
+ */
+import { describe, expect, test } from 'vitest';
+import { MaskField, newMask, validMasks } from '@/image-masks';
+import { neutralRule, SIZE_RANGE, span, validRules, type PartRule } from '@/part-rules';
+import { partType } from '@/part-types';
+import { boardScene } from '@/scene';
+import { REFERENCE_SETTINGS, type Settings } from '@/settings';
+import { fixturePicture } from '../support/pictures';
+
+const rule = (type: PartRule['type'], more: Partial<PartRule> = {}): PartRule => ({ ...neutralRule(type), ...more });
+
+describe('links', () => {
+  test('rules keep known types once, numbers in range, least no more than most', () => {
+    const [lo, hi] = SIZE_RANGE.chips;
+    const out = validRules([
+      { type: 'chips', chance: 9, least: 20, most: 6 },
+      { type: 'chips', chance: 1 },
+      { type: 'gizmos', chance: 1 },
+      null,
+      { type: 'valves', chance: -1, least: -5, most: 999 },
+    ]);
+    expect(out).toEqual([
+      { type: 'chips', chance: 4, least: 6, most: 20 },
+      { type: 'valves', chance: 0, least: SIZE_RANGE.valves[0], most: SIZE_RANGE.valves[1] },
+    ]);
+    expect(lo).toBeLessThan(4);
+    expect(hi).toBeGreaterThan(40);
+  });
+
+  test('masks keep their rules', () => {
+    const m = { ...newMask('ellipse', [], 100, 100), rules: [rule('chips', { chance: 2 }), { type: 'nope' }] };
+    expect(validMasks([m])[0].rules).toEqual([rule('chips', { chance: 2 })]);
+    expect(validMasks([{ ...m, rules: [] }])[0].rules).toBeUndefined();
+  });
+
+  test('a mask mixes its rule over the drawing’s across its feather', () => {
+    const m = { ...newMask('rect', [], 100, 100), pts: [0.25, 0.5, 0.25, 0.5], feather: 0, rules: [rule('chips', { chance: 3, most: 10 })] };
+    const field = new MaskField([m], REFERENCE_SETTINGS, { x0: 0, y0: 0, cell: 1, W: 100, H: 100 }, [1, 0, 0, 1, 0, 0], { w: 100, h: 100 });
+    const base = neutralRule('chips');
+    expect(field.rule('chips', base, 20, 50)).toMatchObject({ chance: 3, most: 10 });
+    expect(field.rule('chips', base, 80, 50)).toEqual(base);
+    expect(field.rule('resistors', neutralRule('resistors'), 20, 50)).toEqual(neutralRule('resistors'));
+  });
+});
+
+describe.each([false, true])('the layout keeps to them (circuits %s)', (circuits) => {
+  const pic = fixturePicture('typographic-art');
+  const set: Settings = { ...REFERENCE_SETTINGS, bearing: 0, tilt: 70 };
+  const board = (more: Partial<Settings>) => boardScene(pic, { ...set, ...more }, undefined, circuits).board;
+  const ofType = (parts: { kind: string; size: number[] }[], t: string) => parts.filter((p) => partType(p.kind, p.size) === t);
+  const plain = board({});
+
+  test('a rule that changes nothing changes nothing', () => {
+    const same = board({ partRules: [rule('chips'), rule('valves')] });
+    expect(same.parts).toEqual(plain.parts);
+  });
+
+  test('chips keep within their sizes', () => {
+    const sizes = (parts: { kind: string; size: number[] }[]) => ofType(parts, 'chips').map((p) => span(p.kind, p.size));
+    const most = Math.floor(Math.max(...sizes(plain.parts))) - 1;
+    const small = sizes(board({ partRules: [rule('chips', { most })] }).parts);
+    expect(small.length).toBeGreaterThan(0);
+    expect(Math.max(...small)).toBeLessThanOrEqual(most + 1e-6);
+    const large = sizes(board({ partRules: [rule('chips', { least: 10 })] }).parts);
+    // The circuit art's crowded board may have no room left for a chip that large.
+    if (!circuits) expect(large.length).toBeGreaterThan(0);
+    if (large.length) expect(Math.min(...large)).toBeGreaterThanOrEqual(10 - 1e-6);
+  }, 30000);
+
+  test('likelihood thins a type out, rules it out at zero, and makes another commoner', () => {
+    const count = (parts: { kind: string; size: number[] }[], t: string) => ofType(parts, t).length;
+    const half = board({ partRules: [rule('resistors', { chance: 0.3 })] });
+    expect(count(half.parts, 'resistors')).toBeLessThan(count(plain.parts, 'resistors') * 0.7);
+    expect(count(half.parts, 'resistors')).toBeGreaterThan(0);
+    expect(count(board({ partRules: [rule('resistors', { chance: 0 })] }).parts, 'resistors')).toBe(0);
+    const more = board({ partRules: [rule('chips', { chance: 4 })] });
+    expect(count(more.parts, 'chips')).toBeGreaterThan(count(plain.parts, 'chips') * 1.5);
+  }, 30000);
+
+  test('a mask’s rule applies under it', () => {
+    const all = { ...newMask('rect', [], 100, 100), pts: [0.5, 0.5, 0.7, 0.7], feather: 0, rules: [rule('capacitors', { chance: 0 })] };
+    expect(ofType(plain.parts, 'capacitors').length).toBeGreaterThan(0);
+    const masked = board({ imageMasks: [all] });
+    expect(ofType(masked.parts, 'capacitors')).toHaveLength(0);
+    expect(masked.parts.length).toBeGreaterThan(0);
+  }, 30000);
+});

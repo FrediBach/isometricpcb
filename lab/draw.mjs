@@ -7,6 +7,7 @@
  *   npm run draw -- --images astronaut --set zoom=4,bearing=0
  *   npm run draw -- --closeups 210,150,60            close-ups: centre x, y and width, mm
  *   npm run draw -- --art logo.svg --set artLayer=silk   an SVG laid on the board as art
+ *   npm run draw -- --json '{"partRules":[{"type":"chips","chance":3,"least":0,"most":99}]}'   settings as JSON, for lists
  */
 import { mkdirSync, writeFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -26,7 +27,7 @@ const circuits = argv.includes('--circuits');
 const outDir = path.join(here, 'out', name);
 mkdirSync(outDir, { recursive: true });
 const parse = (v) => (v === 'true' ? true : v === 'false' ? false : Number.isFinite(Number(v)) && v !== '' ? Number(v) : v);
-const more = Object.fromEntries((opt('set', '') || '').split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => [k, parse(v)]));
+const more = { ...Object.fromEntries((opt('set', '') || '').split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => [k, parse(v)])), ...JSON.parse(opt('json', '{}')) };
 const artFile = opt('art', '') ? path.resolve(opt('art', '')) : undefined;
 const closeups = (opt('closeups', '') || '').split(';').filter(Boolean).map((c) => c.split(',').map(Number));
 const dir = opt('dir', path.join(here, 'images'));

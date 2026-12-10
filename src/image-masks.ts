@@ -12,6 +12,7 @@ import { ZONES, type Zone } from './board';
 import { apply, type Affine } from './image-map';
 import type { Grid } from './image-tone';
 import type { Settings } from './settings';
+import { validRules, type ComponentTypeId, type PartRule, type RuleValues } from './part-rules';
 
 /** Settings a mask can set for its part of the picture, in the order the panel lists them. */
 export const MASK_KEYS = [
@@ -66,6 +67,8 @@ export type ImageMask = {
   values: Partial<Record<MaskKey, number>>;
   /** The block the shape asks zoning to put here. */
   zone?: Zone;
+  /** Rules for types of component inside it, over the drawing's own. */
+  rules?: PartRule[];
   tint?: SourceTint;
 };
 
@@ -116,15 +119,16 @@ export function mainValue(set: Settings, key: MaskKey): number {
 export const isSwitch = (k: MaskKey): k is MaskSwitch => (MASK_SWITCHES as readonly MaskKey[]).includes(k);
 
 /** Masks that take part in the drawing. */
-export const activeMasks = (masks: readonly ImageMask[] | undefined) => (masks ?? []).filter((m) => !m.off && m.amount > 0 && (m.zone || Object.keys(m.values).length > 0 || (m.tint?.amount ?? 0) > 0));
+export const activeMasks = (masks: readonly ImageMask[] | undefined) => (masks ?? []).filter((m) => !m.off && m.amount > 0 && (m.zone || Object.keys(m.values).length > 0 || !!m.rules?.length || (m.tint?.amount ?? 0) > 0));
 
-/** A cache key for the masks that change `keys`, with their blocks too when `zones` is set. */
+/** A cache key for the masks that change `keys`, with their blocks and rules for components too when `zones` is set: both steer the layout. */
 export function masksKey(masks: readonly ImageMask[] | undefined, keys: readonly MaskKey[], zones = false): string {
   const out: unknown[] = [];
   for (const m of activeMasks(masks)) {
     const values = keys.filter((k) => m.values[k] !== undefined).map((k) => [k, m.values[k]]);
     const zone = zones ? m.zone : undefined;
-    if (values.length || zone) out.push([m.shape, m.pts, m.angle, m.round, m.feather, m.amount, m.invert, values, zone]);
+    const rules = zones && m.rules?.length ? m.rules : undefined;
+    if (values.length || zone || rules) out.push([m.shape, m.pts, m.angle, m.round, m.feather, m.amount, m.invert, values, zone, rules]);
   }
   return out.length ? JSON.stringify(out) : '';
 }
@@ -281,7 +285,7 @@ export class MaskField {
 
   constructor(masks: readonly ImageMask[], private readonly set: Settings, readonly grid: Grid, toPx: Affine, picture: { w: number; h: number }, circles: readonly ZoneCircle[] = []) {
     const short = Math.min(picture.w, picture.h);
-    this.weights = activeMasks(masks).filter((m) => m.zone || Object.keys(m.values).length > 0).map((mask) => ({
+    this.weights = activeMasks(masks).filter((m) => m.zone || Object.keys(m.values).length > 0 || m.rules?.length).map((mask) => ({
       mask,
       w: maskWeights(mask, maskOutline(mask, picture.w, picture.h), Math.max(0, Math.min(FEATHER_MAX, mask.feather)) * short, grid, toPx),
     }));
@@ -295,6 +299,36 @@ export class MaskField {
   /** Whether any mask changes `key`. */
   varies(key: MaskKey): boolean {
     return this.weights.some((m) => m.mask.values[key] !== undefined);
+  }
+
+  /** The types of component some mask has a rule for. */
+  ruleTypes(): Set<ComponentTypeId> {
+    return new Set(this.weights.flatMap(({ mask }) => (mask.rules ?? []).map((r) => r.type)));
+  }
+
+  /** A type's rule at a position: `base`, the drawing's, mixed towards each mask's rule for it in turn. */
+  rule(t: ComponentTypeId, base: RuleValues, x: number, y: number): RuleValues {
+    let out = base;
+    let c = -1;
+    for (const { mask, w } of this.weights) {
+      const r = mask.rules?.find((o) => o.type === t);
+      if (!r) continue;
+      if (c < 0) c = this.cell(x, y);
+      const k = w[c];
+      if (k <= 0) continue;
+      out = { chance: out.chance + k * (r.chance - out.chance), least: out.least + k * (r.least - out.least), most: out.most + k * (r.most - out.most) };
+    }
+    return out;
+  }
+
+  /** The highest likelihood a mask gives a type where it applies in full, against `own`, the drawing's. */
+  rulePeak(t: ComponentTypeId, own: number): number {
+    let top = own;
+    for (const { mask } of this.weights) {
+      const r = mask.rules?.find((o) => o.type === t);
+      if (r) top = Math.max(top, own + Math.min(1, mask.amount) * (r.chance - own));
+    }
+    return top;
   }
 
   /** The value of `key` on every cell, or null where no mask changes it. */
@@ -427,7 +461,9 @@ export function validMasks(raw: unknown): ImageMask[] {
     }
     const id = typeof r.id === 'string' && /^[a-z0-9]{1,12}$/.test(r.id) && !out.some((o) => o.id === r.id) ? r.id : newMaskId(out);
     const tint = r.tint as Partial<SourceTint> | null | undefined;
+    const rules = validRules(r.rules);
     out.push({
+      ...(rules.length ? { rules } : {}),
       ...(typeof r.zone === 'string' && (ZONES as readonly string[]).includes(r.zone) ? { zone: r.zone as Zone } : {}),
       ...(tint && typeof tint.colour === 'string' && /^#[\da-f]{6}$/i.test(tint.colour) ? {
         tint: { colour: tint.colour, mode: TINT_MODES.find((mode) => mode === tint.mode) ?? 'Colour', amount: clamp(tint.amount, 0, 1, 0.5) },

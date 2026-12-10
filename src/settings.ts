@@ -1,6 +1,7 @@
 import type { ImageMask } from './image-masks';
 import type { ImagePin } from './image-pins';
 import type { ExoticTypeId, PartTypeId } from './part-types';
+import type { PartRule } from './part-rules';
 import { PALETTES, REFERENCE_PENS } from './palettes';
 
 export type Settings = {
@@ -77,6 +78,8 @@ export type Settings = {
   partsOff: PartTypeId[];
   /** Exotic types of component put on the board, all off unless named (`src/part-types.ts`). */
   exotics: ExoticTypeId[];
+  /** Rules for types of component: how likely they are and the sizes they come in (`src/part-rules.ts`). */
+  partRules: PartRule[];
   /** How much is wired up, 0 to 12: 1 routes about as much as a real board shows on top. */
   routing: number;
   /** How strongly lines in the image steer buses and long traces, 0 to 1. */
@@ -229,6 +232,7 @@ export const REFERENCE_SETTINGS: Settings = {
   largeParts: 1,
   partsOff: [],
   exotics: [],
+  partRules: [],
   routing: 1,
   contours: 0.5,
   buses: 0.65,

@@ -6,7 +6,7 @@
 2. **Model** (`src/models.ts`, `model()`): a `case` building it from `prism`, `cylinder`, `lying`, `moulded`, `leads`, `darkTop`, `heatSink` and `mouth`, in board mm, heights times `set.heightScale`. Gate small details with a rule from `src/lod.ts` and the relevant setting (`leads`, `topHatch`, `heatsinks`). File lines under a layer (`parts`, `leads`, `tops`, `heatsinks`, `connectors`).
 3. **Silkscreen** (`src/silk.ts`): a `case` if its legend isn't a plain box.
 4. **Placement** (`src/place.ts`): where it goes: in a zone's row filler, beside a host with `beside()`, or as a connector option. Respect [board-rules.md](board-rules.md).
-5. **Type** (`src/part-types.ts`): the type of component its switch falls under, in `BY_KIND` or, if its size decides, in `partType()`. An exotic, opt-in kind gets a type of its own in `EXOTIC_TYPES` and `EXOTIC_KINDS` instead, and its blocks, count and spacing in `EXOTIC_PLACES` (`src/place.ts`); the ordinary fillers never place it.
+5. **Type** (`src/part-types.ts`): the type of component its switch falls under, in `BY_KIND` or, if its size decides, in `partType()`. List it in its type's `PARTS` in `src/part-rules.ts` in every size the layout uses, so size rules can swap to and from it and its type's size dials reach it. An exotic, opt-in kind gets a type of its own in `EXOTIC_TYPES` and `EXOTIC_KINDS` instead, and its blocks, count and spacing in `EXOTIC_PLACES` (`src/place.ts`); the ordinary fillers never place it.
 6. Add it to `KINDS` in `test/unit/board.test.ts`, run `npm test`, look at the drawings, and if it changes what a zone lays down, `npm run calibrate -- --write`.
 7. Add it to the README's part table.
 

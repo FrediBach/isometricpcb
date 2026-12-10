@@ -20,6 +20,8 @@ import { PANEL_GAP_MAX, PANELS_MAX } from '../panels';
 import { PalettePicker } from './palette-picker';
 import { MaskPanel } from './mask-panel';
 import { PinPanel } from './pin-panel';
+import { RulePanel } from './rule-panel';
+import { isExotic, type ComponentTypeId } from '../part-rules';
 import type { PictureMap } from '../image-map';
 import type { PinKindId, PinOutcomes } from '../image-pins';
 import { PenDot } from './title-block';
@@ -299,7 +301,8 @@ export function PartsSection() {
   const off = new Set(set.partsOff);
   const exotic = new Set(set.exotics);
   const layers = `${LAYER_KEYS.filter(([k]) => set[k]).length} of ${LAYER_KEYS.length} layers`;
-  const summary = [layers, off.size ? `${PART_TYPE_IDS.length - off.size} of ${PART_TYPE_IDS.length} components` : '', exotic.size ? `${exotic.size} exotic` : ''].filter(Boolean).join(SEP);
+  const summary = [layers, off.size ? `${PART_TYPE_IDS.length - off.size} of ${PART_TYPE_IDS.length} components` : '', exotic.size ? `${exotic.size} exotic` : '', set.partRules.length ? `${set.partRules.length} ${set.partRules.length === 1 ? 'rule' : 'rules'}` : ''].filter(Boolean).join(SEP);
+  const idle = (t: ComponentTypeId) => (isExotic(t) ? (exotic.has(t) ? undefined : 'Switched off under Exotic components: switch it on for this rule to apply.') : off.has(t) ? 'Switched off under Components: switch it on for this rule to apply.' : undefined);
   return (
     <FoldingSection index={7} title="Parts and copper" summary={summary}>
       <Caption>Component mix</Caption>
@@ -329,6 +332,9 @@ export function PartsSection() {
         ))}
       </KeyGrid>
       <Hint className="mt-2 mb-0">Off until switched on. Each type switched on puts a few of its parts where the picture suits them. Pins place them either way.</Hint>
+      <Caption className="mt-4">Component rules</Caption>
+      <RulePanel rules={set.partRules} onChange={(rules, fromSlider) => change('partRules', rules, fromSlider)} idle={idle} />
+      <Hint className="mt-2 mb-0">Pick a type of component to make it more or less likely and to set the smallest and largest of its parts, measured along the longer side with the pads. Parts outside the sizes are swapped for the nearest size that is allowed. Masks can set rules of their own. Pinned parts follow none.</Hint>
     </FoldingSection>
   );
 }

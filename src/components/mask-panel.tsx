@@ -12,6 +12,8 @@ import type { PictureMap } from '../image-map';
 import { duplicateMask, FEATHER_MAX, isSwitch, mainValue, mirrorMask, MASKS_MAX, newMask, NO_SPACE, TINT_MODES, type ImageMask, type MaskKey, type MaskShape, type MaskSwitch, type SourceTint } from '../image-masks';
 import { Caption, Hint, KeyGrid } from './fields';
 import { ZONE_COLOURS } from './zone-colours';
+import { RulePanel } from './rule-panel';
+import { neutralRule } from '../part-rules';
 
 const SHAPES: { shape: MaskShape; label: string; Icon: typeof CircleIcon }[] = [
   { shape: 'ellipse', label: 'Ellipse', Icon: CircleIcon },
@@ -113,7 +115,7 @@ export function MaskPanel({ map, selected, onSelect }: Props) {
       {masks.length > 0 && (
         <ul className="m-0 mb-2 list-none border-t p-0">
           {masks.map((m, i) => {
-            const changed = Object.keys(m.values).length + Number(!!m.tint);
+            const changed = Object.keys(m.values).length + Number(!!m.tint) + (m.rules?.length ?? 0);
             const summary = [m.zone && ZONE_INFO[m.zone].name, changed > 0 && `${changed} set`].filter(Boolean).join(' · ');
             const on = m.id === selected;
             const name = `${SHAPE_NAME[m.shape]} ${i + 1}`;
@@ -277,6 +279,16 @@ function MaskSettings({ mask, index, count, update, shift, onDuplicate, onDone }
           })}
         </div>
       ))}
+      <Caption className="mt-3">Component rules</Caption>
+      <RulePanel
+        rules={mask.rules ?? []}
+        onChange={(rules, fromSlider) => {
+          const { rules: _old, ...rest } = mask;
+          update(rules.length ? { ...rest, rules } : rest, fromSlider);
+        }}
+        start={(t) => ({ ...(set.partRules.find((r) => r.type === t) ?? neutralRule(t)) })}
+      />
+      <Hint className="mt-2">Inside the shape these rules take over from the drawing’s, mixing across the feather. A new one starts from the drawing’s.</Hint>
       <Hint className="mt-2">Settings shown in grey follow the drawing’s own. Scale, view, block size, colour, light, sheet and pens are the drawing’s everywhere.</Hint>
     </div>
   );

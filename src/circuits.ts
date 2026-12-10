@@ -23,6 +23,7 @@ import {
 } from './recipes';
 import { partMix } from './part-mix';
 import { partTypes } from './part-types';
+import type { PartRules } from './part-rules';
 import { hash } from './rng';
 import type { Settings } from './settings';
 
@@ -42,7 +43,8 @@ export function assemble(
   put: (s: Site) => Part,
   parts: Part[],
   pads: Pad[],
-  measure?: (groups: Assembly[]) => Float32Array
+  measure?: (groups: Assembly[]) => Float32Array,
+  rules?: PartRules
 ): Assembly[] {
   const groups: Assembly[] = [];
   const accepts = partMix(set);
@@ -119,6 +121,9 @@ export function assemble(
         py = ty(s.x, s.y),
         rr = turn(s.rot + rot);
       if (kept && !kept(s.kind, s.size)) return false;
+      // A recipe needs its own parts: one a rule turns away, by size or likelihood, turns the
+      // recipe away. Likelihood is drawn once where the recipe would stand.
+      if (rules?.refuses(s, px, py, [x, y])) return false;
       const f = footprint(s.kind, s.size),
         cx = rr % 2 ? f.hw : f.hl,
         cy = rr % 2 ? f.hl : f.hw;

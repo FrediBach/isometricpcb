@@ -14,6 +14,7 @@ import type { Settings } from './settings';
 
 import { partMix } from './part-mix';
 import { EXOTIC_KINDS, EXOTIC_TYPE_IDS, partTypes, type ExoticTypeId } from './part-types';
+import { partRules, type PartSpec, type Refusal } from './part-rules';
 import { assemble } from './circuits';
 import type { Assembly } from './recipes';
 import type { Camera } from './camera';
@@ -61,7 +62,7 @@ class Occupancy {
   }
 }
 
-type Spec = { kind: string; size: number[]; sink?: boolean };
+type Spec = PartSpec;
 
 const snap = (v: number) => Math.round(v / GRID) * GRID;
 /** A set of zones as bits, for quick tests in hot loops. */
@@ -184,7 +185,7 @@ const EXOTIC_PLACES: Record<ExoticTypeId, { zones: number[]; per: number; most: 
 
 /**
  * Lay out the parts of a board over its plan. `masks` can set Technology, Density, Likeness, the
- * part mix and heat sinks for parts of the board. `pins` are placed first, each at the free spot
+ * part mix, heat sinks and rules for types of component for parts of the board. `pins` are placed first, each at the free spot
  * nearest it, and `outcomes` records which found room. Nothing is placed on ground `art` keeps.
  */
 export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean, guidance?: { cam: Camera; flow: Flow; target: Target; measure?: (placed: Placement) => Float32Array }, masks?: MaskField, pins: readonly PlacedPin[] = [], outcomes: PinOutcomes = {}, art?: ArtKeep): Placement {
@@ -197,6 +198,14 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const fiducials: [number, number][] = [];
   const accepts = partMix(set, masks);
   const kept = partTypes(set.partsOff);
+  const rules = partRules(set, masks);
+  // Where the part being looked for was chosen, so a rule's likelihood is drawn once for it
+  // however many spots round it are tried; null uses each spot's own.
+  let anchor: [number, number] | null = null;
+  // Whether parts are being put down by a filler, where a likelier type may take another's place.
+  let filling = false;
+  // Why the last `fits` was turned away by a rule, if it was.
+  let refused: Refusal | null = null;
   // Technology and Density where the part being placed stands: `here()` sets them for each site.
   let density = set.density;
   let era = set.era;
@@ -230,10 +239,13 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   // Likeness lets parts spill less over the edges of their blocks.
   const needAt = (x: number, y: number) => 0.6 + 0.3 * (masks ? masks.at('likeness', x, y) : set.likeness);
 
-  type PutOptions = { edge?: boolean; need?: number; pinned?: boolean };
-  /** Whether a part fits: a type that is on, on the board, clear of others and enough on its zones. A pinned part (`pinned`) goes wherever there is room, whatever its type or size. */
+  /** `swap` lets a likelier type take the place of a part its rule turns away (by default in the fillers); `chosen` marks such a part, which rules no longer weigh. */
+  type PutOptions = { edge?: boolean; need?: number; pinned?: boolean; swap?: boolean; chosen?: boolean };
+  /** Whether a part fits: a type that is on and its rule allows here, on the board, clear of others and enough on its zones. A pinned part (`pinned`) goes wherever there is room, whatever its type or size. */
   const fits = (s: Spec, x: number, y: number, rot: Part['rot'], allowed: number[] | null, opts: PutOptions = {}): Foot | null => {
+    refused = null;
     if (!opts.pinned && kept && !kept(s.kind, s.size)) return null;
+    if (rules && !opts.pinned && !opts.chosen && (refused = rules.refuses(s, x, y, anchor ?? [x, y]))) return null;
     const f = footprint(s.kind, s.size);
     const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
     const x0 = x - cx, y0 = y - cy, x1 = x + cx, y1 = y + cy;
@@ -253,10 +265,21 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     }
     return f;
   };
-  /** Put a part down if it `fits`. */
-  const put = (s: Spec, x: number, y: number, rot: Part['rot'], allowed: number[] | null, opts: PutOptions = {}): Part | null => {
+  /** A part in a size its type's rule allows here: itself, the nearest in size of its type, or null. Edge connectors are sized before they are placed, as their size sets where they stand. */
+  const sized = (s: Spec, x: number, y: number): Spec | null => (rules ? rules.sized(s, x, y) : s);
+  /** Put a part down if it `fits`, in a size its rule allows, or one of a likelier type in its place. */
+  const put = (s0: Spec, x: number, y: number, rot: Part['rot'], allowed: number[] | null, opts: PutOptions = {}): Part | null => {
+    const s = opts.pinned || opts.edge || opts.chosen ? s0 : sized(s0, x, y);
+    if (!s) return null;
     const f = fits(s, x, y, rot, allowed, opts);
-    if (!f) return null;
+    if (!f) {
+      if (refused !== 'chance' || !rules || !(opts.swap ?? filling)) return null;
+      for (const other of rules.swaps(s, x, y, kept)) {
+        const p = put(other, x, y, rot, allowed, { ...opts, chosen: true, swap: false });
+        if (p) return p;
+      }
+      return null;
+    }
     const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
     occ.take(x - cx, y - cy, x + cx, y + cy);
     return addPart(parts, pads, s, x, y, rot, set.seed, fillAt(x, y), f);
@@ -317,32 +340,48 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const near = (x: number, y: number, reach: number, at: (x: number, y: number) => boolean) => {
     const x0 = snap(x), y0 = snap(y);
     const rings = Math.ceil(reach / GRID);
-    for (let r = 0; r <= rings; r++)
-      for (let dj = -r; dj <= r; dj++)
-        for (let di = -r; di <= r; di++) {
-          if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
-          if (at(x0 + di * GRID, y0 + dj * GRID)) return true;
-        }
-    return false;
+    const outer = anchor;
+    anchor ??= [x0, y0];
+    try {
+      for (let r = 0; r <= rings; r++)
+        for (let dj = -r; dj <= r; dj++)
+          for (let di = -r; di <= r; di++) {
+            if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+            if (at(x0 + di * GRID, y0 + dj * GRID)) return true;
+          }
+      return false;
+    } finally {
+      anchor = outer;
+    }
   };
 
   /** Put a part beside another, against one of its sides, turned to run along it. */
-  const beside = (host: Part, s: Spec, allowed: number[] | null, sides = [0, 1, 2, 3], gap = 0.5, slide = 0): Part | null => {
+  const beside = (host: Part, s0: Spec, allowed: number[] | null, sides = [0, 1, 2, 3], gap = 0.5, slide = 0): Part | null => {
+    const s = sized(s0, host.x, host.y);
+    if (!s) return null;
     const f = footprint(s.kind, s.size);
-    for (const side of sides) {
-      const [nx, ny] = [[1, 0], [0, 1], [-1, 0], [0, -1]][side];
-      // Along a side, the part's length runs with the side.
-      const rot = (side % 2 ? 0 : 1) as Part['rot'];
-      const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
-      const dist = (nx ? host.cx + cx : host.cy + cy) + gap;
-      const span = (nx ? host.cy : host.cx) - (nx ? cy : cx);
-      for (const t of [slide, -slide, span * 0.5, -span * 0.5, span, -span, 0]) {
-        const x = host.x + nx * dist + (nx ? 0 : t), y = host.y + ny * dist + (ny ? 0 : t);
-        const p = put(s, x, y, rot, allowed, { need: 0.3 });
-        if (p) return p;
+    const outer = anchor;
+    try {
+      for (const side of sides) {
+        const [nx, ny] = [[1, 0], [0, 1], [-1, 0], [0, -1]][side];
+        // Along a side, the part's length runs with the side.
+        const rot = (side % 2 ? 0 : 1) as Part['rot'];
+        const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
+        const dist = (nx ? host.cx + cx : host.cy + cy) + gap;
+        const span = (nx ? host.cy : host.cx) - (nx ? cy : cx);
+        // A rule's likelihood is drawn once for each side, wherever along it the part is tried.
+        anchor = [host.x + nx * dist + (nx ? 0 : slide), host.y + ny * dist + (ny ? 0 : slide)];
+        for (const t of [slide, -slide, span * 0.5, -span * 0.5, span, -span, 0]) {
+          const x = host.x + nx * dist + (nx ? 0 : t), y = host.y + ny * dist + (ny ? 0 : t);
+          // A part's company stays its own type: no likelier type takes its place.
+          const p = put(s, x, y, rot, allowed, { need: 0.3, swap: false });
+          if (p) return p;
+        }
       }
+      return null;
+    } finally {
+      anchor = outer;
     }
-    return null;
   };
 
   /** A processor's company: a capacitor by each side, its crystal with two load capacitors, and often a reset button. `zones` null puts them anywhere there is room. */
@@ -388,7 +427,9 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
    * A row of parts centred near (x, y), each `pitch` on from the last in reading order: the first
    * of `counts` (all of them, then fewer) that fits. Returns how many were put down.
    */
-  const putRow = (specs: Spec[], x: number, y: number, reach: number, allowed: number[] | null, opts: PutOptions, counts = specs.map((_, i) => specs.length - i), rot: Part['rot'] = 0): number => {
+  const putRow = (given: Spec[], x: number, y: number, reach: number, allowed: number[] | null, opts: PutOptions, counts = given.map((_, i) => given.length - i), rot: Part['rot'] = 0): number => {
+    const specs = opts.pinned ? given : given.map((s) => sized(s, x, y));
+    if (!specs.every((s): s is Spec => !!s)) return 0;
     const [sx, sy] = readingStep();
     const f = footprint(specs[0].kind, specs[0].size);
     const pitch = Math.ceil((((sx !== 0) === (rot % 2 === 0) ? f.hl : f.hw) * 2 + 0.4) / GRID) * GRID;
@@ -612,8 +653,11 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     const area = 4 * hw * hh;
     for (const t of set.exotics) {
       const plan0 = EXOTIC_PLACES[t];
+      // A rule makes a type more or less common: how many it puts down, and where (`rules.refuses`).
+      const likely = rules ? rules.peak(t) : 1;
+      if (likely <= 0) continue;
       rnd = sequence(set.seed * 7919 + EXOTIC_SALT + EXOTIC_TYPE_IDS.indexOf(t) * 101);
-      const want = Math.max(1, Math.min(plan0.most, Math.round((area / plan0.per) * (0.5 + 0.5 * set.density))));
+      const want = Math.max(1, Math.min(Math.round(plan0.most * Math.max(1, likely)), Math.round((area / plan0.per) * (0.5 + 0.5 * set.density) * likely)));
       const mask = zoneMask(plan0.zones);
       const sites: { x: number; y: number; v: number }[] = [];
       for (let c = 0; c < plan.W * plan.H; c++) {
@@ -624,7 +668,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       const done: [number, number][] = [];
       let tries = 0;
       for (const site of sites) {
-        if (done.length >= want || tries >= 24) break;
+        if (done.length >= want || tries >= Math.max(24, want * 3)) break;
         if (done.some(([x, y]) => Math.hypot(x - site.x, y - site.y) < plan0.apart)) continue;
         tries++;
         here(site.x, site.y);
@@ -668,7 +712,8 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         (s) => addPart(parts, pads, s, s.x, s.y, s.rot, set.seed, fillAt(s.x, s.y)),
         parts,
         pads,
-        guidance.measure ? (groups) => guidance.measure!({ parts, pads, holes, fiducials, assemblies: groups }) : undefined
+        guidance.measure ? (groups) => guidance.measure!({ parts, pads, holes, fiducials, assemblies: groups }) : undefined,
+        rules
       )
     : [];
 
@@ -701,7 +746,11 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
             : [{ kind: 'usbc', size: [] }, { kind: 'jst', size: [2 + Math.floor(pick * 5)] }, { kind: 'header', size: [4 + Math.floor(pick * 7), 1] }];
         if (z !== POWER && pick < 1 - era) options.push({ kind: 'ffc', size: [] });
         if (z !== POWER && z !== CORE) options.push({ kind: 'tact-ra', size: [] });
-        const s = variant(options[Math.floor(rnd() * options.length)]);
+        const s = sized(variant(options[Math.floor(rnd() * options.length)]), bx, by);
+        if (!s) {
+          t += 3;
+          continue;
+        }
         const f0 = footprint(s.kind, s.size);
         let placed: Part | null = null;
         if (s.kind === 'header') {
@@ -856,7 +905,9 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         // Blocks turn as a whole: the plan cell decides which way its rows run.
         const c = cellAt(plan, x, y);
         const block = Math.floor((c % plan.W) / 6) * 977 + Math.floor(c / plan.W / 6);
+        filling = true;
         make(snap(x), snap(y), (hash(block, set.seed, salt + 1) < 0.5 ? 0 : 1) as Part['rot'], f);
+        filling = false;
       }
   };
   const fittedOnce = new Set<string>();

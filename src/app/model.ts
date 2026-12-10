@@ -3,6 +3,7 @@ import { PANEL_GAP_MAX, PANELS_MAX } from '../panels';
 import { validMasks } from '../image-masks';
 import { validPins } from '../image-pins';
 import { validExoticTypes, validPartTypes } from '../part-types';
+import { validRules } from '../part-rules';
 
 /** Whether this tab uses the circuit-art review layout. */
 export const circuitPreview = () => new URLSearchParams(location.search).get('circuits') === '1';
@@ -71,6 +72,7 @@ export function validate(raw: Settings): Settings {
   s.imagePins = validPins(s.imagePins);
   s.partsOff = validPartTypes(s.partsOff);
   s.exotics = validExoticTypes(s.exotics);
+  s.partRules = validRules(s.partRules);
   return s;
 }
 
@@ -127,8 +129,8 @@ function encodeValue(k: keyof Settings, v: Settings[keyof Settings]): string {
   if (k === 'background') return (v as string).replace('#', '');
   if (k === 'partsOff' || k === 'exotics') return (v as string[]).join(',');
   if (k === 'layerPens') return Object.entries(v as object).map(([l, p]) => `${l}:${p}`).join(',');
-  // Masks and pins as JSON, numbers to four places.
-  if (k === 'imageMasks' || k === 'imagePins') return (v as unknown[]).length ? esc(JSON.stringify(v, (_, x) => (typeof x === 'number' ? Number(x.toFixed(4)) : x))) : '';
+  // Masks, pins and rules as JSON, numbers to four places.
+  if (k === 'imageMasks' || k === 'imagePins' || k === 'partRules') return (v as unknown[]).length ? esc(JSON.stringify(v, (_, x) => (typeof x === 'number' ? Number(x.toFixed(4)) : x))) : '';
   if (typeof v === 'boolean') return v ? '1' : '0';
   if (typeof v === 'number') return String(Number(v.toFixed(4)));
   return esc(String(v));
@@ -164,7 +166,7 @@ function fromQuery(query: string): Partial<Settings> {
     else if (k === 'imageFocus') out.imageFocus = text.split(',').map(Number);
     else if (k === 'partsOff') out.partsOff = text ? text.split(',') as Settings['partsOff'] : [];
     else if (k === 'exotics') out.exotics = text ? text.split(',') as Settings['exotics'] : [];
-    else if (k === 'imageMasks' || k === 'imagePins') {
+    else if (k === 'imageMasks' || k === 'imagePins' || k === 'partRules') {
       try {
         out[k] = text ? JSON.parse(text) : [];
       } catch {
