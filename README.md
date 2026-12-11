@@ -67,7 +67,7 @@ Links carry the settings, masks, pins and seed, not the picture or the board art
 npm install
 npm run dev        # dev server
 npm run build      # tsc type check + vite build
-npm test           # unit tests and golden drawings, offline, ~25 s
+npm test           # unit tests and golden drawings, offline, ~1 min
 npm run draw       # draw lab: boards from lab/images to lab/out/ as SVG, PNG, plan and squint views
 npm run calibrate  # measure each block's tone for src/materials.ts
 ```

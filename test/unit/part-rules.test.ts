@@ -1,6 +1,6 @@
 /**
  * Rules for types of component: what survives a link, and that the layout keeps to them, for the
- * whole drawing and under a mask. The board rules with rules on are checked in layout.test.ts.
+ * whole drawing and under a mask. The board rules with rules on are checked in layout-steered.test.ts.
  */
 import { describe, expect, test } from 'vitest';
 import { MaskField, newMask, validMasks } from '@/image-masks';

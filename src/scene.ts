@@ -4,7 +4,7 @@
  * (`board.ts`), zoned into functional blocks to match the target (`zones.ts`), populated
  * (`place.ts`), routed (`route.ts`) and lettered (`silk.ts`). See docs/architecture.md.
  */
-import { cellAt, LOGIC, POUR, POWER, CORE, ASPECT, ZONES, boardOutline, boardSize, THICKNESS, type Board, type Plan } from './board';
+import { cellAt, LOGIC, POUR, POWER, CORE, ZONES, boardAspect, boardOutline, boardSize, THICKNESS, type Board, type Plan } from './board';
 import { topPaths } from './recipes';
 import { ImageSpace } from './image-space';
 import { fitImage, toImage } from './image-fit';
@@ -132,11 +132,6 @@ function maskFields(set: Settings, pic: Picture, map: PictureMap, [hw, hh]: [num
   if (sheetKey) out.sheet = new MaskField(set.imageMasks, set, target, map.toPicture, pic);
   fields = out;
   return out;
-}
-
-/** The proportions of a board made from a picture: the picture's own, within what boards come in. */
-export function boardAspect(pic: Pick<Picture, 'w' | 'h'>): number {
-  return Math.max(ASPECT[0], Math.min(ASPECT[1], pic.w / pic.h));
 }
 
 /**

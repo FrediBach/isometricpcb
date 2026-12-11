@@ -1,6 +1,6 @@
 # Board rules
 
-The board doesn't work, but it should look as if it could be made. The picture decides where blocks go and how full they are; these rules decide everything else. Most are checked on every test picture by `test/unit/layout.test.ts` and `test/unit/board.test.ts`.
+The board doesn't work, but it should look as if it could be made. The picture decides where blocks go and how full they are; these rules decide everything else. Most are checked on every test picture by `test/unit/layout.test.ts`, `test/unit/layout-steered.test.ts` (both through `test/support/board-rules.ts`) and `test/unit/board.test.ts`.
 
 ## The board
 

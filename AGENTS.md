@@ -11,7 +11,7 @@ npm install
 npm run dev        # dev server
 npm run build      # tsc type check + vite build: run this to verify every change
 npm run doctor     # React Doctor; run after changing React code
-npm test           # unit tests and golden drawings, offline, ~25 s (docs/testing.md)
+npm test           # unit tests and golden drawings, offline, ~1 min (docs/testing.md)
 npm run test:update   # accept changed goldens once you've checked the change is meant
 npm run draw       # draw lab: lab/images → lab/out/<name>/ (SVG, PNG, close-ups, plan, squint)
 npm run calibrate  # measure each zone's tone at each zoom; --write puts it in src/materials.ts
@@ -43,7 +43,7 @@ node lab/view.mjs test/out/<case>.svg   # paint a finished SVG to PNG
 
 1. **Pick the right coordinate space.** The board and drawing code use board millimetres (x along the board, y across it and up, z up from the top face, origin at the board's centre). `Paper` and pens use sheet millimetres with y pointing **down**. Use `cam.sx/sy/depth` to project and `paper.on()` for masks in sheet mm.
 2. **Keep it deterministic.** Never use `Math.random()` in drawing code. Placement uses `sequence(set.seed …)` streams and `hash(…, set.seed, SALT)`; each decision gets its own salt, so grep for a salt before you use it. The same picture and settings must give the same board.
-3. **Keep boards plausible.** Parts on the 1.27 mm grid, turned only by quarter turns, courtyards never overlapping, on the board (connectors may stand out over the edge by up to 3 mm, facing out). Traces octilinear, never crossing another net. `test/unit/layout.test.ts` checks these on every test picture; keep it passing.
+3. **Keep boards plausible.** Parts on the 1.27 mm grid, turned only by quarter turns, courtyards never overlapping, on the board (connectors may stand out over the edge by up to 3 mm, facing out). Traces octilinear, never crossing another net. `test/unit/layout.test.ts` and `layout-steered.test.ts` check these on every test picture (the rules are in `test/support/board-rules.ts`); keep them passing.
 4. **Respect the pass order in `render()`.** Fill masks before anything reads them. Call every `fillFace` before `finishDepth()`, and every `line3`/`sheet` after it. The board's edge and holes are drawn after preserved space is trimmed, so the board always stands whole.
 5. **Emit linework only.** A part's model returns a `Solid`: `faces` go to the depth buffer, `lines` (3D) and `flats` (sheet x, y, depth) to pens, `casts` to shadows. Use the pen constants (`SHADOWS`, `COPPER`, `SILK`, `TOPS`, `LINEWORK`), never raw numbers.
 6. **Gate features.** Check the relevant setting (`set.leads`, `.pour`, `.topHatch`, …) and a level-of-detail rule from `src/lod.ts`: `shows(cam, LOD.thing, size)`. Never compare `cam.lod` with a bare number, and keep `cam.s` for unit conversion. Space hatching with `cam.gap(mm)` and tone hatching with `cam.tone(mm)`.

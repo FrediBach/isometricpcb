@@ -51,6 +51,9 @@ One intermediate render measures tone with the reference pens and the pour hidde
 | `board.ts` | Board, plan, part, pad, trace and via types; zones; board size and outline |
 | `zones.ts`, `materials.ts` | The board's plan; each zone's calibrated tone by zoom |
 | `place.ts`, `footprints.ts` | Placement; every kind of part's pads, courtyard and height |
+| `part-types.ts`, `part-rules.ts`, `part-mix.ts` | Types of component as people name them (and the opt-in exotic ones); each type's chance and size limits; weighting parts by size class |
+| `circuits.ts`, `recipes.ts`, `strokes.ts` | Circuit art: fitting connected assemblies along the picture's strokes; the assemblies' parts and copper; thinning strokes to paths on the part grid |
+| `package-style.ts` | Which of three constructions a footprint takes, from the part's seed |
 | `route.ts` | Octilinear routing on a grid, vias, buses, stitching |
 | `silk.ts` | Outlines, designators, the board's name |
 | `art.ts` | Board art: reading an SVG, laying it on the board, the ground it keeps |
@@ -68,11 +71,14 @@ One intermediate render measures tone with the reference pens and the pour hidde
 | `image-hatching.ts`, `image-space.ts` | Hatch spacing from the picture's tone; preserved blank space |
 | `image-map.ts` | Affine maps between picture pixels, sheet mm and board mm |
 | `image-masks.ts`, `image-tint.ts` | Masks: outlines, feathered weights, the field of local settings, validation; tinting the picture |
+| `picture.ts` | The `Picture` type: an image normalised on the main thread |
 | `image-pins.ts` | Pins: kinds, where they land on the board, validation |
 | `humanize.ts` | Hand-drawn wobble |
 | `plot.ts`, `panels.ts`, `gcode.ts` | Stroke joining and ordering, SVG, sets of sheets, G-code |
+| `views.ts` | Drawing the laid-out board again once per sheet, each with its own centre and zoom |
 | `rng.ts`, `geo.ts` | `hash()` and `sequence()`; ring helpers |
 | `settings.ts`, `palettes.ts`, `harmony.ts` | Settings, pens and layers; pen sets; the palette generator |
+| `netcache.ts` | Cache Storage for pictures and artwork, shared by every tab and the worker |
 | `app/`, `components/` | The interface; see [ui.md](ui.md) |
 
 ## Principles

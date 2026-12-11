@@ -134,6 +134,11 @@ export const THICKNESS = 1.6;
 /** The proportions a board may take from its picture, length over width. */
 export const ASPECT: [number, number] = [0.5, 2.2];
 
+/** The proportions of a board made from a picture: the picture's own, within what boards come in. */
+export function boardAspect(pic: { w: number; h: number }): number {
+  return Math.max(ASPECT[0], Math.min(ASPECT[1], pic.w / pic.h));
+}
+
 /** Head room above the board for the tallest parts, mm, kept free at the top of the drawing area. */
 export const HEADROOM = 14;
 

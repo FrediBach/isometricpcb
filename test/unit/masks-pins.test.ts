@@ -1,17 +1,17 @@
 /**
  * Masks and pins: what survives a link, how a mask's settings spread over its grid, how a tint
  * colours the picture, and what pins put on the board. The layout rules with masks and pins on
- * are checked with the rest in layout.test.ts.
+ * are checked with the rest in layout-steered.test.ts.
  */
 import { describe, expect, test } from 'vitest';
-import { boardSize, cellAt, POUR, POWER, TRACES } from '@/board';
+import { boardAspect, boardSize, cellAt, POUR, POWER, TRACES } from '@/board';
 import { Camera } from '@/camera';
 import { pictureMap, type Affine } from '@/image-map';
 import { MaskField, masksKey, newMask, validMasks, type ImageMask } from '@/image-masks';
 import { newPin, pinsKey, placePins, validPins, type ImagePin } from '@/image-pins';
 import { readImage } from '@/image-read';
 import { tintPicture } from '@/image-tint';
-import { boardAspect, boardScene } from '@/scene';
+import { boardScene } from '@/scene';
 import { REFERENCE_SETTINGS, type Settings } from '@/settings';
 import { planBoard } from '@/zones';
 import { PICTURES } from '../support/pictures';

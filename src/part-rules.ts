@@ -130,9 +130,6 @@ export const SIZE_RANGE = Object.fromEntries(
 /** A rule that changes nothing: the usual likelihood, and every size. */
 export const neutralRule = (type: ComponentTypeId): PartRule => ({ type, chance: 1, least: SIZE_RANGE[type][0], most: SIZE_RANGE[type][1] });
 
-/** Whether a rule changes anything. */
-export const isNeutral = (r: PartRule) => r.chance === 1 && r.turn === undefined && r.least <= SIZE_RANGE[r.type][0] && r.most >= SIZE_RANGE[r.type][1];
-
 /** The sizes a rule allows, with the ends of the type's range as no limit. */
 function limits(t: ComponentTypeId, r: RuleValues): [number, number] {
   const [lo, hi] = SIZE_RANGE[t];

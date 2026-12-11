@@ -139,7 +139,10 @@ class Grid {
         const ii = i + di, jj = j + dj;
         if (ii < 0 || jj < 0 || ii >= this.W || jj >= this.H) return false;
         const o = this.owner[jj * this.W + ii];
-        if (o !== 0 && (o < 0 || (this.root(o) !== net && this.root(o) !== to))) return false;
+        if (o === 0) continue;
+        if (o < 0) return false;
+        const ro = this.root(o);
+        if (ro !== net && ro !== to) return false;
       }
     return true;
   }
@@ -234,37 +237,45 @@ class Grid {
     const [gx, gy] = [this.i(goal[0]), this.j(goal[1])];
     const lo = [Math.max(0, Math.min(si, gx) - reach), Math.max(0, Math.min(sj, gy) - reach)];
     const hi = [Math.min(W - 1, Math.max(si, gx) + reach), Math.min(H - 1, Math.max(sj, gy) + reach)];
+    // A binary heap of states by estimated cost. Entries sift through a hole rather than by
+    // swapping: the same comparisons and order, with half the writes, in the router's hottest loop.
     const heap: number[] = [];
     const keys: number[] = [];
     const push = (s: number, f: number) => {
+      let k = heap.length;
       heap.push(s);
       keys.push(f);
-      let k = heap.length - 1;
       while (k > 0) {
         const up = (k - 1) >> 1;
-        if (keys[up] <= keys[k]) break;
-        [heap[up], heap[k]] = [heap[k], heap[up]];
-        [keys[up], keys[k]] = [keys[k], keys[up]];
+        if (keys[up] <= f) break;
+        heap[k] = heap[up];
+        keys[k] = keys[up];
         k = up;
       }
+      heap[k] = s;
+      keys[k] = f;
     };
     const pop = () => {
       const top = heap[0];
       const lastS = heap.pop()!, lastK = keys.pop()!;
-      if (heap.length) {
-        heap[0] = lastS;
-        keys[0] = lastK;
+      const n = heap.length;
+      if (n) {
         let k = 0;
         for (;;) {
           const a = 2 * k + 1, b = a + 1;
-          let m = k;
-          if (a < heap.length && keys[a] < keys[m]) m = a;
-          if (b < heap.length && keys[b] < keys[m]) m = b;
+          let m = k, mk = lastK;
+          if (a < n && keys[a] < mk) {
+            m = a;
+            mk = keys[a];
+          }
+          if (b < n && keys[b] < mk) m = b;
           if (m === k) break;
-          [heap[m], heap[k]] = [heap[k], heap[m]];
-          [keys[m], keys[k]] = [keys[k], keys[m]];
+          heap[k] = heap[m];
+          keys[k] = keys[m];
           k = m;
         }
+        heap[k] = lastS;
+        keys[k] = lastK;
       }
       return top;
     };
@@ -290,6 +301,8 @@ class Grid {
       const o = this.owner[nc];
       return !(o > 0 && this.root(o) === to) && !this.open(nc, r, net, to);
     };
+    /** Whether an owner is another net's copper or blocked ground, neither this net nor the one it joins. */
+    const foreign = (o: number) => o !== 0 && (o < 0 || (this.root(o) !== net && this.root(o) !== to));
     while (heap.length && expanded++ < limit) {
       const s = pop();
       const c = s >> 3, d = s & 7;
@@ -341,7 +354,6 @@ class Grid {
         if (DX[nd] && DY[nd]) {
           // Never squeeze diagonally past another net's corner.
           const a = this.owner[j * W + ni], b = this.owner[nj * W + i];
-          const foreign = (o2: number) => o2 !== 0 && (o2 < 0 || (this.root(o2) !== net && this.root(o2) !== to));
           if (foreign(a) || foreign(b)) continue;
           // Nor cut across a trace of the net it is joining: with both corners on it, step onto one of them instead.
           if (a > 0 && b > 0 && this.root(a) === to && this.root(b) === to) continue;
