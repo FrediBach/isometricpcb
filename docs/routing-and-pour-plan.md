@@ -1,0 +1,60 @@
+# Routing through ground-plane areas
+
+Give selected open stretches of board to connections a viewer can follow from one component to another. Start by choosing pins the router can actually escape. Then choose which connections would use the open ground, and let the pour finish the remaining tone. The existing octilinear search, topology, bus routing and layer hops can do most of this work. [Routing implementation and earlier experiments](routing-plan.md)
+
+## What the drawings show
+
+The ordinary app starts with Routing at 1,200% and Ground pour off. A pour **zone** still influences component placement, routing cost and stitching when the hatch is hidden. To examine visible pour, the review used the classic generator at revision `e0c2b56`, seed 1, current app defaults, the draw lab’s per-image presets and Ground pour explicitly enabled. Each pour-hidden view uses the exact same board. [Settings](../src/settings.ts) · [Lab presets and paired renders](../lab/draw.mjs)
+
+| Drawing | Plane ink, hatch + outlines | Visible trace ink | Hatch-bearing tiles with no trace | Likeness / 100, pour visible → hidden |
+| --- | ---: | ---: | ---: | ---: |
+| Astronaut, the app’s sample | 19.25 m | 12.27 m | 32% | 43.9 → 29.0 |
+| Transparent logo | 7.00 m | 1.16 m | 56% | 37.8 → 17.4 |
+| Typographic Art | 30.88 m | 1.95 m | 84% | 55.9 → 9.9 |
+| Lines Wallpaper | 23.24 m | 6.73 m | 31% | 68.9 → 38.7 |
+
+Ink is visible stroke length on the sheet. Wide traces can draw two edges. The tile measure samples the `pour` and `traces` strokes at intervals of at most 0.25 mm on a 5 × 5 mm grid aligned to the drawing area. It excludes plane outlines, pads and vias. A hatch-bearing tile with no trace identifies a place to inspect. Some such tiles make good continuous ground planes. On the astronaut the share was 31–34% across seeds 1–3. [Feature tally](../lab/lab.ts) · [Copper rendering](../src/render.ts)
+
+The lettering is the clearest failure. The hatch defines both legs of the A. Hiding it leaves rows of via rings and a few short connections, and much of the letter disappears. The renderer draws 24 parts, and the entire board has only 62 pads. On the logo, two parallel tracks reach a chip along a diagonal. The stretch beyond the chip is mostly hatch around vias. The astronaut also has areas of tightly connected components. Increasing routing everywhere would spend effort in areas that already read well.
+
+## Why it happens
+
+- **Zone selection favours pour for dark strokes.** At 1:1 the darkest calibrated routing zone is 0.788 on a scale where 0 is darkest and 1 is paper. A full pour zone reaches 0.085. Even an oriented dark stroke can therefore be a much closer tonal match for pour. Once the board is routed, up to three likeness passes adjust only the pour field in any weighted cell. [Zone selection](../src/zones.ts) · [Calibration](../src/materials.ts) · [Layout](../src/scene.ts) · [Tuning](../src/tune.ts)
+- **Routing has little reason to enter those patches.** A grid step costs 1.30 in a pour zone and 0.75 in a routing zone before bundling and turn costs. The long image-directed buses need at least four contiguous routing cells and run between via banks late in the pass order. Ordinary pad connections can cross pour, but their endpoints are chosen without considering whether an open patch needs a connection. [Route selection and block buses](../src/route.ts)
+- **High Routing already reaches a bottleneck at the pins.** Several local passes cap the amount at 400%. The long topology pass gets at most 48 attempts at 1,200%. It picks the nearest spare facing pin and abandons the link if that pair fails. Facing-side buses already check for a usable exit and temporarily open the pad’s own courtyard margin. [Long links, `free()`, `unwall()` and `rowFacing()`](../src/route.ts)
+
+## What changed in controlled trials
+
+Two temporary classic-router experiments used the same seed and placements. In the first, the long-link pass kept its budget of 48 attempted pad pairs. Counts are successful long connections, each between two component pads. A connection can contain several drawn trace segments.
+
+| Endpoint choice | Astronaut | Lines Wallpaper |
+| --- | ---: | ---: |
+| Current nearest spare facing pin | 24 / 48 | 22 / 48 |
+| Nearest eligible pin that reaches ten open grid cells | 39 / 48 | 34 / 48 |
+| Same check, also opening both pads’ own margins during the search | 43 / 48 | 37 / 48 |
+
+Other passes compete for those pins. The last variant finished with 400 traced nets touching multiple parts on the astronaut, up from 399, and 206 on the wallpaper in both runs. The gain is in the long connections that get through. Their position, displaced local links and print readability still need review.
+
+The second trial changed only the pour-zone step cost, from 1.30 to 0.75. Total top-side trace centreline inside nominal pour zones rose from 3,660 to 3,669 board mm on the astronaut and from 782 to 793 mm on the logo. The lettering responded more, from 175 to 244 mm, yet still needed 29.57 m of plane ink. Changing the price alone gives little control over where a useful connection starts and ends.
+
+The existing `/?circuits=1` preview demonstrates another part of the solution. It can place connected assemblies and limit finishing pour. With the same settings on the wallpaper, it raised visible trace ink from 6.73 to 10.63 m and reduced plane ink from 23.24 to 1.24 m. Full likeness fell from 68.9 to 28.3. Borrow its ability to reserve a connected group where endpoints are scarce, and keep the classic photo and broad tonal fields as controls. [Assembly placement](../src/circuits.ts) · [Preview finishing pass](../src/scene.ts) · [Previous preview review](circuit-art-review.md)
+
+## Implementation order
+
+1. **Land the pin-exit improvement independently.** Reuse `free()` and the existing temporary margin opening in `pinToward()` and its caller. Keep the role, facing, detour, mask and search-budget constraints. Add lab-only counts for attempted and completed links per pass, blocked terminals and local connections displaced. Also fix a verified rollback defect in its own change. A rejected trial via can leave its footprint reserved on the bottom layer after its top reservation and via are removed. Test that another net can use that space after rollback and that previously laid copper keeps its owner. The rollback fix alone had mixed effects on connectivity. [Router](../src/route.ts) · [Layout tests](../test/unit/layout.test.ts)
+2. **Route through one underused strip with existing endpoints.** Start with the logo diagonal. After required motifs, score candidate links on the existing component tree using reachable, role-compatible pads on opposite sides of an image-supported strip. Use the plan’s tone, `flowOf()` direction, available width and current copper occupancy. Prefer a short, aligned crossing where the strip has few connected tracks. Try a small ordered bundle between facing pin banks, or a single branch to an existing supply net where that fits the topology. Reuse bus ordering, spacing, width and detour limits. Give only the candidate strip a routing discount. Try a bounded number of alternatives before discretionary fan-outs and stitching. Release failed reservations as a unit. Respect local Routing, protected paper, artwork and explicitly requested ground blocks. [Topology and bus helpers](../src/route.ts) · [Image direction](../src/scene.ts) · [Board rules](board-rules.md)
+3. **Supply endpoints only where they are missing.** Record whether a candidate lacked terminals or failed to route between usable ones. On lettering strokes with room for a circuit but too few pins, try one small existing assembly from the preview during placement. Reserve its pads and required connections together before ordinary placement fills the space. Fit its projected height and keep the A and R openings clear. Leave a continuous plane or quiet board where no plausible group fits. [Connected assemblies](../src/circuits.ts) · [Recipes](../src/recipes.ts) · [Placement](../src/place.ts)
+4. **Finish the plane around successful routes.** First render the extra copper with today’s physical and print-scale clearances. If hatch still overwhelms a successful bundle, limit the finishing density locally in the strip it actually uses, including after each tuning pass. Keep genuine plane areas available for tone and omit optional stitching from the reserved signal corridor. Derive the corridor from the layout so showing the pour or recolouring pens never moves a part or a track. Check emitted hatch and outline lengths separately because image-detail modulation happens after cell-level budgeting. [Pour finishing](../src/scene.ts) · [Plane weights](../src/pour.ts) · [Clearance geometry](../src/render.ts)
+
+## How to decide whether to ship
+
+- **Real connections in the intended place.** At print scale, follow at least one new route between identifiable components through the logo diagonal and one through a lettering stroke with pour hidden. For the first prototype, aim to bring connected tracks into at least 25% of the previously trace-free hatch tiles in the selected strips. Freeze those tiles on the baseline drawing. Count the visible portion of completed top-side connections, excluding via-only runs and hidden hops. Record pad pairs and multi-part nets alongside ink length.
+- **Picture and plot cost.** Compare the four fixtures at seeds 1–3, in the classic app and reference profiles. Initial acceptance targets are a median reduction of at least 25% in plane ink in the selected strips and full-sheet likeness within five points of each baseline. Track pour-hidden likeness, lifts, estimated plotting time and worker layout time. Investigate increases above 10% on the dense wallpaper before widening the search. Check an A3 print or plot with the 0.35 mm pen for lane separation, via rings and uninterrupted letter openings. The evidence above is from screen renders.
+- **Board rules.** Check zero Routing and local masks, preserved space, artwork, pad exits, power and signal roles, foreign-net crossings, bottom-layer occupancy, and identical geometry for identical settings and seed. Recalibrate affected zone output with `npm run calibrate -- --write`, review matching close-ups, plans and squints, then inspect changed goldens before accepting them. Run `npm run build` and `npm test`. [Testing and draw lab](testing.md)
+
+Reproduce the baseline sheets, fixed close-ups, squints and feature totals with the following commands. Each command also renders the same board with Ground pour hidden.
+
+```sh
+npm run draw -- --name routing-pour-review --set pour=true --images astronaut,logo,typographic-art,lines-wallpaper
+npm run draw -- --circuits --name routing-pour-preview-review --set pour=true --images astronaut,logo,typographic-art,lines-wallpaper
+```

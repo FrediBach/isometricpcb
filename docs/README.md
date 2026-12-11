@@ -16,4 +16,6 @@
 
 - [Routing realism](routing-plan.md) lists changes that make the copper read as a real board's: pad exits, fan-outs, supply rails, circuit motifs, buses and layer hops.
 
+- [Routing through ground-plane areas](routing-and-pour-plan.md) measures where hatch dominates and proposes connected routes through those areas.
+
 - [Circuit-art review](circuit-art-review.md) records the preview controls, reproducible drawings and release measurements.
