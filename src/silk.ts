@@ -16,7 +16,7 @@ import { boardYear } from './markings';
 /** Clearance between the silkscreen and the board edge, mm. */
 export const SILK_EDGE = 0.4;
 
-type SilkBoard = Pick<Board, 'hw' | 'hh' | 'r' | 'plan' | 'parts' | 'art'>;
+type SilkBoard = Pick<Board, 'hw' | 'hh' | 'r' | 'plan' | 'parts' | 'art'> & Partial<Pick<Board, 'traces'>>;
 
 /** The part outlines and designators, and the ground available for the board's title. */
 export type Silk = { silk: number[][]; text: Text[]; titleArea?: TitleArea };
@@ -164,6 +164,18 @@ export function silkscreen(board: SilkBoard, cam: Camera, name: string, seed: nu
   const taken: Box[] = parts.map((p) => [p.x - p.cx, p.y - p.cy, p.x + p.cx, p.y + p.cy]);
   if (designators) {
     const h = Math.max(0.7, Math.min(1.4, 2.2 / cam.s));
+    // Copper along an image strip runs close past its bank's parts, where a designator would be cut through.
+    const stripCopper = (board.traces ?? []).filter((t) => t.strip);
+    const crossed = (box: Box) => stripCopper.some(({ pts, width }) => {
+      for (let i = 2; i < pts.length; i += 2) {
+        const dx = pts[i] - pts[i - 2], dy = pts[i + 1] - pts[i - 1], n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 0.2));
+        for (let j = 0; j <= n; j++) {
+          const x = pts[i - 2] + (dx * j) / n, y = pts[i - 1] + (dy * j) / n;
+          if (x > box[0] - width / 2 && x < box[2] + width / 2 && y > box[1] - width / 2 && y < box[3] + width / 2) return true;
+        }
+      }
+      return false;
+    });
     for (const p of parts) {
       if ((p.kind === 'tp' && h > 1) || (typeof designators === 'function' && !designators(p.x, p.y))) continue;
       const w = measure(p.ref, h, 0.3);
@@ -171,7 +183,7 @@ export function silkscreen(board: SilkBoard, cam: Camera, name: string, seed: nu
       for (const [tx, ty] of options) {
         const box: Box = [tx - w / 2 - 0.1, ty - 0.1, tx + w / 2 + 0.1, ty + h + 0.1];
         if (box[0] < -hw + 0.5 || box[2] > hw - 0.5 || box[1] < -hh + 0.5 || box[3] > hh - 0.5) continue;
-        if (taken.some((t) => overlaps(t, box)) || art?.hits(...box)) continue;
+        if (taken.some((t) => overlaps(t, box)) || art?.hits(...box) || crossed(box)) continue;
         taken.push(box);
         text.push({ text: p.ref, x: tx, y: ty, dx: 1, dy: 0, h, align: 'center' });
         break;

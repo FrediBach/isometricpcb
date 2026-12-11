@@ -176,7 +176,7 @@ The picture reader treats transparency like the margins of a fitted picture and 
    - Report the bank pass the way the corridor pass is reported. For each cell, record the first check that stopped it. For each candidate, record whether the fit, the spacing between banks or the limit per board ended it. Record why each corridor strip had no facing pins, by the three causes in the table above.
    - Done when the strip figures in the next results section come straight from `npm run draw` output, with the command that made them. [Draw lab](../lab/draw.mjs) · [Feature tally](../lab/lab.ts) · [Lab report](testing.md#labs)
 6. **Spend corridor tries on strips with usable ends — implemented.** Count a strip against its 12 tries only when each part has a pin row with a signal pin facing the other, by the existing 0.6 test. Move that geometric half of `rowFacing()` into a helper, and keep the spare-pin and exit checks where they are. Expect more lanes on the astronaut, logo and wallpaper. The lettering runs out of ranked strips before it runs out of tries. Lanes take pins that later passes would join, so compare later pad pairs and multi-part nets by designator, and the dense wallpaper’s layout time. Done when lanes rise on those three fixtures, and later pad pairs and multi-part nets each fall by at most 5%. A regression test must show that a pair without facing pins no longer uses a try. [Router](../src/route.ts) · [Corridor regressions](../test/unit/route-corridors.test.ts)
-7. **Let both targets take banks.** The bank pass reads one point per plan cell and probes fixed distances around it.
+7. **Let both targets take banks — partly implemented; see its results.** The bank pass reads one point per plan cell and probes fixed distances around it.
    - Thin strokes on transparent pictures: sample sites along the stroke’s dark centre line, and take the direction from its run between the two edges. The alternative is to let transparency inside the picture count as paper when reading directions. That also changes zoning on transparent pictures, so measure it separately, against the `logo-preserve` golden.
    - Short, bent and wide strokes: measure each stroke’s run and width around the site instead of probing 5 mm along and 3.8–7.6 mm across. Size the bank’s length and number of channels to them. Before packing channels closer, plot the seed-1 lettering at A3 with the 0.35 mm pen. Confirm that the current spacing of 1.6 pen widths keeps three lanes apart on paper.
    - Strokes whose ends cannot carry lanes: at seeds 2–3 the logo diagonal ends at a TO-92 transistor, a coaxial socket, a reflective sensor or a drum inductor. Try the preview’s low-profile `drivers()` pair or a short `bus()` there before resistor–capacitor banks. Use the same `fit()`, which checks projected bodies, copper width, local settings and two pitches from existing pads.
@@ -224,6 +224,30 @@ done
 ```
 
 Each `<picture>.json` holds the `regions` figures and each `-routing.json` the corridor causes (`withoutPinsByCause`, `partsWithoutPins`), `tries`, the bank pass's `banks` and `multiPartNets`.
+
+### Results of stage 7
+
+The bank pass now measures the stroke instead of reading one point per cell and probing fixed distances. In each dark pour cell it takes the darkest point on dark ground, so a thin stroke that misses the cell's centre still counts. It finds the stroke's direction from its longest dark run of 16 tried, and its width from the run across. A stroke less than 1.6 times as long as it is wide has no direction. The site moves onto the centre line, then to the middle of the span left free between the parts already on the stroke. Candidates rank by that free span times the lightness of the flanks, and each bank is only as long and as wide as its stroke allows. A four-pitch single stage now fits gaps of 7.6 mm. Designators no longer stand where strip copper crosses them; one with no clear side is left out, as C15 is at seed 3. [Bank pass](../src/circuits.ts) · [Designators](../src/silk.ts)
+
+| A, seed | Baseline hatch-only tiles reached, stage 6 → 7 | Plane ink, `e0c2b56` → stage 7 | Strip trace ink | Likeness with pour visible, `e0c2b56` → stage 7 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 52 → 54 / 333 | 10.97 → 9.32 m (15.0%) | 382 mm | 55.9 → 52.7 |
+| 2 | 19 → 23 / 260 | 9.57 → 8.47 m (11.5%) | 187 mm | 59.8 → 55.0 |
+| 3 | 0 → 15 / 236 | 8.55 → 7.73 m (9.6%) | 125 mm | 56.3 → 53.2 |
+
+The A now carries strip copper at every seed, and the median plane-ink cut is 11.5%, up from 8.5%. At seed 3, three tracks run from R6, R5 and R9 to C16, C15 and a third capacitor, all in the crossbar's hatch. Measured against the plan view and the close-ups at each seed, no new package or track stands in the openings of A or R. Every check stays on dark ground (source tone below 0.68), which the openings are not. At seed 1 the lettering loses its one corridor lane to the banks.
+
+Two parts of the stage were tried and rejected against the five-point limit. A limit that grew to five banks with the dark stroke area on the sheet, and banks 16 pitches long, took the lettering at seed 2 to 54.0 and 54.4 against its baseline of 59.8. Three banks of at most 12 pitches give 55.0, 4.8 points down, so the limit stays at three per board. Before allowing more banks or longer ones, decide how the lettering is judged (the decision below).
+
+The logo diagonal is not solved. Its strip copper and reached tiles are 36.7 mm and 6 / 30 at seed 1, 12.8 mm and 0 / 24 at seed 2, and none at seed 3. At seed 3 the single stage that the old pass placed in the diagonal's box now goes elsewhere. At seeds 2 and 3 ordinary placement fills the diagonal along its whole length: a reflective sensor, a TO-92, two tantalums, two coaxial sockets and chips at seed 2, and drum inductors, chips and a disc at seed 3. No span is left for any bank, and a `drivers()` pair or a short `bus()` at the stroke's ends would not help. The diagonal needs its strip reserved before ordinary placement, as the `/?circuits=1` preview reserves assemblies, or a pass that joins the parts already standing on it. Neither is tried yet.
+
+The astronaut gains three single stages at each seed, in the flag's stripes and on the helmet, and the wallpaper one or two. Across the four fixtures at seeds 1–3, full-sheet likeness is within 0.7 points of stage 6 and within five points of `e0c2b56` everywhere. Pour-hidden likeness rises on the lettering by 0.1–0.6 points over stage 6. Later pad pairs and multi-part nets did not fall. Lettering pen lifts are 0.1–2.2% above stage 6 (8.2–9.1% above `e0c2b56`). Wallpaper layout took 8.3 s over the three seeds against 7.8 s at stage 6, in one run each. Lane spacing is unchanged at 1.6 pen widths, and no A3 plot has been made.
+
+```sh
+for seed in 1 2 3; do
+  npm run draw -- --images astronaut,logo,typographic-art,lines-wallpaper --set seed=$seed,pour=true --routing-report --baseline stage5-base-s$seed --closeups '88,131,127;163,157,52' --name stage7-s$seed
+done
+```
 
 ### A decision before stage 9
 

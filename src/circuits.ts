@@ -414,16 +414,40 @@ export function assemble(
 }
 
 /**
- * The first check that stopped a pour cell from offering a bank site: the picture's direction is
- * too weak, the ground isn't dark and open to routing, the stroke doesn't run dark 5 mm either
- * way, a flank isn't lighter, a part stands within two pitches, or signal parts already stand
- * before and after it. `candidate` passed them all.
+ * The first check that stopped a pour cell from offering a bank site: no point of the cell is dark
+ * ground open to routing, the stroke through it is not clearly longer than wide, its run along the
+ * centre line is too short for the smallest bank, it is wider than 16 mm or lacks lighter ground on
+ * both flanks, signal parts already stand before and after it, or parts leave too short a span free
+ * or stand within two pitches of the site. `candidate` passed them all.
  */
 export type BankStop = 'direction' | 'tone' | 'along' | 'flank' | 'part' | 'served' | 'candidate';
 /** What ended a candidate: placed, every recipe failed to fit, an earlier bank stood too near, the limit per board, or it missed the shortlist. */
 export type BankOutcome = 'placed' | 'fit' | 'spacing' | 'limit' | 'shortlist';
 /** The bank pass's account of each pour cell and candidate, in board mm, for the draw lab. */
 export type BankReport = { cells: { x: number; y: number; stop: BankStop }[]; candidates: { x: number; y: number; outcome: BankOutcome }[] };
+
+/** How far along a stroke the site search looks each way, board mm, and its step. */
+const STROKE_REACH = 32, STROKE_STEP = pitch / 2;
+
+/**
+ * The stroke through (x, y) as `dark` sees it: the direction of its longest dark run of 16 tried,
+ * that run's length, and the width across it and the offset from (x, y) to its middle across.
+ */
+export function strokeAt(x: number, y: number, dark: (x: number, y: number) => boolean) {
+  const reach = (ux: number, uy: number, x0 = x, y0 = y) => {
+    let d = 0;
+    while (d < STROKE_REACH && dark(x0 + ux * (d + STROKE_STEP), y0 + uy * (d + STROKE_STEP))) d += STROKE_STEP;
+    return d;
+  };
+  let ux = 1, uy = 0, run = -1;
+  for (let k = 0; k < 16; k++) {
+    const a = (k * Math.PI) / 16, cx = Math.cos(a), cy = Math.sin(a);
+    const r = reach(cx, cy) + reach(-cx, -cy);
+    if (r > run + 1e-9) [ux, uy, run] = [cx, cy, r];
+  }
+  const left = reach(uy, -ux), right = reach(-uy, ux);
+  return { ux, uy, run, width: left + right, shift: (right - left) / 2, reach };
+}
 
 /** Find open ground following a dark stroke with paper on both flanks and too few signal pads to connect across it. */
 function placeOnStrips(
@@ -433,65 +457,87 @@ function placeOnStrips(
 ): void {
   const toneAt = flow.toneAt;
   if (!toneAt) return;
-  const candidates: { x: number; y: number; ux: number; uy: number; score: number }[] = [];
+  const candidates: { x: number; y: number; ux: number; uy: number; span: number; width: number; score: number }[] = [];
+  const seen = new Set<string>();
   const stop = (x: number, y: number, why: BankStop) => report?.cells.push({ x, y, stop: why });
+  const snap = (v: number) => Math.round(v / pitch) * pitch;
+  // The smallest bank: a single stage four pitches long, with room for its two bodies.
+  const shortest = 4 * pitch + 2.5;
   for (let c = 0; c < plan.zone.length; c++) {
     if (plan.zone[c] !== POUR) continue;
-    const x = Math.round((plan.x0 + (c % plan.W + 0.5) * plan.cell) / pitch) * pitch;
-    const y = Math.round((plan.y0 + (Math.floor(c / plan.W) + 0.5) * plan.cell) / pitch) * pitch;
-    if (flow.strength[c] < 0.2) { stop(x, y, 'direction'); continue; }
-    if (!dark(x, y)) { stop(x, y, 'tone'); continue; }
-    const ux = flow.dx[c], uy = flow.dy[c];
-    // A flat dark plane has no bright banks. A thin edge has a bright bank on only one side.
-    let left = 0, right = 0, centre = 0, pour = 0, along = true;
-    for (const offset of [-4 * pitch, 0, 4 * pitch]) {
-      const px = x + ux * offset, py = y + uy * offset;
-      if (!dark(px, py)) { left = right = 0; along = false; break; }
-      centre += toneAt(px, py) ?? 1;
-      if (plan.zone[cellAt(plan, px, py)] === POUR) pour++;
-      for (const side of [-1, 1]) {
-        let light = 0;
-        for (let flank = 3; flank <= 6; flank++) {
-          const reach = side * flank * pitch;
-          light = Math.max(light, toneAt(px - uy * reach, py + ux * reach) ?? 1);
-        }
-        if (side < 0) left += light;
-        else right += light;
-      }
+    // The darkest point of the cell on dark ground: a thin stroke can miss the cell's centre.
+    const cx = plan.x0 + (c % plan.W + 0.5) * plan.cell, cy = plan.y0 + (Math.floor(c / plan.W) + 0.5) * plan.cell;
+    let x0 = cx, y0 = cy, best = Infinity;
+    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+      const px = cx + (i * plan.cell) / 5, py = cy + (j * plan.cell) / 5, t = toneAt(px, py) ?? 1;
+      if (t < best - 1e-6 && dark(px, py)) [x0, y0, best] = [px, py, t];
     }
-    const flank = Math.min(left, right) / 3;
-    if (!along || pour < 2) { stop(x, y, 'along'); continue; }
-    if (flank < 0.6 || flank - centre / 3 < 0.25) { stop(x, y, 'flank'); continue; }
-    let before = false, after = false, room = 24;
+    if (best === Infinity) { stop(snap(cx), snap(cy), 'tone'); continue; }
+    // The stroke's own run between its edges gives the direction, where the picture's may be weak
+    // or, by transparency, missing. A blob as wide as it is long has none.
+    const st = strokeAt(x0, y0, dark);
+    const { ux, uy, width } = st;
+    if (st.run < 1.6 * width) { stop(snap(x0), snap(y0), 'direction'); continue; }
+    // Sites stand on the stroke's centre line.
+    const mx = x0 - uy * st.shift, my = y0 + ux * st.shift;
+    const back = st.reach(-ux, -uy, mx, my), fwd = st.reach(ux, uy, mx, my);
+    if (back + fwd < shortest) { stop(snap(mx), snap(my), 'along'); continue; }
+    // A flat dark plane has no bright banks, and a thin edge has a bright bank on only one side.
+    const flankTone = (side: number) => {
+      let light = 0;
+      for (let d = 0.5; d <= 2.5; d += 0.5) light = Math.max(light, toneAt(mx - uy * side * (width / 2 + d), my + ux * side * (width / 2 + d)) ?? 1);
+      return light;
+    };
+    const flank = Math.min(flankTone(-1), flankTone(1)), centre = toneAt(mx, my) ?? 1;
+    if (width > 16 || flank < 0.6 || flank - centre < 0.25) { stop(snap(mx), snap(my), 'flank'); continue; }
+    // The free span along the centre line between the parts already standing on the stroke.
+    let before = false, after = false, ahead = fwd, behind = back;
     for (const part of parts) {
-      const dx = part.x - x, dy = part.y - y;
-      const distance = Math.hypot(Math.max(0, Math.abs(dx) - part.cx), Math.max(0, Math.abs(dy) - part.cy));
-      room = Math.min(room, distance);
-      if (room < 2 * pitch) break;
-      const along = dx * ux + dy * uy;
-      if (Math.abs(along) > 22 || Math.abs(dx * uy - dy * ux) > 4 || !part.pads.some(k => pads[k].role === 'sig' && pads[k].out)) continue;
+      const dx = part.x - mx, dy = part.y - my;
+      const along = dx * ux + dy * uy, across = Math.abs(dx * uy - dy * ux);
+      // The part's half extent along the stroke and across it.
+      const length = part.cx * Math.abs(ux) + part.cy * Math.abs(uy), breadth = part.cx * Math.abs(uy) + part.cy * Math.abs(ux);
+      if (across <= width / 2 + breadth) {
+        if (along >= 0) ahead = Math.min(ahead, Math.max(0, along - length));
+        else behind = Math.min(behind, Math.max(0, -along - length));
+      }
+      if (Math.abs(along) > 22 || across > 4 || !part.pads.some(k => pads[k].role === 'sig' && pads[k].out)) continue;
       if (along < 0) before = true;
       else after = true;
     }
-    if (room < 2 * pitch) { stop(x, y, 'part'); continue; }
-    if (before && after) { stop(x, y, 'served'); continue; }
+    if (before && after) { stop(snap(mx), snap(my), 'served'); continue; }
+    const span = ahead + behind;
+    // Centred in its free span; cells along one stroke share a site.
+    const x = snap(mx + ux * (ahead - behind) / 2), y = snap(my + uy * (ahead - behind) / 2);
+    if (span < shortest || parts.some(part => Math.hypot(Math.max(0, Math.abs(part.x - x) - part.cx), Math.max(0, Math.abs(part.y - y) - part.cy)) < 2 * pitch)) {
+      stop(x, y, 'part');
+      continue;
+    }
+    const key = `${x},${y}`;
     stop(x, y, 'candidate');
-    candidates.push({ x, y, ux, uy, score: flank * flow.strength[c] * room });
+    if (seen.has(key)) continue;
+    seen.add(key);
+    // The dark length a bank here would serve ranks it.
+    candidates.push({ x, y, ux, uy, span, width, score: span * flank });
   }
-  candidates.sort((a, b) => b.score - a.score);
+  candidates.sort((a, b) => b.score - a.score || a.x - b.x || a.y - b.y);
   // Each shortlisted candidate's last outcome; one still fitting when the limit is reached was ended by it.
   const outcome: BankOutcome[] = candidates.map((_, i) => (i < 96 ? 'fit' : 'shortlist'));
   const account = (limited: boolean) => {
     if (report) candidates.forEach(({ x, y }, i) => report.candidates.push({ x, y, outcome: limited && outcome[i] === 'fit' ? 'limit' : outcome[i] }));
   };
   const made: { x: number; y: number }[] = [];
+  // Three banks on a board. More, or longer ones, take the lettering's pour-visible likeness past its five-point limit.
+  const limit = 3;
   const gap = pitch / Math.SQRT2 - 0.2 * set.traceWidth;
   const channels = gap >= 0.05 && gap * cam.sa * cam.s >= set.penWidth * 1.6 ? [3, 2, 1] : [1];
-  // Try a complete, readable bank over the longest span first. A single RC stage fits narrower strokes.
+  // Try a complete, readable bank over the longest span first, each sized to its stroke's width
+  // and free length. A single RC stage fits narrower strokes.
   const shortlist = candidates.slice(0, 96);
-  for (const n of channels) for (const run of [12, 9, 6]) {
-    for (const [i, { x, y, ux, uy }] of shortlist.entries()) {
+  for (const n of channels) for (const run of [12, 9, 6, 4]) {
+    for (const [i, { x, y, ux, uy, span, width }] of shortlist.entries()) {
       if (outcome[i] === 'placed') continue;
+      if (run * pitch + 2.5 > span || (n - 1) * pitch + 1.5 > width) continue;
       if (made.some(p => Math.hypot(p.x - x, p.y - y) < 12 * pitch)) { outcome[i] = 'spacing'; continue; }
       const rot = Math.abs(ux) >= Math.abs(uy) ? 0 : 1;
       const slope = rot === 0 ? uy / ux : -ux / uy, rise = Math.round(run * slope);
@@ -502,7 +548,7 @@ function placeOnStrips(
         made.push({ x, y });
         outcome[i] = 'placed';
       } else outcome[i] = 'fit';
-      if (made.length === 3) return account(true);
+      if (made.length === limit) return account(true);
     }
   }
   account(false);
