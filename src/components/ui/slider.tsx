@@ -12,6 +12,8 @@ function Slider({
   ticks = 10,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
+  "aria-describedby": ariaDescribedBy,
+  "aria-valuetext": ariaValueText,
   ...props
 }: React.ComponentProps<typeof SliderPrimitive.Root> & { ticks?: number }) {
   return (
@@ -52,6 +54,8 @@ function Slider({
         data-slot="slider-thumb"
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
+        aria-describedby={ariaDescribedBy}
+        aria-valuetext={ariaValueText}
         className="relative block h-[18px] w-1 shrink-0 rounded-[1px] bg-foreground ring-ring/30 transition-[background-color,box-shadow] outline-none after:absolute after:-inset-x-3 after:-inset-y-1.5 group-hover/slider:ring-4 focus-visible:bg-signal focus-visible:ring-4 active:bg-signal"
       />
     </SliderPrimitive.Root>

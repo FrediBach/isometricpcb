@@ -25,7 +25,7 @@ For another construction with the **same footprint**, build it in `model()` usin
 1. Add it to `Settings` and `REFERENCE_SETTINGS` (`src/settings.ts`). `DEFAULT_SETTINGS`, what the app starts from, takes everything it doesn't name from there; name the setting there too if the app should start elsewhere.
 2. Validate it in `src/app/model.ts` (`RANGES` for numbers, `BOOL_KEYS` for switches), add it to `NumberKey`/`BoolKey`, and a readout to `FORMAT` for numbers.
 3. Put it in the right cache in `src/scene.ts`: `LOOK` if it changes how the picture is read, `LAYOUT` if it changes the board's layout or what tuning measures; otherwise it only redraws.
-4. Add a control to a section in `src/components/sections.tsx` with `NumberSetting` or `BoolSetting`.
+4. Use `NumberSetting` or `BoolSetting` in the section where the setting belongs. Board view, components, copper and linework live in `src/components/board-sections.tsx`. The image, local editors, sheet and pens live in `src/components/sections.tsx`.
 5. If masks should change it locally, add it to `MASK_KEYS` (and `MASK_SWITCHES` for a switch) and to the key group of the step that reads it in `src/image-masks.ts`, give it a field in `components/mask-panel.tsx`, and read it through the mask field where it is used.
 
 ## A new zone

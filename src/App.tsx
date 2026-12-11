@@ -1,13 +1,15 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, viewMap } from './camera';
-import { cn } from '@/lib/utils';
+import { Workspace } from './components/workspace';
 import { defaultsAt, loadSettings, persist, selectPicture, slug } from './app/model';
 import { Renderer, scoreLook, type RenderResult, type RenderStatus } from './app/renderer';
 import { SettingsContext, type Change } from './app/settings-context';
 import { usePicture, type PictureState } from './app/use-picture';
 import { useArtwork } from './app/use-artwork';
 import { AboutDialog } from './components/about-dialog';
-import { ArtworkSection, BoardSection, DrawingSection, ImageSection, LightSection, MasksSection, PartsSection, PensSection, PinsSection, ResetSettings, SeedSection, SheetSection, ToneSection } from './components/sections';
+import { ArtworkSection, ImageSection, MasksSection, PensSection, PinsSection, ResetSettings, SheetSection, ToneSection } from './components/sections';
+import { BoardViewSection, ComponentsSection, CopperSection, LineworkSection } from './components/board-sections';
+import { SettingsGroup } from './components/fields';
 import { Preview, Stats, Toolbar, type Overlay, type Zoom } from './components/stage';
 import { TitleBlock } from './components/title-block';
 import { fitImage } from './image-fit';
@@ -239,28 +241,35 @@ export function App() {
 
   const editing = useEditing(set, change, map, area, result?.pins);
 
-  return (
-    <div className={cn('grid h-screen', full ? 'grid-cols-1' : 'grid-cols-[380px_1fr] max-[900px]:h-auto max-[900px]:grid-cols-1')}>
-      <aside hidden={full} className="relative overflow-y-auto border-r border-black/20 bg-background px-[18px] pt-[18px] pb-10 max-[900px]:overflow-visible max-[900px]:border-r-0 max-[900px]:border-b max-[900px]:p-4">
-        <SettingsContext value={settings}>
-          <TitleBlock onPalette={setPens} />
-          <ImageSection picture={picture} onFile={(f) => void chooseImage(f)} rect={rect} />
-          <ToneSection />
-          <MasksSection map={map} selected={editing.maskId} onSelect={editing.selectMask} />
-          <PinsSection selected={editing.pinId} onSelect={editing.selectPin} onAdd={editing.addPin} outcomes={result?.pins} />
-          <ArtworkSection artwork={artwork} picture={picture} rect={rect} onFile={(f) => void chooseArt(f)} onRemove={removeArt} />
-          <BoardSection onTitleMode={setTitleMode} movingTitle={editing.movingTitle} onEditTitle={editing.editTitle} titleUnavailable={result?.titleMode === 'manual' && !result.titleVisible && status.state !== 'working'} />
-          <PartsSection />
-          <DrawingSection />
-          <LightSection />
-          <SheetSection />
-          <PensSection key={`pens-${resets}`} onPalette={setPens} onPen={setPen} onPenCommit={recolorPens} />
-          <SeedSection key={`seed-${resets}`} onSeed={setSeed} />
-          <ResetSettings onReset={resetAll} />
-        </SettingsContext>
-      </aside>
+  const sidebar = (
+    <SettingsContext value={settings}>
+      <TitleBlock onPalette={setPens} />
+      <SettingsGroup title="Source">
+        <ImageSection picture={picture} onFile={(f) => void chooseImage(f)} rect={rect} />
+        <ToneSection />
+      </SettingsGroup>
+      <SettingsGroup title="Board layout">
+        <BoardViewSection />
+        <ComponentsSection onSeed={setSeed} resets={resets} />
+        <CopperSection />
+      </SettingsGroup>
+      <SettingsGroup title="Local edits">
+        <MasksSection map={map} selected={editing.maskId} onSelect={editing.selectMask} />
+        <PinsSection selected={editing.pinId} onSelect={editing.selectPin} onAdd={editing.addPin} outcomes={result?.pins} />
+        <ArtworkSection artwork={artwork} picture={picture} rect={rect} onFile={(f) => void chooseArt(f)} onRemove={removeArt} />
+      </SettingsGroup>
+      <SettingsGroup title="Drawing & output">
+        <LineworkSection onTitleMode={setTitleMode} movingTitle={editing.movingTitle} onEditTitle={editing.editTitle} titleUnavailable={result?.titleMode === 'manual' && !result.titleVisible && status.state !== 'working'} />
+        <SheetSection />
+        <PensSection key={resets} onPalette={setPens} onPen={setPen} onPenCommit={recolorPens} />
+      </SettingsGroup>
+      <ResetSettings onReset={resetAll} />
+    </SettingsContext>
+  );
 
-      <main className={cn('grid min-h-0 min-w-0 bg-stage', full ? 'grid-rows-[auto_1fr]' : 'grid-rows-[auto_1fr_auto] max-[900px]:grid-rows-[auto_70vh_auto]')}>
+  return (
+    <>
+      <Workspace full={full} sidebar={sidebar}>
         <Toolbar
           zoom={zoom}
           onZoom={setZoom}
@@ -291,7 +300,7 @@ export function App() {
           firstView={firstView}
         />
         {!full && <Stats result={result} look={scoreLook(set)} onPlot={openPlot} />}
-      </main>
+      </Workspace>
 
       <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
       {plotSeen && (
@@ -299,6 +308,6 @@ export function App() {
           <PlotDialog open={plotOpen} onOpenChange={setPlotOpen} result={result} place={boardName(set)} seed={set.seed} />
         </Suspense>
       )}
-    </div>
+    </>
   );
 }

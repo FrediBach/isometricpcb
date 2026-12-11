@@ -1,13 +1,24 @@
 import { useId, useState, type ReactNode } from 'react';
+import { ChevronDownIcon } from 'lucide-react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Slider } from '@/components/ui/slider';
 import { ToggleKey } from '@/components/ui/toggle-key';
 import { cn } from '@/lib/utils';
 
+/** A stage of the workflow and the settings sections that belong to it. */
+export function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="mt-5">
+      <h2 className="micro mb-2 font-semibold tracking-[0.1em]">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
 function Heading({ index, title }: { index: number; title: string }) {
   return (
-    <span className="flex items-baseline gap-2.5">
-      <span className="readout text-[11px] text-muted-foreground">{String(index).padStart(2, '0')}</span>
+    <span className="flex shrink-0 items-baseline gap-2.5">
+      <span aria-hidden className="readout text-[11px] text-muted-foreground">{String(index).padStart(2, '0')}</span>
       <span className="text-[13px] font-semibold tracking-[-0.005em]">{title}</span>
     </span>
   );
@@ -19,27 +30,41 @@ function Heading({ index, title }: { index: number; title: string }) {
  */
 export function FoldingSection({ index, title, summary, defaultOpen = false, keepMounted = false, children }: { index: number; title: string; summary?: ReactNode; defaultOpen?: boolean; keepMounted?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
+  const summaryId = useId();
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="border-t">
-      <CollapsibleTrigger className="group -mx-1.5 flex h-12 w-[calc(100%+12px)] items-center gap-3 rounded-md px-1.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-        <Heading index={index} title={title} />
-        <span className="readout min-w-0 flex-1 truncate text-right text-[11px] text-muted-foreground group-data-[state=open]:invisible">{summary}</span>
-        <span
-          aria-hidden
-          className="grid size-[18px] shrink-0 place-items-center rounded-full border border-input bg-card transition-colors group-hover:border-foreground/50 group-data-[state=open]:border-primary group-data-[state=open]:bg-primary"
-        >
-          <span className="size-1.5 rounded-full bg-input transition-colors group-data-[state=open]:bg-primary-foreground" />
-        </span>
-      </CollapsibleTrigger>
-      {/* Keep the locator at its working width so it can refit while Place is closed. */}
+      <h3 className="m-0">
+        <CollapsibleTrigger aria-label={title} aria-describedby={!open && summary ? summaryId : undefined} className="group -mx-1.5 flex min-h-12 w-[calc(100%+12px)] items-center gap-3 rounded-md px-1.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+          <Heading index={index} title={title} />
+          <span id={summaryId} className="readout min-w-0 flex-1 truncate text-right text-[11px] text-muted-foreground group-data-[state=open]:invisible">{summary}</span>
+          <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground group-data-[state=open]:rotate-180" />
+        </CollapsibleTrigger>
+      </h3>
       <CollapsibleContent forceMount={keepMounted || undefined} inert={!open} className="pb-5 data-[state=closed]:invisible data-[state=closed]:h-0 data-[state=closed]:overflow-hidden data-[state=closed]:pb-0">{children}</CollapsibleContent>
     </Collapsible>
   );
 }
 
-export function Hint({ children, className, role }: { children?: ReactNode; className?: string; role?: string }) {
+/** A fold for related controls within a numbered section. */
+export function FieldGroup({ title, summary, defaultOpen = false, children }: { title: string; summary?: ReactNode; defaultOpen?: boolean; children: ReactNode }) {
+  const summaryId = useId();
   return (
-    <p role={role} className={cn('mt-0.5 mb-3 text-xs leading-relaxed text-pretty text-muted-foreground empty:hidden', className)}>
+    <Collapsible defaultOpen={defaultOpen} className="border-t">
+      <h4 className="m-0">
+        <CollapsibleTrigger aria-label={title} aria-describedby={summary ? summaryId : undefined} className="group flex min-h-10 w-full items-center gap-2 rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
+          <span className="text-[13px] font-medium">{title}</span>
+          <span id={summaryId} className="readout ml-auto min-w-0 truncate text-right text-[11px] text-muted-foreground">{summary}</span>
+          <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-data-[state=open]:rotate-180" />
+        </CollapsibleTrigger>
+      </h4>
+      <CollapsibleContent forceMount className="pt-1 pb-2 data-[state=closed]:hidden">{children}</CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+export function Hint({ children, className, role, id }: { children?: ReactNode; className?: string; role?: string; id?: string }) {
+  return (
+    <p id={id} role={role} className={cn('mt-0.5 mb-3 text-xs leading-relaxed text-pretty text-muted-foreground empty:hidden', className)}>
       {children}
     </p>
   );
@@ -60,6 +85,7 @@ type SliderFieldProps = {
 /** Label and readout on one line, the dial below, an optional note under it. */
 export function SliderField({ label, value, display, min, max, step, ticks, hint, onChange }: SliderFieldProps) {
   const id = useId();
+  const hintId = hint ? `${id}-hint` : undefined;
   return (
     <div className="mb-2.5">
       <div className="flex items-baseline justify-between gap-2">
@@ -68,8 +94,8 @@ export function SliderField({ label, value, display, min, max, step, ticks, hint
         </span>
         <output className="readout text-foreground">{display}</output>
       </div>
-      <Slider className="mt-0.5" aria-labelledby={id} value={[value]} min={min} max={max} step={step} ticks={ticks} onValueChange={([v]) => onChange(v)} />
-      {hint && <Hint className="mt-1">{hint}</Hint>}
+      <Slider className="mt-0.5" aria-labelledby={id} aria-describedby={hintId} aria-valuetext={display} value={[value]} min={min} max={max} step={step} ticks={ticks} onValueChange={([v]) => onChange(v)} />
+      {hint && <Hint id={hintId} className="mt-1">{hint}</Hint>}
     </div>
   );
 }

@@ -31,7 +31,7 @@ export type PinKind = {
   hint?: string;
 };
 
-const PART_HINT = 'Try a spot with more free board round it, or fewer parts: lower Density under a mask there.';
+const PART_HINT = 'Try a spot with more room, or lower Part density there with an image mask.';
 const EDGE_HINT = 'Try another stretch of the edge, clear of the mounting holes and other connectors.';
 const BLOCK_HINT = 'The circle may be smaller than the block needs: make it larger.';
 

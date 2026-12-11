@@ -70,7 +70,7 @@ function useCrop(rect: Rect, size: { w: number; h: number } | null, fit: Setting
 
 /** What an empty well says, with a key to choose an image. */
 function Prompt({ status, onChoose, onSample }: { status: PictureStatus; onChoose: () => void; onSample: () => void }) {
-  const text = status === 'loading' ? 'Reading the image…' : status === 'missing' ? 'This drawing was made from an image that isn’t stored in this browser.' : 'Drop an image, or choose one';
+  const text = status === 'loading' ? 'Reading the image…' : status === 'missing' ? 'Choose the image used for this drawing to restore it here.' : 'Drop an image here';
   return (
     <div className="absolute inset-0 grid place-items-center p-4 text-center">
       <div className="flex flex-col items-center gap-2.5">
@@ -79,10 +79,10 @@ function Prompt({ status, onChoose, onSample }: { status: PictureStatus; onChoos
         {status !== 'loading' && (
           <>
             <button type="button" className={KEY} onClick={onChoose}>
-              Choose…
+              Choose image…
             </button>
             <button type="button" className="text-[12px] text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={onSample}>
-              Or try a sample photograph
+              Try a sample photograph
             </button>
           </>
         )}
@@ -103,14 +103,14 @@ function ImageGuide() {
       <DialogContent className="max-h-[85dvh] overflow-y-auto">
         <DialogHeader className="pr-6">
           <DialogTitle>How an image becomes a board</DialogTitle>
-          <DialogDescription>The picture lies on the board, and the board is laid out in blocks, populated and routed so that from a step away it looks like the picture, while staying a board that could be made.</DialogDescription>
+          <DialogDescription>The board uses parts, traces and copper to recreate the image. Step back from the drawing to see the picture they form together.</DialogDescription>
         </DialogHeader>
         <dl className="grid gap-3 text-sm leading-relaxed [&_dt]:font-medium [&_dd]:text-muted-foreground">
-          <div><dt>Light and dark</dt><dd>Pale areas stay bare board. Darker ones get passives, then rows of chips, processors and power stages, ever more closely packed, with ground pour hatched round them where the parts alone aren’t dark enough.</dd></div>
-          <div><dt>Texture and calm</dt><dd>Busy areas of the picture favour small parts; broad, even areas favour the big blocks and the pour.</dd></div>
-          <div><dt>Lines and edges</dt><dd>Clear lines in the picture become routing: buses of parallel traces that run the way the lines do, between rows of vias.</dd></div>
-          <div><dt>Proportions</dt><dd>With the board’s edge shown, the board takes the picture’s proportions within what boards come in; Fill crops the picture to the board where it can’t.</dd></div>
-          <div><dt>Blank paper</dt><dd>Turn on Preserve empty space to leave transparent areas blank. Lower the highlight cutoff to leave light areas clear too.</dd></div>
+          <div><dt>Light and dark</dt><dd>Pale areas favour bare board. Darker areas pack parts closer together and add hatched copper where the image needs more ink.</dd></div>
+          <div><dt>Texture</dt><dd>Busy areas favour small parts. Broad, even areas favour larger blocks and copper fill.</dd></div>
+          <div><dt>Lines and edges</dt><dd>Lines in the image guide runs of parallel traces.</dd></div>
+          <div><dt>Proportions</dt><dd>With Whole board on, the board follows the image’s proportions as closely as its size allows. Fit whole image keeps the edges of your picture in view.</dd></div>
+          <div><dt>Blank paper</dt><dd>In Image adjustments, turn on Preserve empty space to keep transparent areas clear. Lower the highlight cutoff to include light areas too.</dd></div>
         </dl>
       </DialogContent>
     </Dialog>
@@ -213,6 +213,7 @@ export function ImageWell({ picture, rect, fit, focus, onFile, onFocus }: Props)
           </button>
         </p>
       )}
+      {crop.movable && <p className="mt-1.5 mb-0 text-xs text-muted-foreground">Drag the image or use the arrow keys to move the crop.</p>}
       {error && (
         <p role="alert" className="mt-1.5 mb-0 text-xs leading-relaxed text-destructive">
           {error}

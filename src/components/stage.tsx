@@ -42,8 +42,8 @@ type ToolbarProps = {
 
 export function Toolbar({ zoom, onZoom, full, onFull, status, canDownload, sheets, onDownload, onAbout, look }: ToolbarProps) {
   return (
-    <div className="dark flex h-14 items-center gap-4 border-b border-black/40 bg-background px-[18px] text-foreground max-[900px]:h-auto max-[900px]:flex-wrap max-[900px]:gap-3 max-[900px]:px-4 max-[900px]:py-2.5">
-      <div className="flex items-center gap-3">
+    <div className="dark flex h-14 items-center gap-4 border-b border-black/40 bg-background px-[18px] text-foreground @max-[960px]:h-auto @max-[960px]:flex-wrap @max-[960px]:gap-3 @max-[960px]:px-4 @max-[960px]:py-2.5">
+      <div className="flex items-center gap-3 @max-[960px]:flex-wrap @max-[960px]:gap-2">
         <span className="micro">Preview</span>
         <Segmented
           aria-label="Preview zoom"
@@ -351,7 +351,7 @@ export function Stats({ result, look, onPlot }: { result: RenderResult | null; l
     : '';
 
   return (
-    <footer className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-x-10 gap-y-2 border-t bg-background px-[22px] pt-3.5 pb-3 text-[13px] max-[900px]:grid-cols-1 max-[900px]:px-4">
+    <footer className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-x-10 gap-y-2 border-t bg-background px-[22px] pt-3.5 pb-3 text-[13px] @max-[680px]:grid-cols-1 @max-[680px]:px-4">
       <table className="w-full border-collapse">
         <thead>
           <tr className="border-b border-foreground/70">

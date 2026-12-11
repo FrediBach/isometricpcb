@@ -4,7 +4,7 @@ How a picture shapes the board, and how close the drawing comes to it.
 
 ## Reading the picture
 
-`readImage()` (`src/image-read.ts`) samples the picture onto a 0.5 mm grid over the drawing area in OKLab, in linear light. With the board's edge in view the picture lies **on the board** in perspective (`onBoard()` in `src/scene.ts`): each sheet cell is traced back to the board's top face and then into the picture, whose top lies along the board's far edge, so the turned, foreshortened board carries all of it, like a print lying on a table. Cells off the board have no picture. Without the edge, the picture lies flat on the sheet, cropped (Fill) or whole (Fit).
+`readImage()` (`src/image-read.ts`) samples the picture onto a 0.5 mm grid over the drawing area in OKLab, in linear light. With the board's edge in view the picture lies **on the board** in perspective (`onBoard()` in `src/scene.ts`): each sheet cell is traced back to the board's top face and then into the picture, whose top lies along the board's far edge, so the turned, foreshortened board carries all of it, like a print lying on a table. Cells off the board have no picture. Without the edge, the picture lies flat on the sheet, cropped (**Fill area**) or whole (**Fit whole image**).
 
 Auto levels, Contrast and Brightness map its lightness into **tone**, 0 (the darkest a believable board gets: the linework pen at 55% coverage) to 1 (bare paper). The layout reads the tone with the reference pens on white paper, so pens never move a part. The same pass finds edges (Canny), which way contours run and how clearly (the structure tensor), and thin lines (the Hessian).
 
@@ -35,7 +35,7 @@ The calibrated tone is what a block lays down on average; where it stands, besid
 
 ## Image hatching
 
-`ImageHatching` (`src/image-hatching.ts`) spaces package-top, shaded-side and shadow hatching by the picture's tone where it lands on the sheet: closer where it is dark, sparser where light, by Hatching from image.
+`ImageHatching` (`src/image-hatching.ts`) spaces package-top, shaded-side and shadow hatching by the picture's tone where it lands on the sheet: closer where it is dark, sparser where light, according to **Image-driven hatching**.
 
 ## Preserved space
 
@@ -43,7 +43,7 @@ The calibrated tone is what a block lays down on average; where it stands, besid
 
 ## Scoring
 
-`likeness()` (`src/image-tone.ts`) compares the drawing's pen coverage, mixed into colour on the paper, with the target, both blurred to arm's length (1.2 mm) and across the room (3 mm): 1 − mean ΔE in OKLab over the ΔE of blank paper (chroma weighed by Colour), and the structural similarity of lightness. 0 is no better than blank paper. The stats footer shows it out of 100; the draw lab prints it for each picture.
+`likeness()` (`src/image-tone.ts`) compares the drawing's pen coverage, mixed into colour on the paper, with the target, both blurred to arm's length (1.2 mm) and across the room (3 mm): 1 − mean ΔE in OKLab over the ΔE of blank paper (chroma weighted by **Colour matching**), and the structural similarity of lightness. 0 is no better than blank paper. The stats footer shows it out of 100; the draw lab prints it for each picture.
 
 ## The draw lab
 

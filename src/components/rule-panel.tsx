@@ -9,7 +9,7 @@ import { Hint } from './fields';
 
 const ICON_BUTTON = 'grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-3.5';
 
-const likelihood = (v: number) => (v === 0 ? 'Never' : `${Math.round(v * 100)}%`);
+const likelihood = (v: number) => (v === 0 ? 'Never' : v === 1 ? '100% · usual' : `${Math.round(v * 100)}%`);
 const size = (v: number, end: boolean) => (end ? 'No limit' : `${v.toFixed(1)} mm`);
 const orientation = (v: number | undefined) => (v === undefined ? 'As laid out' : v === 0 ? 'All vertical' : v === 1 ? 'All horizontal' : `${Math.round(v * 100)}% horizontal`);
 
@@ -65,18 +65,20 @@ type CardProps = { rule: PartRule; note?: string; update: (r: PartRule, fromSlid
 function RuleCard({ rule, note, update, onRemove }: CardProps) {
   const [lo, hi] = SIZE_RANGE[rule.type];
   const name = typeName(rule.type);
+  const id = useId();
   return (
-    <div className="mb-2 rounded-md border bg-card/60 px-3 pt-1.5 pb-0.5">
+    <div role="group" aria-labelledby={id} className="mb-2 rounded-md border bg-card/60 px-3 pt-1.5 pb-0.5">
       <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="text-[13px] font-semibold">{name}</span>
+        <span id={id} className="text-[13px] font-semibold">{name}</span>
         <button type="button" className={ICON_BUTTON} aria-label={`Remove the rule for ${name.toLowerCase()}`} title="Remove" onClick={onRemove}>
           <Trash2Icon />
         </button>
       </div>
       {note && <Hint className="mt-0 mb-2">{note}</Hint>}
-      <Dial label="Likelihood" value={rule.chance} min={0} max={CHANCE_MAX} step={0.05} display={likelihood(rule.chance)} onChange={(chance) => update({ ...rule, chance }, true)} />
-      <Dial label="Smallest" value={rule.least} min={lo} max={hi} step={0.5} display={size(rule.least, rule.least <= lo)} onChange={(least) => update({ ...rule, least, most: Math.max(rule.most, least) }, true)} />
-      <Dial label="Largest" value={rule.most} min={lo} max={hi} step={0.5} display={size(rule.most, rule.most >= hi)} onChange={(most) => update({ ...rule, most, least: Math.min(rule.least, most) }, true)} />
+      <Dial label="Relative frequency" value={rule.chance} min={0} max={CHANCE_MAX} step={0.05} display={likelihood(rule.chance)} onChange={(chance) => update({ ...rule, chance }, true)} />
+      <Dial label="Minimum part size" value={rule.least} min={lo} max={hi} step={0.5} display={size(rule.least, rule.least <= lo)} onChange={(least) => update({ ...rule, least, most: Math.max(rule.most, least) }, true)} />
+      <Dial label="Maximum part size" value={rule.most} min={lo} max={hi} step={0.5} display={size(rule.most, rule.most >= hi)} onChange={(most) => update({ ...rule, most, least: Math.min(rule.least, most) }, true)} />
+      <Hint>Size is the footprint’s longest side, including pads.</Hint>
       <Dial
         label="Orientation"
         value={rule.turn ?? 0.5}
@@ -112,14 +114,14 @@ function Dial({ label, value, min, max, step, display, inherited = false, onRese
         </span>
         <span className="flex shrink-0 items-baseline gap-1.5">
           {onReset && (
-            <button type="button" onClick={onReset} className="self-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50" aria-label={`${label}: as laid out`} title="Turn parts as the layout would">
+            <button type="button" onClick={onReset} className="self-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50" aria-label="Reset to layout orientation" title="Reset to layout orientation">
               <RotateCcwIcon aria-hidden className="size-3" />
             </button>
           )}
           <output className={cn('readout', inherited ? 'text-muted-foreground' : 'text-foreground')}>{display}</output>
         </span>
       </div>
-      <Slider className={cn('mt-0.5', inherited && 'opacity-60')} aria-labelledby={id} value={[value]} min={min} max={max} step={step} onValueChange={([v]) => onChange(v)} />
+      <Slider className={cn('mt-0.5', inherited && 'opacity-60')} aria-labelledby={id} aria-valuetext={display} value={[value]} min={min} max={max} step={step} onValueChange={([v]) => onChange(v)} />
     </div>
   );
 }

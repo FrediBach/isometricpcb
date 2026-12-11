@@ -41,4 +41,4 @@ The clear envelopes of tubes and relays contribute outlines. Their opaque parts 
 | 4 Packages | Dark package tops, lettering on chips, band and polarity marks |
 | 5 Linework | The board, part bodies, leads, connectors, heat sinks, margin |
 
-Each feature is filed under a layer (`LAYERS` in `src/settings.ts`), which Custom layer pens can give another pen.
+Each feature is filed under a layer (`LAYERS` in `src/settings.ts`), which **Assign pens by feature** in **Pens** can give another pen.

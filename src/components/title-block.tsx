@@ -1,6 +1,6 @@
 import type { KeyboardEvent, ReactNode } from 'react';
 import { DropdownMenu } from 'radix-ui';
-import { CheckIcon, ChevronDownIcon } from 'lucide-react';
+import { CheckIcon, ChevronDownIcon, PencilIcon } from 'lucide-react';
 import { FORMAT, MONO_INK } from '../app/model';
 import { useSettings } from '../app/settings-context';
 import { currentPalette, PALETTES } from '../palettes';
@@ -47,20 +47,23 @@ function BoardName() {
   }
 
   return (
-    <input
-      // A new key resets the draft whenever the name changes elsewhere.
-      key={value}
-      defaultValue={value}
-      placeholder="Board"
-      aria-label="Board name"
-      title="Rename the board, on its silkscreen and in the margin"
-      spellCheck={false}
-      autoComplete="off"
-      maxLength={80}
-      onBlur={(e) => commit(e.currentTarget)}
-      onKeyDown={key}
-      className="-mx-1 block w-[calc(100%+0.5rem)] truncate rounded-[3px] bg-transparent px-1 font-[inherit] tracking-[inherit] text-inherit outline-none hover:bg-muted focus:bg-muted focus:text-clip"
-    />
+    <label className="-mx-1 flex cursor-text items-center gap-1.5 rounded-[3px] px-1 hover:bg-muted focus-within:bg-muted focus-within:ring-2 focus-within:ring-ring/50">
+      <input
+        // A new key resets the draft whenever the name changes elsewhere.
+        key={value}
+        defaultValue={value}
+        placeholder="Board"
+        aria-label="Board name"
+        title="Rename the board, on its silkscreen and in the margin"
+        spellCheck={false}
+        autoComplete="off"
+        maxLength={80}
+        onBlur={(e) => commit(e.currentTarget)}
+        onKeyDown={key}
+        className="min-w-0 flex-1 truncate bg-transparent font-[inherit] tracking-[inherit] text-inherit outline-none focus:text-clip"
+      />
+      <PencilIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+    </label>
   );
 }
 
