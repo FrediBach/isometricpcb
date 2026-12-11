@@ -1,3 +1,5 @@
+import { SettingsHistory } from './app/settings-history';
+import { loadLocks, randomFields, randomize, saveLocks, type RandomField } from './app/randomize';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, viewMap } from './camera';
 import { Workspace } from './components/workspace';
@@ -9,6 +11,7 @@ import { useArtwork } from './app/use-artwork';
 import { AboutDialog } from './components/about-dialog';
 import { ArtworkSection, ImageSection, MasksSection, PensSection, PinsSection, ResetSettings, SheetSection, ToneSection } from './components/sections';
 import { BoardViewSection, ComponentsSection, CopperSection, LineworkSection } from './components/board-sections';
+import { SettingsActions } from './components/settings-actions';
 import { SettingsGroup } from './components/fields';
 import { Preview, Stats, Toolbar, type Overlay, type Zoom } from './components/stage';
 import { TitleBlock } from './components/title-block';
@@ -70,10 +73,24 @@ export function App() {
   const [resets, setResets] = useState(0);
 
 
-  const commit = useCallback((next: Settings) => {
+  const [history] = useState(() => new SettingsHistory());
+  const [locks, setLocks] = useState(loadLocks);
+  useEffect(() => saveLocks(locks), [locks]);
+  const toggleLock = useCallback((field: RandomField) => {
+    setLocks((previous) => {
+      const next = new Set(previous);
+      if (next.has(field)) next.delete(field);
+      else next.add(field);
+      return next;
+    });
+  }, []);
+
+  const commit = useCallback((next: Settings, group?: keyof Settings) => {
+    if (Object.keys(next).every((k) => next[k as keyof Settings] === live.current[k as keyof Settings])) return;
+    history.record(live.current, group);
     live.current = next;
     setSet(next);
-  }, []);
+  }, [history]);
 
   const schedule = useCallback((delay: number) => {
     persist(live.current);
@@ -97,7 +114,7 @@ export function App() {
   /** Apply one control change, with the same side effects for every control. */
   const change = useCallback<Change>(
     (key, value, fromSlider = false) => {
-      commit({ ...live.current, [key]: value });
+      commit({ ...live.current, [key]: value }, fromSlider ? key : undefined);
       if (key === 'background' || key === 'customBackground') {
         persist(live.current);
         setResult((r) => r && recolor(r, live.current));
@@ -109,7 +126,7 @@ export function App() {
     [commit, rescore, schedule],
   );
 
-  const settings = useMemo(() => ({ set, change }), [set, change]);
+  const settings = useMemo(() => ({ set, change, locks, toggleLock }), [set, change, locks, toggleLock]);
 
   // A shared link pasted into an open tab only changes the hash; start again from it.
   useEffect(() => {
@@ -241,9 +258,29 @@ export function App() {
 
   const editing = useEditing(set, change, map, area, result?.pins);
 
+  function restore(direction: 'undo' | 'redo') {
+    const previous = live.current;
+    const next = history.step(previous, direction);
+    if (!next) return;
+    if (previous.image !== next.image) setResult(null);
+    editing.clear();
+    live.current = next;
+    setSet(next);
+    const coloursOnly = (Object.keys(next) as (keyof Settings)[]).every((key) =>
+      previous[key] === next[key] || key === 'pens' || key === 'background' || key === 'customBackground');
+    if (coloursOnly) recolorPens();
+    else schedule(0);
+  }
+
   const sidebar = (
     <SettingsContext value={settings}>
       <TitleBlock onPalette={setPens} />
+      <SettingsActions history={history} restore={restore} lockedCount={locks.size}
+        onLockAll={(locked) => setLocks(new Set(locked ? randomFields : []))}
+        onRandomize={() => {
+          commit(randomize(live.current, locks));
+          schedule(0);
+        }} />
       <SettingsGroup title="Source">
         <ImageSection picture={picture} onFile={(f) => void chooseImage(f)} rect={rect} />
         <ToneSection />

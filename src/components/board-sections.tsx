@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { ShuffleIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
-import { circuitPreview, FORMAT, POUR_ROUND_MAX } from '../app/model';
+import { circuitPreview, FORMAT } from '../app/model';
 import { useSettings } from '../app/settings-context';
 import { useNativeChange } from '../app/use-native-change';
 import { isExotic, type ComponentTypeId } from '../part-rules';
 import { EXOTIC_TYPE_IDS, EXOTIC_TYPES, PART_TYPE_IDS, PART_TYPES, validExoticTypes, validPartTypes } from '../part-types';
 import type { Settings } from '../settings';
-import { BoolSetting, NumberSetting } from './controls';
+import { BoolSetting, FieldLock, NumberSetting } from './controls';
 import { Caption, FieldGroup, FoldingSection, Hint, Key, KeyGrid } from './fields';
 import { RulePanel } from './rule-panel';
 
@@ -17,16 +17,16 @@ export function BoardViewSection() {
   const { set } = useSettings();
   return (
     <FoldingSection index={3} title="Board view" summary={`${FORMAT.zoom(set.zoom)} · ${set.boardEdge ? 'whole board' : 'edge to edge'}`}>
-      <NumberSetting name="zoom" label="Drawing scale" min={0} max={1000} step={1} hint="At 1:1, a millimetre on the board takes a millimetre on paper. Lower scales fit a larger board with more parts." />
-      <NumberSetting name="bearing" label="Rotation" min={0} max={359} step={1} hint="At 0° the long edge faces you square on." />
-      <NumberSetting name="tilt" label="View angle" min={20} max={70} step={1} hint="Raise the angle for a view closer to overhead." />
+      <NumberSetting name="zoom" label="Drawing scale" hint="At 1:1, a millimetre on the board takes a millimetre on paper. Lower scales fit a larger board with more parts." />
+      <NumberSetting name="bearing" label="Rotation" hint="At 0° the long edge faces you square on." />
+      <NumberSetting name="tilt" label="View angle" hint="Raise the angle for a view closer to overhead." />
       <Caption className="mt-4">Board outline</Caption>
       <KeyGrid className="mt-0 mb-2">
         <BoolSetting name="boardEdge" label="Whole board" />
         <BoolSetting name="mountingHoles" label="Mounting holes" />
       </KeyGrid>
       <Hint>{set.boardEdge ? 'The outline follows the image proportions. Turn Whole board off to extend the board beyond the sheet.' : 'The board extends beyond the sheet. Turn Whole board on to see its corners and mounting holes.'}</Hint>
-      {set.boardEdge && <NumberSetting name="cornerRadius" label="Corner radius" min={0} max={10} step={0.5} />}
+      {set.boardEdge && <NumberSetting name="cornerRadius" label="Corner radius" />}
     </FoldingSection>
   );
 }
@@ -46,18 +46,18 @@ export function ComponentsSection({ onSeed, resets }: { onSeed: (seed: number) =
 
   return (
     <FoldingSection index={4} title="Components" summary={`${enabled} ${enabled === 1 ? 'type' : 'types'} · Seed ${set.seed}`}>
-      <NumberSetting name="era" label="Component technology" min={0} max={1} step={0.01} hint="Move towards through-hole for older packages with legs that pass through the board." />
-      <NumberSetting name="density" label="Part density" min={-1} max={1} step={0.01} hint="Adjust how tightly parts are packed across the image." />
-      <NumberSetting name="blockSize" label="Block size" min={0.5} max={2} step={0.01} hint="Smaller blocks follow finer image detail. Larger blocks group parts into broader areas." />
+      <NumberSetting name="era" label="Component technology" hint="Move towards through-hole for older packages with legs that pass through the board." />
+      <NumberSetting name="density" label="Part density" hint="Adjust how tightly parts are packed across the image." />
+      <NumberSetting name="blockSize" label="Block size" hint="Smaller blocks follow finer image detail. Larger blocks group parts into broader areas." />
       <Caption className="mt-4">Layout variation</Caption>
-      <SeedControls key={resets} onSeed={onSeed} />
+      <SeedControls key={`${resets}-${set.seed}`} onSeed={onSeed} />
       <div className="mt-4">
         <FieldGroup title="Component sizes" summary={`${FORMAT.heightScale(set.heightScale)} height`}>
           <Hint>Adjust the relative chance of each footprint size. Zero excludes that size.</Hint>
-          <NumberSetting name="smallParts" label="Small · under 4 mm" min={0} max={2} step={0.05} />
-          <NumberSetting name="mediumParts" label="Medium · 4 to under 9 mm" min={0} max={2} step={0.05} />
-          <NumberSetting name="largeParts" label="Large · 9 mm and over" min={0} max={2} step={0.05} />
-          <NumberSetting name="heightScale" label="Part height" min={0.25} max={3} step={0.05} hint="1× draws each part at its usual height." />
+          <NumberSetting name="smallParts" label="Small · under 4 mm" />
+          <NumberSetting name="mediumParts" label="Medium · 4 to under 9 mm" />
+          <NumberSetting name="largeParts" label="Large · 9 mm and over" />
+          <NumberSetting name="heightScale" label="Part height" hint="1× draws each part at its usual height." />
         </FieldGroup>
         <FieldGroup title="Standard components" summary={`${standard} of ${PART_TYPE_IDS.length}`}>
           <Hint>Choose which types can appear automatically. Pinned parts keep their place.</Hint>
@@ -89,29 +89,29 @@ export function CopperSection() {
   const { set, change } = useSettings();
   return (
     <FoldingSection index={5} title="Traces & copper" summary={`${FORMAT.routing(set.routing)} routing`}>
-      <NumberSetting name="routing" label="Routing amount" min={0} max={12} step={0.01} hint={circuitPreview() ? 'Above 400%, long pin-to-pin buses get space before local circuits are placed.' : 'Raise this to connect more pins. Above 400%, long connections get first choice of a route.'} />
+      <NumberSetting name="routing" label="Routing amount" hint={circuitPreview() ? 'Above 400%, long pin-to-pin buses get space before local circuits are placed.' : 'Raise this to connect more pins. Above 400%, long connections get first choice of a route.'} />
       <FieldGroup title="Trace shape" summary={set.traceCorners === 'angled' ? 'Angled' : 'Curved'}>
-        <Caption>Trace corners</Caption>
+        <div className="flex items-center justify-between"><Caption>Trace corners</Caption><FieldLock name="traceCorners" label="Trace corners" /></div>
         <Segmented aria-label="Trace corners" value={set.traceCorners} onValueChange={(v) => change('traceCorners', v)} className="mb-2 flex w-full"
           items={[{ value: 'angled', label: 'Angled' }, { value: 'curved', label: 'Curved' }]} />
-        <NumberSetting name="traceWidth" label="Trace width" min={0.5} max={2} step={0.05} hint="1× gives 0.2 mm signal traces and 0.5 mm supply traces. Wider traces need more clearance." />
+        <NumberSetting name="traceWidth" label="Trace width" hint="1× gives 0.2 mm signal traces and 0.5 mm supply traces. Wider traces need more clearance." />
         <BoolSetting name="teardrops" label="Teardrop joins" />
         <Hint className="mt-2 mb-0">Widen traces where they meet a pad or via.</Hint>
       </FieldGroup>
       <FieldGroup title="Buses & parallel traces" summary={`Bundling ${FORMAT.bundling(set.bundling)}`}>
-        <NumberSetting name="contours" label="Follow image lines" min={0} max={1} step={0.01} hint="Steer buses and long traces along lines in the picture." />
-        <NumberSetting name="buses" label="Bus fan-out" min={0} max={1} step={0.01} hint="Raise the share of chips and connectors whose traces leave side by side before spreading out." />
-        <NumberSetting name="bundling" label="Trace bundling" min={0} max={1} step={0.01} hint="Encourage traces to share a channel and run side by side." />
-        <NumberSetting name="meanders" label="Length tuning" min={0} max={1} step={0.01} hint="Add bends to shorter traces in a chip-to-chip bus to match the longest one." />
+        <NumberSetting name="contours" label="Follow image lines" hint="Steer buses and long traces along lines in the picture." />
+        <NumberSetting name="buses" label="Bus fan-out" hint="Raise the share of chips and connectors whose traces leave side by side before spreading out." />
+        <NumberSetting name="bundling" label="Trace bundling" hint="Encourage traces to share a channel and run side by side." />
+        <NumberSetting name="meanders" label="Length tuning" hint="Add bends to shorter traces in a chip-to-chip bus to match the longest one." />
       </FieldGroup>
       <div className="mt-4">
         <BoolSetting name="pour" label="Ground pour" />
         <Hint className="mt-2">Fill open areas with hatched copper, leaving clearance around parts and traces.</Hint>
         {set.pour && <FieldGroup title="Pour shape & size" summary={FORMAT.pourForm(set.pourForm)}>
-          <NumberSetting name="pourForm" label="Plane shape" min={0} max={1} step={0.01} hint="Move from the image’s curves to straight 45° and 90° edges." />
-          <NumberSetting name="pourRound" label="Corner radius on paper" min={0} max={POUR_ROUND_MAX} step={0.1} />
-          <NumberSetting name="pourLeast" label="Smallest plane" min={0} max={1000} step={1} hint="Omit copper areas smaller than this on the sheet." />
-          <NumberSetting name="pourMost" label="Largest plane" min={0} max={1000} step={1} hint="Split larger areas into separate planes. The effective limit is at least twice the smallest plane." />
+          <NumberSetting name="pourForm" label="Plane shape" hint="Move from the image’s curves to straight 45° and 90° edges." />
+          <NumberSetting name="pourRound" label="Corner radius on paper" />
+          <NumberSetting name="pourLeast" label="Smallest plane" hint="Omit copper areas smaller than this on the sheet." />
+          <NumberSetting name="pourMost" label="Largest plane" hint="Split larger areas into separate planes. The effective limit is at least twice the smallest plane." />
         </FieldGroup>}
       </div>
     </FoldingSection>
@@ -130,8 +130,8 @@ export function LineworkSection(props: TitleProps) {
   const { set } = useSettings();
   return (
     <FoldingSection index={9} title="Linework & light" summary={`${FORMAT.detail(set.detail)} detail`}>
-      <NumberSetting name="detail" label="Drawing detail" min={0.25} max={2} step={0.05} hint="Higher detail draws finer textures, closer hatching and smaller features." />
-      <NumberSetting name="humanize" label="Hand-drawn lines" min={0} max={1} step={0.01} hint="Increase the wobble in strokes and vary where the pen starts and stops." />
+      <NumberSetting name="detail" label="Drawing detail" hint="Higher detail draws finer textures, closer hatching and smaller features." />
+      <NumberSetting name="humanize" label="Hand-drawn lines" hint="Increase the wobble in strokes and vary where the pen starts and stops." />
       <Caption className="mt-4">Package details</Caption>
       <KeyGrid className="mt-0 mb-3">
         <BoolSetting name="leads" label="Leads and pins" />
@@ -152,8 +152,8 @@ export function LineworkSection(props: TitleProps) {
         <BoolSetting name="shadows" label="Cast shadows" />
         <BoolSetting name="shadeWalls" label="Shade sides" />
       </KeyGrid>
-      <NumberSetting name="sunAngle" label="Sun direction" min={0} max={359} step={1} hint="Clockwise from the top of the view." />
-      <NumberSetting name="sunHeight" label="Sun height" min={12} max={75} step={1} hint="A lower sun casts longer shadows." />
+      <NumberSetting name="sunAngle" label="Sun direction" hint="Clockwise from the top of the view." />
+      <NumberSetting name="sunHeight" label="Sun height" hint="A lower sun casts longer shadows." />
     </FoldingSection>
   );
 }
@@ -198,6 +198,7 @@ function SeedControls({ onSeed }: { onSeed: (seed: number) => void }) {
     <>
       <div className="flex h-10 items-stretch overflow-hidden rounded-md border border-input bg-card focus-within:border-foreground/40 focus-within:ring-3 focus-within:ring-ring/30">
         <span className="micro self-center pl-3">Seed</span>
+        <span className="self-center"><FieldLock name="seed" label="Seed" /></span>
         <input
           ref={input}
           type="number"

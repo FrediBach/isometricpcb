@@ -77,13 +77,14 @@ type SliderFieldProps = {
   min: number;
   max: number;
   step: number;
+  accessory?: ReactNode;
   ticks?: number;
   hint?: ReactNode;
   onChange: (v: number) => void;
 };
 
 /** Label and readout on one line, the dial below, an optional note under it. */
-export function SliderField({ label, value, display, min, max, step, ticks, hint, onChange }: SliderFieldProps) {
+export function SliderField({ label, value, display, min, max, step, ticks, hint, accessory, onChange }: SliderFieldProps) {
   const id = useId();
   const hintId = hint ? `${id}-hint` : undefined;
   return (
@@ -92,7 +93,7 @@ export function SliderField({ label, value, display, min, max, step, ticks, hint
         <span id={id} className="text-[13px]">
           {label}
         </span>
-        <output className="readout text-foreground">{display}</output>
+        <span className="flex items-center gap-1"><output className="readout text-foreground">{display}</output>{accessory}</span>
       </div>
       <Slider className="mt-0.5" aria-labelledby={id} aria-describedby={hintId} aria-valuetext={display} value={[value]} min={min} max={max} step={step} ticks={ticks} onValueChange={([v]) => onChange(v)} />
       {hint && <Hint id={hintId} className="mt-1">{hint}</Hint>}

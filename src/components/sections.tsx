@@ -59,16 +59,16 @@ export function ToneSection() {
   return (
     <FoldingSection index={2} title="Image adjustments" summary={`${FORMAT.likeness(set.likeness)} influence`}>
       <Caption>Source tone</Caption>
-      <NumberSetting name="imageLight" label="Brightness" min={-1} max={1} step={0.05} />
-      <NumberSetting name="imageContrast" label="Contrast" min={0.5} max={2} step={0.05} />
+      <NumberSetting name="imageLight" label="Brightness" />
+      <NumberSetting name="imageContrast" label="Contrast" />
       <Caption className="mt-4">How the board follows the image</Caption>
-      <NumberSetting name="imageColour" label="Colour matching" min={0} max={1} step={0.01} hint={set.mono ? 'One black pen matches light and dark alone.' : 'At 0% the board follows light and dark alone. Increase to give the image’s colours more weight.'} />
-      <NumberSetting name="likeness" label="Image likeness" min={0} max={1} step={0.01} hint={circuitPreview() ? 'Increase to follow finer strokes and fit more circuitry into areas with too little ink.' : 'Increase to follow finer image detail with smaller blocks and closer matching of the copper fill.'} />
-      <NumberSetting name="imageHatching" label="Image-driven hatching" min={0} max={1} step={0.01} hint="Increase to pack hatch lines closer in dark areas and spread them out in light areas." />
+      <NumberSetting name="imageColour" label="Colour matching" hint={set.mono ? 'One black pen matches light and dark alone.' : 'At 0% the board follows light and dark alone. Increase to give the image’s colours more weight.'} />
+      <NumberSetting name="likeness" label="Image likeness" hint={circuitPreview() ? 'Increase to follow finer strokes and fit more circuitry into areas with too little ink.' : 'Increase to follow finer image detail with smaller blocks and closer matching of the copper fill.'} />
+      <NumberSetting name="imageHatching" label="Image-driven hatching" hint="Increase to pack hatch lines closer in dark areas and spread them out in light areas." />
       <BoolSetting name="imagePreserveSpace" label="Preserve empty space" />
       {set.imagePreserveSpace && (
         <div className="mt-2">
-          <NumberSetting name="imageHighlight" label="Highlight cutoff" min={0} max={1} step={0.01} hint="Transparent areas stay blank. Lower the cutoff to leave light parts of the image clear too." />
+          <NumberSetting name="imageHighlight" label="Highlight cutoff" hint="Transparent areas stay blank. Lower the cutoff to leave light parts of the image clear too." />
         </div>
       )}
     </FoldingSection>
