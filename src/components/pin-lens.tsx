@@ -30,7 +30,14 @@ function frameOf({ pins, selected, map }: PinEditing): { cx: number; cy: number;
   return { cx: sx, cy: sy, framing: pin.kind === 'seed' ? 10 : PIN_KINDS[pin.kind].stage === 'hole' ? 16 : 24, ring: 0 };
 }
 
-type Props = { pinning: PinEditing; drawing: string | undefined; pens: string[]; mono: boolean };
+type Props = {
+  pinning: PinEditing;
+  drawing: string | undefined;
+  pens: string[];
+  mono: boolean;
+  /** In views mode, the 1× drawing onto the first sheet, where the lens looks. */
+  view?: { k: number; dx: number; dy: number } | null;
+};
 
 /**
  * A close-up of the drawing under the pin being edited, in the corner of the preview, so the
@@ -38,14 +45,17 @@ type Props = { pinning: PinEditing; drawing: string | undefined; pens: string[];
  * surroundings; the crosshair leaves the point itself clear. Key it on the pin, so each pin
  * starts at its own framing.
  */
-export function PinLens({ pinning, drawing, pens, mono }: Props) {
+export function PinLens({ pinning, drawing, pens, mono, view }: Props) {
   const ink = useRef<HTMLDivElement>(null);
   const { pins, selected } = pinning;
   const pin = pins.find((p) => p.id === selected);
   const [zoom, setZoom] = useState(1);
   const { cx, cy, framing, ring } = frameOf(pinning);
+  const k = view?.k ?? 1;
   const span = Math.max(SPAN[0], Math.min(SPAN[1], framing / zoom));
-  const box = `${cx - span / 2} ${cy - span / 2} ${span} ${span}`;
+  // Under views, the same patch of board as the first sheet shows it.
+  const [lx, ly, ls] = view ? [k * cx + view.dx, k * cy + view.dy, k * span] : [cx, cy, span];
+  const box = `${lx - ls / 2} ${ly - ls / 2} ${ls} ${ls}`;
 
   // The drawing's own copy, parsed as the preview's is, framed round the pin.
   useEffect(() => {

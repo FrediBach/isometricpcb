@@ -12,7 +12,7 @@ import { usePlotter, type Job, type Plotter } from '../app/use-plotter';
 import { bedSize, DEFAULT_SETUP, gcodeFile, layersOf, outline, penDown, penUp, type PenLayer, type PlotterSetup } from '../gcode';
 import { SliderField } from './fields';
 import { measure } from '../plot';
-import { panelCount, panelName, panelSvg, type Layout } from '../panels';
+import { panelCount, panelLabel, panelName, panelSvg, type Layout } from '../panels';
 import { PenDot } from './title-block';
 
 const SETUP_KEY = 'isometricpcb:plotter';
@@ -146,8 +146,8 @@ function useSheetJob(result: RenderResult | null) {
     return { svg, sheet: result.layout.sheet, layers: layersOf(svg) };
   }, [result, panel]);
   if (!result || sheets === 1) return { fresh, panel, setPanel, sheets, label: '', suffix: '' };
-  const { row, col } = panelName(result.layout, panel);
-  return { fresh, panel, setPanel, sheets, label: `, sheet ${panel + 1} of ${sheets} (row ${row}, column ${col})`, suffix: `-row-${row}-column-${col}` };
+  const named = panelLabel(result.layout, panel);
+  return { fresh, panel, setPanel, sheets, label: `, ${named.title}`, suffix: named.file };
 }
 
 /** Which sheet of a set to plot, as a small plan of the set. Fixed while a sheet's plot is under way. */
@@ -165,7 +165,7 @@ function SheetPicker({ layout, panel, locked, onPanel }: { layout: Layout; panel
               type="button"
               role="radio"
               aria-checked={i === panel}
-              aria-label={`Row ${at.row}, column ${at.col}`}
+              aria-label={layout.mode === 'views' ? `View ${i + 1}` : `Row ${at.row}, column ${at.col}`}
               disabled={locked && i !== panel}
               onClick={() => onPanel(i)}
               className={cn('rounded-[2px] border border-input bg-card outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-40', i === panel && 'border-signal bg-signal/25')}
@@ -175,7 +175,7 @@ function SheetPicker({ layout, panel, locked, onPanel }: { layout: Layout; panel
         })}
       </div>
       <p className={TEXT}>
-        Sheet {panel + 1} of {panelCount(layout)}, row {row}, column {col}. Each sheet plots from its own corner; plot them one by one on separate sheets of paper.
+        {layout.mode === 'views' ? `View ${panel + 1} of ${panelCount(layout)}.` : `Sheet ${panel + 1} of ${panelCount(layout)}, row ${row}, column ${col}.`} Each sheet plots from its own corner; plot them one by one on separate sheets of paper.
         {locked && ' Start over to plot another sheet.'}
       </p>
     </section>

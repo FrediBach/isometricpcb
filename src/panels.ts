@@ -1,5 +1,5 @@
 import { plan, pathData, svgDocument, type PenStats, type PlotStats } from './plot';
-import { sheetSize, type Settings } from './settings';
+import { sheetSize, type PanelMode, type Settings, type SheetView } from './settings';
 
 /**
  * A drawing split over several sheets, each printed on its own and hung side by side so they
@@ -13,8 +13,16 @@ export const PANELS_MAX = 4;
 /** Widest gap between sheets, mm. */
 export const PANEL_GAP_MAX = 200;
 
-/** How a drawing is split over sheets. Sheets are numbered across, then down, from the top left. */
+/** Most views in `views` mode, and their zoom's range against the Zoom setting. */
+export const VIEWS_MAX = 4;
+export const VIEW_ZOOM: [number, number] = [0.5, 8];
+
+/**
+ * How a drawing is split over sheets. Sheets are numbered across, then down, from the top left.
+ * In `views` mode each sheet is a drawing of its own, the sheets in a row.
+ */
 export type Layout = {
+  mode: PanelMode;
   cols: number;
   rows: number;
   /** One sheet, mm. */
@@ -25,16 +33,26 @@ export type Layout = {
   wall: [number, number];
 };
 
-type PanelSettings = Pick<Settings, 'sheet' | 'landscape'> & Partial<Pick<Settings, 'panelCols' | 'panelRows' | 'panelGap'>>;
+type PanelSettings = Pick<Settings, 'sheet' | 'landscape'> & Partial<Pick<Settings, 'panelCols' | 'panelRows' | 'panelGap' | 'panelMode' | 'views'>>;
 
 const count = (v: number | undefined) => Math.max(1, Math.min(PANELS_MAX, Math.round(v ?? 1) || 1));
 
+/** How the finished drawing is split over sheets: a grid of tiles, or a row of views. */
 export function layout(set: PanelSettings): Layout {
+  const views = set.panelMode === 'views';
   const sheet = sheetSize(set);
-  const cols = count(set.panelCols);
-  const rows = count(set.panelRows);
+  const cols = views ? Math.max(1, Math.min(VIEWS_MAX, set.views?.length ?? 1)) : count(set.panelCols);
+  const rows = views ? 1 : count(set.panelRows);
   const gap = cols * rows > 1 ? Math.max(0, Math.min(PANEL_GAP_MAX, set.panelGap ?? 0)) : 0;
-  return { cols, rows, sheet, gap, wall: [cols * sheet[0] + (cols - 1) * gap, rows * sheet[1] + (rows - 1) * gap] };
+  return { mode: views ? 'views' : 'tiles', cols, rows, sheet, gap, wall: [cols * sheet[0] + (cols - 1) * gap, rows * sheet[1] + (rows - 1) * gap] };
+}
+
+/** A view's zoom, kept in range. */
+export const viewZoom = (v: SheetView) => Math.max(VIEW_ZOOM[0], Math.min(VIEW_ZOOM[1], v.zoom));
+
+/** The views a set of settings draws in `views` mode, as many as the layout has sheets. */
+export function sheetViews(set: Pick<Settings, 'views'>): SheetView[] {
+  return set.views.slice(0, VIEWS_MAX);
 }
 
 export const panelCount = (l: Layout) => l.cols * l.rows;
@@ -58,6 +76,13 @@ export function panelAt(l: Layout, x: number, y: number): number {
 /** A sheet's place in the set, for titles and file names: row and column from one. */
 export function panelName(l: Layout, i: number): { row: number; col: number } {
   return { row: Math.floor(i / l.cols) + 1, col: (i % l.cols) + 1 };
+}
+
+/** How a sheet of a set is named: in titles (`sheet 2 of 6 (row 1, column 2)`, `view 2 of 3`) and in file names. */
+export function panelLabel(l: Layout, i: number): { title: string; file: string } {
+  if (l.mode === 'views') return { title: `view ${i + 1} of ${panelCount(l)}`, file: `-view-${i + 1}` };
+  const { row, col } = panelName(l, i);
+  return { title: `sheet ${i + 1} of ${panelCount(l)} (row ${row}, column ${col})`, file: `-row-${row}-column-${col}` };
 }
 
 type Rect = readonly [number, number, number, number];
@@ -154,7 +179,8 @@ export function planDrawing(pens: number[][][], set: Settings, l: Layout): { svg
     const [ox, oy] = panelOrigin(l, i);
     return [`<path data-panel="${i + 1}" transform="translate(${ox} ${oy})" d="${pathData(planned.pens[p])}"/>`];
   }).join(''));
-  const svg = svgDocument(paths, set, l.wall, `${l.cols} × ${l.rows} sheets of ${l.sheet[0]} × ${l.sheet[1]} mm, hung ${Math.round(l.gap)} mm apart.`);
+  const what = l.mode === 'views' ? `${l.cols} views of the board on sheets of` : `${l.cols} × ${l.rows} sheets of`;
+  const svg = svgDocument(paths, set, l.wall, `${what} ${l.sheet[0]} × ${l.sheet[1]} mm, hung ${Math.round(l.gap)} mm apart.`);
   return { svg, stats: mergeStats(plans.map((p) => p.stats)) };
 }
 
@@ -175,11 +201,10 @@ function mergeStats(all: PlotStats[]): PlotStats {
 export function panelSvg(svg: string, l: Layout, i: number): string {
   if (panelCount(l) === 1) return svg;
   const [w, h] = l.sheet;
-  const { row, col } = panelName(l, i);
   const marker = `<path data-panel="${i + 1}" `;
   return svg
     .replace(/(<svg\b[^>]*?) width="[^"]*" height="[^"]*" viewBox="[^"]*"/, `$1 width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}"`)
-    .replace(/<title>([^<]*)<\/title>/, `<title>$1, sheet ${i + 1} of ${panelCount(l)} (row ${row}, column ${col})</title>`)
+    .replace(/<title>([^<]*)<\/title>/, `<title>$1, ${panelLabel(l, i).title}</title>`)
     .replace(/(<g [^>]*id="pen-\d+"[^>]*>)(.*?)<\/g>\n?/gs, (_, head: string, body: string) => {
       const at = body.indexOf(marker);
       if (at < 0) return '';

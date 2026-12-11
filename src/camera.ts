@@ -1,5 +1,5 @@
-import { layout, panelCount, panelOrigin, type Layout } from './panels';
-import { mmPerUnit, type Settings } from './settings';
+import { layout, panelCount, panelOrigin, viewZoom, type Layout } from './panels';
+import { mmPerUnit, type Settings, type SheetView } from './settings';
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -41,7 +41,12 @@ export class Camera {
   /** Each sheet's margin, mm, and the deeper margin below it for map notes. */
   readonly margins: [side: number, foot: number];
 
-  constructor(set: Pick<Settings, 'bearing' | 'tilt' | 'zoom' | 'sheet' | 'landscape' | 'margin'> & Partial<Pick<Settings, 'detail' | 'penWidth' | 'panelCols' | 'panelRows' | 'panelGap'>>) {
+  /**
+   * In `views` mode the camera draws one sheet, as the layout sees it. `at`, a point on the board's
+   * top face, is put in the middle of the drawing area instead of the board's centre: one of the
+   * views, whose own zoom `set` carries (see `src/views.ts`).
+   */
+  constructor(set: Pick<Settings, 'bearing' | 'tilt' | 'zoom' | 'sheet' | 'landscape' | 'margin'> & Partial<Pick<Settings, 'detail' | 'penWidth' | 'panelCols' | 'panelRows' | 'panelGap' | 'panelMode'>>, at?: [number, number]) {
     const b = (set.bearing * Math.PI) / 180;
     const a = (set.tilt * Math.PI) / 180;
     this.sb = Math.sin(b);
@@ -52,7 +57,7 @@ export class Camera {
     this.detail = clamp(set.detail ?? 1, 0.25, 2);
     this.nib = clamp(set.penWidth ?? REF_NIB, 0.1, 2);
     this.lod = (this.s * this.detail * REF_NIB) / this.nib;
-    this.layout = layout(set);
+    this.layout = layout(set.panelMode === 'views' ? { ...set, panelMode: 'tiles', panelCols: 1, panelRows: 1 } : set);
     this.sheet = this.layout.wall;
     const [w, h] = this.layout.sheet;
     const m = Math.min(set.margin, w / 2 - 10, h / 2 - 10);
@@ -69,6 +74,12 @@ export class Camera {
     });
     this.cx = W / 2;
     this.cy = (this.rect[1] + this.rect[3]) / 2;
+    if (at) {
+      // Move the centre so the board point lands in the middle; sx, sy, ground and depth stay consistent.
+      const [x, y] = at;
+      this.cx -= (x * this.cb - y * this.sb) * this.s;
+      this.cy += (x * this.sb + y * this.cb) * this.sa * this.s;
+    }
   }
 
   /**
@@ -144,4 +155,15 @@ export class Camera {
     const ys = pts.map((p) => p[1]);
     return [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad];
   }
+}
+
+/**
+ * Where a view (`views` mode) puts the 1× drawing on its own sheet: a point at (x, y) sheet mm in
+ * the 1× drawing `base` lands at (k x + dx, k y + dy); `at` is the board point in its middle.
+ */
+export function viewMap(base: Camera, v: SheetView): { k: number; dx: number; dy: number; at: [number, number] } {
+  const [x0, y0, x1, y1] = base.rect;
+  const px = x0 + v.x * (x1 - x0), py = y0 + v.y * (y1 - y0);
+  const k = viewZoom(v);
+  return { k, dx: base.cx - k * px, dy: base.cy - k * py, at: base.ground(px, py) };
 }

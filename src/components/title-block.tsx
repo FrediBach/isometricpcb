@@ -133,7 +133,9 @@ function PaletteMenu({ pens, mono, onPalette }: { pens: Settings['pens']; mono: 
 export function TitleBlock({ onPalette }: { onPalette: (pens: Settings['pens']) => void }) {
   const { set } = useSettings();
   const [w, h] = sheetSize(set);
-  const several = set.panelCols * set.panelRows > 1;
+  const views = set.panelMode === 'views';
+  const several = views ? set.views.length > 1 : set.panelCols * set.panelRows > 1;
+  const count = views ? `${set.views.length} views` : `${set.panelCols} × ${set.panelRows}`;
   return (
     <header className="mb-5 overflow-hidden rounded-lg border border-input bg-card">
       <div className="flex items-center gap-3 px-3.5 py-3">
@@ -147,8 +149,8 @@ export function TitleBlock({ onPalette }: { onPalette: (pens: Settings['pens']) 
         <Fact label="Board" live>
           <BoardName />
         </Fact>
-        <Fact label={several ? 'Sheets' : 'Sheet'} title={several ? `${set.panelCols} × ${set.panelRows} sheets of ${w} × ${h} mm, ${set.landscape ? 'landscape' : 'portrait'}` : `${w} × ${h} mm`}>
-          {several && <span className="readout text-sm font-medium">{set.panelCols} × {set.panelRows} </span>}
+        <Fact label={several ? 'Sheets' : 'Sheet'} title={several ? `${views ? `${set.views.length} views on sheets` : `${set.panelCols} × ${set.panelRows} sheets`} of ${w} × ${h} mm, ${set.landscape ? 'landscape' : 'portrait'}` : `${w} × ${h} mm`}>
+          {several && <span className="readout text-sm font-medium">{count} </span>}
           {SHEETS[set.sheet].label} {!several && <span className="font-normal text-muted-foreground">{set.landscape ? 'landscape' : 'portrait'}</span>}
         </Fact>
         <Fact label="Scale">

@@ -46,7 +46,7 @@ const BOARD_KEYS = MASK_KEYS.filter((k) => !(READ_KEYS as readonly MaskKey[]).in
 const FIELD_CELLS = 2.5e5;
 
 /** Settings the target depends on. Colour zoning uses the reference pens on white paper, so pens never move a part. */
-const LOOK: (keyof Settings)[] = ['imageFit', 'imageFocus', 'imageLight', 'imageContrast', 'imageColour', 'mono', 'sheet', 'landscape', 'margin', 'panelCols', 'panelRows', 'panelGap', 'boardEdge', 'zoom', 'bearing', 'tilt', 'heightScale'];
+const LOOK: (keyof Settings)[] = ['imageFit', 'imageFocus', 'imageLight', 'imageContrast', 'imageColour', 'mono', 'sheet', 'landscape', 'margin', 'panelMode', 'panelCols', 'panelRows', 'panelGap', 'boardEdge', 'zoom', 'bearing', 'tilt', 'heightScale'];
 /** Settings the layout depends on; the rest only change how it's drawn. */
 const LAYOUT: (keyof Settings)[] = [...LOOK, 'pour', 'pourForm', 'pourRound', 'pourLeast', 'pourMost', 'penWidth', 'detail', 'zoom', 'bearing', 'tilt', 'heightScale', 'boardEdge', 'cornerRadius', 'era', 'density', 'smallParts', 'mediumParts', 'largeParts', 'partsOff', 'exotics', 'partRules', 'routing', 'contours', 'buses', 'traceCorners', 'traceWidth', 'bundling', 'meanders', 'teardrops', 'blockSize', 'likeness', 'mountingHoles', 'heatsinks', 'designators', 'boardName', 'imageName', 'seed'];
 
@@ -71,6 +71,8 @@ export function boardScene(pic: Picture, set: Settings, note: (text: string) => 
   const cam = new Camera(set);
   const size = boardSize(cam, set, set.boardEdge ? boardAspect(pic) : undefined);
   const layoutSet = circuits ? {...set,pour:true,mono:false} : set;
+  // Views are laid out on one sheet, whatever the tiles would be; the views themselves only redraw.
+  const keySet: Settings = set.panelMode === 'views' ? { ...layoutSet, panelCols: 1, panelRows: 1, panelGap: 0 } : layoutSet;
   const map = pictureMap(cam, set, pic, size);
   // The picture with its masks' tints, read in its place.
   const tint = tintKey(set.imageMasks);
@@ -78,7 +80,7 @@ export function boardScene(pic: Picture, set: Settings, note: (text: string) => 
   else if (tinted?.key !== pic.id + tint) tinted = { key: pic.id + tint, picture: tintPicture(pic, set.imageMasks) };
   const source = tinted?.picture ?? pic;
   const readMasks = masksKey(set.imageMasks, READ_KEYS);
-  const lookKey = keyOf(pic, layoutSet, LOOK) + readMasks + tint;
+  const lookKey = keyOf(pic, keySet, LOOK) + readMasks + tint;
   if (read?.key !== lookKey) {
     note('Reading the image');
     const lay = set.boardEdge ? onBoard(cam, pic, size, set) : undefined;
@@ -94,7 +96,7 @@ export function boardScene(pic: Picture, set: Settings, note: (text: string) => 
   });
   const reserved = routingCutoff(set, circuits);
   const laidArt = boardArt(set, map, size, art);
-  const layoutKey = keyOf(pic, layoutSet, LAYOUT) + JSON.stringify([circuits, reserved, laidArt ? ART_KEYS.map((k) => set[k]) : null]) + masksKey(set.imageMasks, [...READ_KEYS, ...LAYOUT_KEYS], true) + tint + pinsKey(set.imagePins);
+  const layoutKey = keyOf(pic, keySet, LAYOUT) + JSON.stringify([circuits, reserved, laidArt ? ART_KEYS.map((k) => set[k]) : null]) + masksKey(set.imageMasks, [...READ_KEYS, ...LAYOUT_KEYS], true) + tint + pinsKey(set.imagePins);
   if (laid?.key !== layoutKey) laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits, { field: masks.board, pins, blocks, art: laidArt }) };
   return { set, cam, target, board: laid.board, masks, tinted: tinted?.picture };
 }

@@ -7,17 +7,17 @@ import { cn } from '@/lib/utils';
 import type { PictureState } from '../app/use-picture';
 import type { ArtworkState } from '../app/use-artwork';
 import { ArtWell } from './art-well';
-import { circuitPreview, FORMAT, isDefault, MONO_INK, POUR_ROUND_MAX, type BoolKey } from '../app/model';
+import { circuitPreview, FORMAT, isDefault, MONO_INK, num, POUR_ROUND_MAX, type BoolKey } from '../app/model';
 import { useSettings } from '../app/settings-context';
 import { useNativeChange } from '../app/use-native-change';
 import { harmonise, paletteSource, type Locks } from '../harmony';
 import { currentPalette } from '../palettes';
-import { LAYERS, PEN_COUNT, PEN_NAMES, PEN_ROLES, SHEETS, type LayerId, type Settings, type SheetId } from '../settings';
+import { DEFAULT_SETTINGS, LAYERS, PEN_COUNT, PEN_NAMES, PEN_ROLES, SHEETS, type LayerId, type Settings, type SheetId, type SheetView } from '../settings';
 import { BoolSetting, NumberSetting } from './controls';
-import { Caption, FoldingSection, Hint, Key, KeyGrid } from './fields';
+import { Caption, FoldingSection, Hint, Key, KeyGrid, SliderField } from './fields';
 import { EXOTIC_TYPE_IDS, EXOTIC_TYPES, PART_TYPE_IDS, PART_TYPES, validExoticTypes, validPartTypes } from '../part-types';
 import { ImageWell } from './image-well';
-import { PANEL_GAP_MAX, PANELS_MAX } from '../panels';
+import { PANEL_GAP_MAX, PANELS_MAX, VIEW_ZOOM, VIEWS_MAX } from '../panels';
 import { PalettePicker } from './palette-picker';
 import { MaskPanel } from './mask-panel';
 import { PinPanel } from './pin-panel';
@@ -380,13 +380,28 @@ export function LightSection() {
 }
 
 const PANEL_CHOICES = Array.from({ length: PANELS_MAX }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));
+const VIEW_CHOICES = Array.from({ length: VIEWS_MAX }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }));
+
+/** A view's zoom on a logarithmic dial, 0 to 1000, rounded to a twentieth. */
+const viewDial = (z: number) => Math.round((Math.log(z / VIEW_ZOOM[0]) / Math.log(VIEW_ZOOM[1] / VIEW_ZOOM[0])) * 1000);
+const fromViewDial = (v: number) => Math.round(VIEW_ZOOM[0] * (VIEW_ZOOM[1] / VIEW_ZOOM[0]) ** (v / 1000) * 20) / 20;
+
+/** A scale as the margin notes letter it: 3:1, 1:2. */
+const ratio = (z: number) => (z >= 1 ? `${Math.round(z * 100) / 100}:1` : `1:${Math.round(100 / z) / 100}`);
+
+/** How the sheets of a set are summed up: tiles across and down, or views. */
+function sheetsSummary(set: Settings): string {
+  const label = SHEETS[set.sheet].label;
+  if (set.panelMode === 'views') return set.views.length > 1 ? `${set.views.length} views on ${label}` : label;
+  return set.panelCols * set.panelRows > 1 ? `${set.panelCols} × ${set.panelRows} ${label}` : label;
+}
 
 export function SheetSection() {
   const { set, change } = useSettings();
-  const several = set.panelCols * set.panelRows > 1;
-  const sheets = several ? `${set.panelCols} × ${set.panelRows} ${SHEETS[set.sheet].label}` : SHEETS[set.sheet].label;
+  const views = set.panelMode === 'views';
+  const several = views ? set.views.length > 1 : set.panelCols * set.panelRows > 1;
   return (
-    <FoldingSection index={10} title="Sheet" summary={[sheets, set.landscape ? 'landscape' : 'portrait', FORMAT.margin(set.margin)].join(SEP)}>
+    <FoldingSection index={10} title="Sheet" summary={[sheetsSummary(set), set.landscape ? 'landscape' : 'portrait', FORMAT.margin(set.margin)].join(SEP)}>
       <div className="mb-4 flex gap-2">
         <Select value={set.sheet} onValueChange={(v) => change('sheet', v as SheetId)}>
           <SelectTrigger aria-label="Sheet size" className="h-9 min-w-0 flex-1 rounded-md bg-card">
@@ -413,19 +428,36 @@ export function SheetSection() {
           ]}
         />
       </div>
-      <div className="mb-3 grid grid-cols-2 gap-3">
-        {(['panelCols', 'panelRows'] as const).map((key) => (
-          <div key={key}>
-            <div className="mb-1 text-[13px]">{key === 'panelCols' ? 'Sheets across' : 'Sheets down'}</div>
-            <Segmented aria-label={key === 'panelCols' ? 'Sheets across' : 'Sheets down'} value={String(set[key])} onValueChange={(v) => change(key, Number(v))} className="h-8 w-full" items={PANEL_CHOICES} />
-          </div>
-        ))}
+      <div className="mb-3">
+        <div className="mb-1 text-[13px]">Several sheets</div>
+        <Segmented
+          aria-label="Several sheets"
+          value={set.panelMode}
+          onValueChange={(v) => change('panelMode', v)}
+          className="h-8 w-full"
+          items={[
+            { value: 'tiles', label: 'Tiles', title: 'One drawing split over several sheets' },
+            { value: 'views', label: 'Views', title: 'The board drawn on each sheet, each at its own place and zoom' },
+          ]}
+        />
       </div>
+      {views ? <ViewSettings /> : (
+        <div className="mb-3 grid grid-cols-2 gap-3">
+          {(['panelCols', 'panelRows'] as const).map((key) => (
+            <div key={key}>
+              <div className="mb-1 text-[13px]">{key === 'panelCols' ? 'Sheets across' : 'Sheets down'}</div>
+              <Segmented aria-label={key === 'panelCols' ? 'Sheets across' : 'Sheets down'} value={String(set[key])} onValueChange={(v) => change(key, Number(v))} className="h-8 w-full" items={PANEL_CHOICES} />
+            </div>
+          ))}
+        </div>
+      )}
       {several && <NumberSetting name="panelGap" label="Gap between sheets" min={0} max={PANEL_GAP_MAX} step={1} />}
       <Hint>
-        {several
-          ? `The drawing is split over ${set.panelCols * set.panelRows} sheets, each printed and downloaded on its own. Hung with the gap between their edges, frames included, they make the whole again: what would fall in the margins and gaps is left out.`
-          : 'Split the drawing over several sheets to print each on its own and hang them side by side.'}
+        {views
+          ? 'Each sheet draws the same board, centred on its own point of the 1× drawing and as many times closer as its zoom: closer views show finer detail. The board is laid out once, so every view shows the same parts and traces. Masks, pins and the title are edited on the first sheet.'
+          : several
+            ? `The drawing is split over ${set.panelCols * set.panelRows} sheets, each printed and downloaded on its own. Hung with the gap between their edges, frames included, they make the whole again: what would fall in the margins and gaps is left out.`
+            : 'Split the drawing over several sheets to print each on its own and hang them side by side.'}
       </Hint>
       <KeyGrid className="mb-3">
         <BoolSetting name="customBackground" label="Custom background" />
@@ -454,6 +486,38 @@ export function SheetSection() {
       )}
       <Hint className="mt-2 mb-0">Margin notes letter the margin like an engineering drawing's title strip: the board's name (left out when the silkscreen already carries it), size and view, a scale bar and the imprint. The strip below the drawing is kept with them off, so the drawing never moves. A wider margin gives them more room.</Hint>
     </FoldingSection>
+  );
+}
+
+/** How many views, and each one's centre and zoom. */
+function ViewSettings() {
+  const { set, change } = useSettings();
+  const setViews = (views: SheetView[], fromSlider = false) => change('views', views, fromSlider);
+  const count = (n: number) => {
+    const next = set.views.slice(0, n);
+    while (next.length < n) next.push({ ...(DEFAULT_SETTINGS.views[next.length] ?? next[next.length - 1]) });
+    setViews(next);
+  };
+  const edit = (i: number, v: Partial<SheetView>) => setViews(set.views.map((o, j) => (j === i ? { ...o, ...v } : o)), true);
+  return (
+    <>
+      <div className="mb-3">
+        <div className="mb-1 text-[13px]">Views</div>
+        <Segmented aria-label="Views" value={String(set.views.length)} onValueChange={(v) => count(Number(v))} className="h-8 w-full" items={VIEW_CHOICES} />
+      </div>
+      {/* A view is its place in the row, so its number is its key. */}
+      {VIEW_CHOICES.slice(0, set.views.length).map(({ value }, i) => {
+        const v = set.views[i];
+        return (
+          <div key={value} className="mb-3">
+            <Caption>View {value}</Caption>
+            <SliderField label="Zoom" min={0} max={1000} step={1} value={viewDial(v.zoom)} display={`${num(v.zoom)}× · ${ratio(set.zoom * v.zoom)}`} onChange={(d) => edit(i, { zoom: fromViewDial(d) })} />
+            <SliderField label="Across" min={0} max={1} step={0.01} value={v.x} display={FORMAT.titleX(v.x)} onChange={(x) => edit(i, { x })} />
+            <SliderField label="Down" min={0} max={1} step={0.01} value={v.y} display={FORMAT.titleY(v.y)} onChange={(y) => edit(i, { y })} />
+          </div>
+        );
+      })}
+    </>
   );
 }
 

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera } from './camera';
+import { Camera, viewMap } from './camera';
 import { cn } from '@/lib/utils';
 import { defaultsAt, loadSettings, persist, selectPicture, slug } from './app/model';
 import { Renderer, scoreLook, type RenderResult, type RenderStatus } from './app/renderer';
@@ -14,7 +14,7 @@ import { fitImage } from './image-fit';
 import { boardSize } from './board';
 import { boardAspect } from './scene';
 import { recolor } from './plot';
-import { layout, panelCount, panelName, panelSvg } from './panels';
+import { layout, panelCount, panelLabel, panelSvg } from './panels';
 import { boardName, DEFAULT_SETTINGS, type Settings } from './settings';
 import { zip } from './app/zip';
 import { pictureMap, type PictureMap } from './image-map';
@@ -196,7 +196,7 @@ export function App() {
     commit({ ...live.current, pens });
   }
 
-  /** The drawing as an SVG; a set of sheets as a ZIP of one SVG per sheet, named by row and column. */
+  /** The drawing as an SVG; a set of sheets as a ZIP of one SVG per sheet, named by row and column, or by view. */
   async function download(): Promise<void> {
     if (!result) return;
     const name = `isometric-pcb-${slug(boardName(live.current))}-${live.current.seed}`;
@@ -204,14 +204,11 @@ export function App() {
     const n = panelCount(l);
     const file = n === 1
       ? new Blob([result.svg], { type: 'image/svg+xml' })
-      : await zip(Array.from({ length: n }, (_, i) => {
-        const { row, col } = panelName(l, i);
-        return { name: `${name}-row-${row}-column-${col}.svg`, text: panelSvg(result.svg, l, i) };
-      }));
+      : await zip(Array.from({ length: n }, (_, i) => ({ name: `${name}${panelLabel(l, i).file}.svg`, text: panelSvg(result.svg, l, i) })));
     const url = URL.createObjectURL(file);
     const a = document.createElement('a');
     a.href = url;
-    a.download = n === 1 ? `${name}.svg` : `${name}-${l.cols}x${l.rows}.zip`;
+    a.download = n === 1 ? `${name}.svg` : `${name}-${l.mode === 'views' ? `${n}-views` : `${l.cols}x${l.rows}`}.zip`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -237,6 +234,8 @@ export function App() {
   }, [currentPicture, currentArt, schedule]);
 
   const { rect, overlay: imageOverlay, map, area } = placement(set, picture);
+  // In views mode the image, plan and editors lie on the first sheet, as its view shows the board.
+  const firstView = set.panelMode === 'views' ? viewMap(new Camera(set), set.views[0]) : null;
 
   const editing = useEditing(set, change, map, area, result?.pins);
 
@@ -289,6 +288,7 @@ export function App() {
           pinning={editing.pinning}
           titlePosition={editing.movingTitle ? [set.titleX, set.titleY] : undefined}
           onTitleMove={moveTitle}
+          firstView={firstView}
         />
         {!full && <Stats result={result} look={scoreLook(set)} onPlot={openPlot} />}
       </main>

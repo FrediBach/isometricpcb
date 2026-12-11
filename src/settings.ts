@@ -143,6 +143,13 @@ export type Settings = {
   panelRows: number;
   /** Space between neighbouring sheets as they hang, mm: frames and the wall between them. */
   panelGap: number;
+  /**
+   * How several sheets share the drawing: `tiles` splits one drawing over a grid of sheets,
+   * `views` draws the same board once per sheet, each with its own centre and zoom (`views`).
+   */
+  panelMode: PanelMode;
+  /** The sheets in `views` mode, in a row from the left. */
+  views: SheetView[];
 
   shadows: boolean;
   /** Where the light comes from, relative to the view, in degrees clockwise from straight up the sheet. */
@@ -176,6 +183,15 @@ export const SHEETS: Record<SheetId, { label: string; size: [number, number] }> 
   square: { label: 'Square 30 cm', size: [300, 300] },
   axidraw: { label: 'AxiDraw V3 area', size: [300, 218] },
 };
+
+/** How several sheets share the drawing (see `Settings.panelMode`). */
+export type PanelMode = 'tiles' | 'views';
+
+/**
+ * One sheet in `views` mode: the point of the 1× drawing it centres on, as fractions of the
+ * drawing area from its left and top, and how much closer it looks than the Zoom setting.
+ */
+export type SheetView = { x: number; y: number; zoom: number };
 
 export function sheetSize(s: Pick<Settings, 'sheet' | 'landscape'>): [number, number] {
   const [w, h] = SHEETS[s.sheet].size;
@@ -275,6 +291,8 @@ export const REFERENCE_SETTINGS: Settings = {
   panelCols: 1,
   panelRows: 1,
   panelGap: 40,
+  panelMode: 'tiles',
+  views: [{ x: 0.5, y: 0.5, zoom: 1 }, { x: 0.5, y: 0.5, zoom: 2 }, { x: 0.5, y: 0.5, zoom: 4 }],
 
   shadows: true,
   sunAngle: 315,

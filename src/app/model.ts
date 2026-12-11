@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, LAYERS, PEN_COUNT, POUR_UNLIMITED, SHEETS, type Settings } from '../settings';
-import { PANEL_GAP_MAX, PANELS_MAX } from '../panels';
+import { PANEL_GAP_MAX, PANELS_MAX, VIEW_ZOOM, VIEWS_MAX } from '../panels';
 import { validMasks } from '../image-masks';
 import { validPins } from '../image-pins';
 import { validExoticTypes, validPartTypes } from '../part-types';
@@ -65,6 +65,8 @@ export function validate(raw: Settings): Settings {
   if (!SHEETS[s.sheet]) s.sheet = d.sheet;
   s.panelCols = Math.round(s.panelCols);
   s.panelRows = Math.round(s.panelRows);
+  s.panelMode = oneOf(s.panelMode, ['tiles', 'views'], d.panelMode);
+  s.views = validViews(s.views);
   s.seed = Number.isInteger(s.seed) && s.seed > 0 ? s.seed : d.seed;
   s.pens = Array.isArray(s.pens) && s.pens.length === PEN_COUNT && s.pens.every((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)) ? ([...s.pens] as Settings['pens']) : [...d.pens];
   s.layerPens = Object.fromEntries(Object.entries(s.layerPens ?? {}).filter(([key, value]) => Object.hasOwn(LAYERS, key) && Number.isInteger(value) && value >= 0 && value < PEN_COUNT));
@@ -75,6 +77,17 @@ export function validate(raw: Settings): Settings {
   s.exotics = validExoticTypes(s.exotics);
   s.partRules = validRules(s.partRules);
   return s;
+}
+
+/** Views in range, at least one and at most `VIEWS_MAX`; anything else is the default. */
+function validViews(raw: unknown): Settings['views'] {
+  const d = DEFAULT_SETTINGS.views;
+  if (!Array.isArray(raw) || !raw.length) return d.map((v) => ({ ...v }));
+  return raw.slice(0, VIEWS_MAX).map((v, i) => {
+    const o = v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+    const def = d[Math.min(i, d.length - 1)];
+    return { x: within(o.x, 0, 1, def.x), y: within(o.y, 0, 1, def.y), zoom: within(o.zoom, VIEW_ZOOM[0], VIEW_ZOOM[1], def.zoom) };
+  });
 }
 
 /** Each number setting's range. */
@@ -131,8 +144,8 @@ function encodeValue(k: keyof Settings, v: Settings[keyof Settings]): string {
   if (k === 'background') return (v as string).replace('#', '');
   if (k === 'partsOff' || k === 'exotics') return (v as string[]).join(',');
   if (k === 'layerPens') return Object.entries(v as object).map(([l, p]) => `${l}:${p}`).join(',');
-  // Masks, pins and rules as JSON, numbers to four places.
-  if (k === 'imageMasks' || k === 'imagePins' || k === 'partRules') return (v as unknown[]).length ? esc(JSON.stringify(v, (_, x) => (typeof x === 'number' ? Number(x.toFixed(4)) : x))) : '';
+  // Masks, pins, rules and views as JSON, numbers to four places.
+  if (k === 'imageMasks' || k === 'imagePins' || k === 'partRules' || k === 'views') return (v as unknown[]).length ? esc(JSON.stringify(v, (_, x) => (typeof x === 'number' ? Number(x.toFixed(4)) : x))) : '';
   if (typeof v === 'boolean') return v ? '1' : '0';
   if (typeof v === 'number') return String(Number(v.toFixed(4)));
   return esc(String(v));
@@ -168,7 +181,7 @@ function fromQuery(query: string): Partial<Settings> {
     else if (k === 'imageFocus') out.imageFocus = text.split(',').map(Number);
     else if (k === 'partsOff') out.partsOff = text ? text.split(',') as Settings['partsOff'] : [];
     else if (k === 'exotics') out.exotics = text ? text.split(',') as Settings['exotics'] : [];
-    else if (k === 'imageMasks' || k === 'imagePins' || k === 'partRules') {
+    else if (k === 'imageMasks' || k === 'imagePins' || k === 'partRules' || k === 'views') {
       try {
         out[k] = text ? JSON.parse(text) : [];
       } catch {

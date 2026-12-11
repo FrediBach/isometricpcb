@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
-import { planDrawing } from './panels';
+import { layout, planDrawing } from './panels';
+import { renderViews } from './views';
 import { polylineLength, type PlotStats } from './plot';
 import { boardProjection, type Affine } from './image-map';
 import type { TitleBlock } from './silk';
@@ -122,9 +123,12 @@ self.onmessage = async (e: MessageEvent<Job>) => {
     report({ stage: 'layout' });
     const scene = boardScene(pic, set, (note) => report({ stage: 'layout', note }), job.circuits, artwork(set.art, job.art));
     const filed = new Map<string, number[][]>();
-    const drawing = render(scene, report, filed);
+    // Views draw the board once a sheet; `drawing` is then the 1× one, scored and giving the title's place.
+    const sheets = layout(set);
+    const views = sheets.mode === 'views' ? renderViews(scene, sheets, report, filed) : null;
+    const drawing = views?.base ?? render(scene, report, filed);
     report({ stage: 'plan', note: 'Joining strokes, ordering pens' });
-    const planned = planDrawing(drawing.pens, set, scene.cam.layout);
+    const planned = planDrawing(views?.pens ?? drawing.pens, set, views ? sheets : scene.cam.layout);
     const t = scene.target;
     scored = { cov: coverage(drawing.pens, { x0: t.x0, y0: t.y0, cell: TARGET_CELL, W: t.W, H: t.H }, set.penWidth, set.mono), target: t };
     const { board, cam } = scene;

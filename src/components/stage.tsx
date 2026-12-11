@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { DownloadIcon, Maximize2Icon, Minimize2Icon, PenToolIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
@@ -127,7 +127,15 @@ type PreviewProps = {
   pinning?: PinEditing | null;
   titlePosition?: [number, number];
   onTitleMove: (x: number, y: number) => void;
+  /**
+   * In views mode, where the first sheet shows the 1× drawing (`viewMap()`): the image, the plan
+   * and the editors work in the 1× drawing's sheet mm and are laid over the first sheet through it.
+   */
+  firstView?: ViewMap | null;
 };
+
+/** A 1× drawing's sheet mm onto a view's sheet: scaled by `k`, then moved by `dx`, `dy`. */
+type ViewMap = { k: number; dx: number; dy: number };
 
 /** The image over the preview: flat on the sheet as Fill or Fit put it, or on the board, with its corners on the sheet. */
 export type Overlay = { url: string; placed: Placed; rect: [number, number, number, number] } | { url: string; corners: [number, number][] };
@@ -135,7 +143,7 @@ export type Overlay = { url: string; placed: Placed; rect: [number, number, numb
 /** How far Squint blurs, mm on the sheet: about what arm's length does to a pen line. */
 const SQUINT_MM = 1.5;
 
-export function Preview({ result, sheet, layout, zoom, pens, mono, status, overlay, squint = false, plan, masking, pinning, titlePosition, onTitleMove }: PreviewProps) {
+export function Preview({ result, sheet, layout, zoom, pens, mono, status, overlay, squint = false, plan, masking, pinning, titlePosition, onTitleMove, firstView }: PreviewProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const ink = useRef<HTMLDivElement>(null);
@@ -183,7 +191,7 @@ export function Preview({ result, sheet, layout, zoom, pens, mono, status, overl
     return () => ro.disconnect();
   }, [sheet, zoom]);
 
-  usePinPick(paper, ink, masking ? null : pinning);
+  usePinPick(paper, ink, masking ? null : pinning, firstView);
 
   const working = status.state === 'working';
   return (
@@ -201,26 +209,25 @@ export function Preview({ result, sheet, layout, zoom, pens, mono, status, overl
         >
           {several && <Sheets layout={layout} sheet={sheet} />}
           <div ref={ink} className="relative size-full" style={squint ? { filter: `blur(calc(var(--mm) * ${SQUINT_MM}))` } : undefined} />
-          {plan && <PlanLayer plan={plan} sheet={sheet} />}
-          {overlay && <ImageOverlay overlay={overlay} sheet={sheet} />}
-          <Editors masking={masking} pinning={pinning} sheet={sheet} result={result} titlePosition={titlePosition} onTitleMove={onTitleMove} />
+          <Over result={result} sheet={sheet} layout={layout} overlay={overlay} plan={plan} masking={masking} pinning={pinning} titlePosition={titlePosition} onTitleMove={onTitleMove} firstView={firstView} />
         </div>
       </div>
       {plan && <PlanLegend plan={plan} />}
-      {pinning && !masking && <PinLens key={pinning.selected} pinning={pinning} drawing={drawing} pens={pens} mono={mono} />}
+      {pinning && !masking && <PinLens key={pinning.selected} pinning={pinning} drawing={drawing} pens={pens} mono={mono} view={firstView} />}
       <DrawingProgress status={status} />
     </div>
   );
 }
 
 /** A click on the drawing moves the pin being edited there; clicks on the editors themselves (`data-no-pick`) don't. */
-function usePinPick(paper: RefObject<HTMLDivElement | null>, ink: RefObject<HTMLDivElement | null>, pinning: PinEditing | null | undefined) {
+function usePinPick(paper: RefObject<HTMLDivElement | null>, ink: RefObject<HTMLDivElement | null>, pinning: PinEditing | null | undefined, view: ViewMap | null | undefined) {
   const pick = useRef<(sx: number, sy: number) => void>(() => {});
   useLayoutEffect(() => {
     pick.current = (sx, sy) => {
       if (!pinning) return;
       const { pins, selected, map, onChange } = pinning;
-      const [px, py] = apply(map.toPicture, sx, sy);
+      // Under views, from the first sheet back to the 1× drawing.
+      const [px, py] = view ? apply(map.toPicture, (sx - view.dx) / view.k, (sy - view.dy) / view.k) : apply(map.toPicture, sx, sy);
       onChange(pins.map((p) => (p.id === selected ? onEdge({ ...p, x: px / map.w, y: py / map.h }, map) : p)));
     };
   });
@@ -262,6 +269,33 @@ function Sheets({ layout, sheet }: { layout: Layout; sheet: [number, number] }) 
       />
     );
   });
+}
+
+/** What lies over the drawing: the plan, the image and the editors; under views, on the first sheet through its view. */
+function Over({ result, sheet, layout, overlay, plan, masking, pinning, titlePosition, onTitleMove, firstView }: Pick<PreviewProps, 'result' | 'sheet' | 'layout' | 'overlay' | 'plan' | 'masking' | 'pinning' | 'titlePosition' | 'onTitleMove' | 'firstView'>) {
+  // In the 1× drawing's sheet mm: the whole wall, or under views the first sheet's 1× drawing.
+  const under = firstView ? layout.sheet : sheet;
+  const over = (
+    <>
+      {plan && <PlanLayer plan={plan} sheet={under} />}
+      {overlay && <ImageOverlay overlay={overlay} sheet={under} />}
+      <Editors masking={masking} pinning={pinning} sheet={under} result={result && firstView ? { ...result, sheet: under } : result} titlePosition={titlePosition} onTitleMove={onTitleMove} />
+    </>
+  );
+  return firstView ? <FirstSheet view={firstView} layout={layout} sheet={sheet}>{over}</FirstSheet> : over;
+}
+
+/** The first sheet, clipped to its edges, with the 1× drawing's sheet laid over it as its view sees it. */
+function FirstSheet({ view, layout, sheet, children }: { view: ViewMap; layout: Layout; sheet: [number, number]; children: ReactNode }) {
+  const [w, h] = layout.sheet;
+  const at = (v: number, of: number) => `${(v / of) * 100}%`;
+  return (
+    <div className="absolute top-0 left-0 overflow-hidden" style={{ width: at(w, sheet[0]), height: at(h, sheet[1]) }}>
+      <div className="absolute" style={{ left: at(view.dx, w), top: at(view.dy, h), width: `${view.k * 100}%`, height: `${view.k * 100}%` }}>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 /** The image laid over the drawing at half strength, where the board was laid out under it. */

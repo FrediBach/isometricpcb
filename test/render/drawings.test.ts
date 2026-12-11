@@ -11,7 +11,8 @@ import path from 'node:path';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { TARGET_CELL } from '@/image-read';
 import { coverage, likeness } from '@/image-tone';
-import { planDrawing } from '@/panels';
+import { layout, planDrawing } from '@/panels';
+import { renderViews } from '@/views';
 import type { Picture } from '@/picture';
 import { render } from '@/render';
 import { boardScene } from '@/scene';
@@ -50,6 +51,7 @@ const CASES: Case[] = [
     },
   },
   { id: 'board-art', art: LOGO, what: 'An SVG logo in the copper with a knockout, a stroke and a dot, the board laid out round it', picture: PICTURES.landscape, more: { artX: 0.45, artY: 0.5, artSize: 0.45, artTurn: 10, density: 0.5 } },
+  { id: 'views', what: 'Views: the whole board, then 2× and 5× round one spot, a sheet each', picture: PICTURES.disc, more: { panelMode: 'views', views: [{ x: 0.5, y: 0.5, zoom: 1 }, { x: 0.4, y: 0.6, zoom: 2 }, { x: 0.4, y: 0.6, zoom: 5 }] } },
   { id: 'cross-panels', what: 'Bright lines as buses, over two sheets, humanized', picture: PICTURES.cross, more: { panelCols: 2, humanize: 0.5, contours: 1 } },
 ];
 
@@ -61,11 +63,14 @@ function draw(c: Case): Sheet {
   const art = c.art ? { id: 'a0a0a0a0a0a0a0a0', geometry: readSvg(c.art) } : undefined;
   const scene = boardScene(pic, art ? { ...set, art: art.id } : set, undefined, c.circuits, art);
   const tally = new Map<string, number[][]>();
-  const drawing = render(scene, undefined, tally);
-  const { svg } = planDrawing(drawing.pens, set, scene.cam.layout);
+  // As the worker does: views draw a sheet each, and are scored on the 1× drawing.
+  const sheets = layout(set);
+  const views = sheets.mode === 'views' ? renderViews(scene, sheets, () => {}, tally) : null;
+  const drawing = views?.base ?? render(scene, undefined, tally);
+  const { svg } = planDrawing(views?.pens ?? drawing.pens, set, views ? sheets : scene.cam.layout);
   const t = scene.target;
   const cov = coverage(drawing.pens, { x0: t.x0, y0: t.y0, cell: TARGET_CELL, W: t.W, H: t.H }, set.penWidth, set.mono);
-  return { svg, pens: drawing.pens, sheet: scene.cam.sheet, likeness: likeness(cov, t, set, t.paper - t.dark).likeness.score, tally, counts: { ...drawing.counts } };
+  return { svg, pens: views?.pens ?? drawing.pens, sheet: views ? sheets.wall : scene.cam.sheet, likeness: likeness(cov, t, set, t.paper - t.dark).likeness.score, tally, counts: { ...drawing.counts } };
 }
 
 const length = (lines: number[][]) => lines.reduce((sum, l) => { for (let i = 2; i < l.length; i += 2) sum += Math.hypot(l[i] - l[i - 2], l[i + 1] - l[i - 1]); return sum; }, 0);
