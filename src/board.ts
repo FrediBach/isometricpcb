@@ -35,6 +35,8 @@ export type Plan = {
   W: number;
   H: number;
   zone: Uint8Array;
+  /** The zone explicitly requested by masks or pins, or −1 where every zone's combined mask and pin weight is below 0.5. */
+  asked?: Int8Array;
   /** Where in its zone's range of tone the cell should come out: 0 the lightest, 1 the darkest. */
   fill: Float32Array;
   /** 0 where there is no image to match: off the drawing, or transparent. */
@@ -79,7 +81,13 @@ export type Part = {
 };
 
 /** A trace: a polyline in board mm, its width and its net. */
-export type Trace = { pts: number[]; width: number; net: number };
+export type Trace = {
+  pts: number[];
+  width: number;
+  net: number;
+  /** A signal crossing an image strip. The pour leaves a wider clearance along its path. */
+  corridor?: true;
+};
 /** A via: centre, outer diameter and drill. */
 export type Via = { x: number; y: number; d: number; drill: number; net: number };
 /** A mounting hole, plated or not. */

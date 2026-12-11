@@ -4,14 +4,16 @@
  * are checked with the rest in layout.test.ts.
  */
 import { describe, expect, test } from 'vitest';
-import { boardSize } from '@/board';
+import { boardSize, cellAt, POUR, POWER, TRACES } from '@/board';
 import { Camera } from '@/camera';
 import { pictureMap, type Affine } from '@/image-map';
 import { MaskField, masksKey, newMask, validMasks, type ImageMask } from '@/image-masks';
 import { newPin, pinsKey, placePins, validPins, type ImagePin } from '@/image-pins';
+import { readImage } from '@/image-read';
 import { tintPicture } from '@/image-tint';
 import { boardAspect, boardScene } from '@/scene';
 import { REFERENCE_SETTINGS, type Settings } from '@/settings';
+import { planBoard } from '@/zones';
 import { PICTURES } from '../support/pictures';
 
 const SAME: Affine = [1, 0, 0, 1, 0, 0];
@@ -53,6 +55,18 @@ describe('mask field', () => {
   const set: Settings = structuredClone(REFERENCE_SETTINGS);
   const grid = { x0: 0, y0: 0, cell: 1, W: 100, H: 100 };
 
+  test('routing uses the current highlight cutoff outside a preserve-space mask', () => {
+    const pic = PICTURES.gradient();
+    const settings = { ...set, era: 0, routing: 1, pour: false, imagePreserveSpace: false, imageMasks: [disc({ imageHighlight: 0.5 })] };
+    const first = boardScene(pic, settings);
+    const preserved = boardScene(pic, { ...settings, imagePreserveSpace: true, imageHighlight: 0.8 });
+    expect(first.masks!.sheet!.field('imageHighlight')![0]).toBe(2);
+    expect(preserved.masks!.sheet!.field('imageHighlight')![0]).toBeCloseTo(0.8);
+    expect(preserved.board).not.toBe(first.board);
+    const moved = boardScene(pic, { ...settings, imagePreserveSpace: true, imageHighlight: 0.8, imageMasks: [disc({ imageHighlight: 0.1 })] });
+    expect(moved.board).not.toBe(preserved.board);
+  });
+
   test('a mask sets its value inside and leaves the drawing’s outside', () => {
     const f = new MaskField([disc({ density: 1 })], set, grid, SAME, { w: 100, h: 100 });
     expect(f.varies('density')).toBe(true);
@@ -81,6 +95,22 @@ describe('mask field', () => {
     const f = new MaskField([disc({ pour: 0 })], { ...set, pour: true }, grid, SAME, { w: 100, h: 100 });
     expect(f.on('pour', 50, 50)).toBe(false);
     expect(f.on('pour', 5, 5)).toBe(true);
+  });
+
+  test('the plan remembers explicit block requests through overlapping masks and pins', () => {
+    const field = new MaskField([
+      { ...disc({}), shape: 'rect', pts: [0.5, 0.5, 0.4, 0.4], zone: 'pour' },
+      { ...disc({}), zone: 'traces' },
+      { ...disc({}), shape: 'rect', pts: [0.03, 0.5, 0.03, 0.4], zone: 'pour', amount: 0.4 },
+    ], set, { ...grid, x0: -50, y0: -50 }, [1, 0, 0, 1, 50, 50], { w: 100, h: 100 },
+    [{ zone: 'power', x: 0.5, y: 0.5, r: 0.08, feather: 0 }]);
+    const cam = new Camera(set);
+    const plan = planBoard(50, 50, cam, readImage(PICTURES.gradient(), set, cam.rect), set, false, field);
+    const asked = (x: number) => plan.asked![cellAt(plan, x, 0)];
+    expect(asked(-47)).toBe(-1);
+    expect(asked(-30)).toBe(POUR);
+    expect(asked(-14)).toBe(TRACES);
+    expect(asked(0)).toBe(POWER);
   });
 });
 

@@ -37,7 +37,13 @@ const HOP_REACH = 8;
 const HOP_COST = 3;
 
 /** Where image lines run across the board: a unit direction and how clearly, per plan cell. */
-export type Flow = { dx: Float32Array; dy: Float32Array; strength: Float32Array };
+export type Flow = {
+  dx: Float32Array;
+  dy: Float32Array;
+  strength: Float32Array;
+  /** Source tone at a point on the board, or null outside the picture. */
+  toneAt?: (x: number, y: number) => number | null;
+};
 
 /** The pad pairs the router joined and those it could not. */
 export type RoutingReport = {
@@ -45,6 +51,8 @@ export type RoutingReport = {
   unresolved: [number, number][];
   /** The draw lab counts pin probes and searches, and marks the long links' slice of the completed pairs. */
   longLinks?: { blockedExitChecks: number; attempted: number; start: number; end: number };
+  /** The image-guided strip searches and their completed pad pairs, for the draw lab. */
+  corridors?: { candidates: number; attempted: number; start: number; end: number };
 };
 export type Routed = { traces: Trace[]; vias: Via[]; routingReport?: RoutingReport };
 
@@ -412,7 +420,7 @@ function dirOf(v?: [number, number]): number {
 }
 
 /** Wire up the placed parts and lay buses down the routing blocks. */
-export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes: { x: number; y: number; ring: number }[], plan: Plan, set: Settings, flow?: Flow, assemblies: Assembly[] = [], keepClear?: (x: number, y: number) => boolean, masks?: MaskField, art?: ArtKeep, reportLinks = false): Routed {
+export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes: { x: number; y: number; ring: number }[], plan: Plan, set: Settings, flow?: Flow, assemblies: Assembly[] = [], keepClear?: (x: number, y: number) => boolean, masks?: MaskField, art?: ArtKeep, reportLinks = false, corridorClear?: (x: number, y: number) => boolean): Routed {
   const p = Math.max(0.3, Math.round(Math.min(1, 1.5 / set.zoom) * 20) / 20);
   const grid = new Grid(hw, hh, p);
   // Trace widths as Trace width asks, and how strongly new traces keep beside laid ones.
@@ -422,7 +430,8 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   const traces: Trace[] = [];
   const vias: Via[] = [];
   const diagnostics = reportLinks ? { blockedExitChecks: 0, attempted: 0, start: 0, end: 0 } : undefined;
-  const routingReport: RoutingReport | undefined = keepClear || diagnostics ? { completed: [], unresolved: [], longLinks: diagnostics } : undefined;
+  const corridors = reportLinks ? { candidates: 0, attempted: 0, start: 0, end: 0 } : undefined;
+  const routingReport: RoutingReport | undefined = keepClear || diagnostics ? { completed: [], unresolved: [], longLinks: diagnostics, corridors } : undefined;
   const amount = Math.min(4, set.routing);
   // Masks can set Routing for parts of the board: it decides what is wired there, and the buses.
   const local = masks?.varies('routing') ? masks : undefined;
@@ -702,7 +711,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
    * more): a designer would take it down a via sooner than round a chip to a pin on its far side.
    * A `full` trace necks down by a pad only as far as the pad is narrower, as power traces do.
    */
-  const connect = (a: number, b: number, width = sig, budget = Infinity, outer = false, detour = Infinity, full = false): boolean => {
+  const connect = (a: number, b: number, width = sig, budget = Infinity, outer = false, detour = Infinity, full = false, acceptTop?: (pts: number[]) => boolean): boolean => {
     const A = pads[a], Bp = pads[b];
     const net = grid.root(A.net), to = grid.root(Bp.net);
     if (net === to) return true;
@@ -713,18 +722,20 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     let path = grid.search(start, exitOf(a), net, to, [Bp.x, Bp.y], r, reachOf(straight), budget, n, n, escapeOf(a), spreadOf(a));
     // Barred, or far round: a two-layer board goes under what is in the way, through a pair of vias.
     const plain = path ? pathLength(path) : Infinity;
-    if (plain > 1.6 * straight + 2) {
+    if (!acceptTop && plain > 1.6 * straight + 2) {
       const under = grid.search(start, exitOf(a), net, to, [Bp.x, Bp.y], r, reachOf(straight), budget, n, n, escapeOf(a), spreadOf(a), hopCost);
       if (under && hopsOf(under).length && pathLength(under) + HOP_COST < plain) path = under;
     }
-    if (path && pathLength(path) > detour * straight + 2) path = null;
+    if (path && (pathLength(path) > detour * straight + 2 || (acceptTop && !acceptTop(pointsOf(path, [A.x, A.y], [Bp.x, Bp.y]))))) path = null;
     if (!path) {
       routingReport?.unresolved.push([a, b]);
       return false;
     }
     routingReport?.completed.push([a, b]);
+    const before = traces.length;
     const t = layRoute(path, net, width, r, n, n, [A.x, A.y], [Bp.x, Bp.y], full ? padWidth(a) : thin, full ? padWidth(b) : thin);
-    if (t >= 0 && width === sig && A.role === 'sig' && !hopsOf(path).length) pinToPin.push(t);
+    if (acceptTop) for (let i = before; i < traces.length; i++) traces[i].corridor = true;
+    if (!acceptTop && t >= 0 && width === sig && A.role === 'sig' && !hopsOf(path).length) pinToPin.push(t);
     grid.join(net, to);
     used[a] = used[b] = 1;
     return true;
@@ -1343,6 +1354,160 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   /** Whether two parts talk, or one is the other's hub. */
   const kin = (u: number, v: number) => talks(u, v) || hubOf[u] === v || hubOf[v] === u;
 
+  // Facing pin banks share their ordering, escapes and spacing in both routing passes.
+  const busy = new Map<number, number>();
+  const room = (i: number) => (busy.get(i) ?? 0) < (isHub[i] ? 4 : 3);
+  const facingBus = (a: number, b: number, d: number, want: number, acceptTop?: (pts: number[]) => boolean): number => {
+    const A = parts[a], Bp = parts[b];
+    const ux = (Bp.x - A.x) / d, uy = (Bp.y - A.y) / d;
+    // Free signal pins of the one side of each part that faces the other best, a cell apart at
+    // least, in order across the line between the parts: a bus taking pins round a corner wraps it.
+    const across = (k: number) => -pads[k].x * uy + pads[k].y * ux;
+    const facingPins = (part: Part, to: Part, sx: number, sy: number) => {
+      const row = rowFacing(part, to.x, to.y);
+      return row.length && pads[row[0]].out![0] * sx + pads[row[0]].out![1] * sy > 0.6 ? row.sort((u, v) => across(u) - across(v)) : [];
+    };
+    const pa = facingPins(A, Bp, ux, uy), pb = facingPins(Bp, A, -ux, -uy);
+    const n = Math.min(pa.length, pb.length, want);
+    if (n < 1) return 0;
+    // From the middle of each row.
+    const pick = (sorted: number[]) => {
+      const start = Math.max(0, Math.floor((sorted.length - n) / 2));
+      return sorted.slice(start, start + n);
+    };
+    const la = pick(pa), lb = pick(pb);
+    let made = 0;
+    const lines: number[] = [];
+    // The middle line first, then outwards on either side in turn, each drawn hard to run beside
+    // the bus's lines already laid (on a pull field of the bus's own, added to the board's after),
+    // so the bus holds together as a ribbon instead of drifting apart line by line.
+    const bundle = grid.bundle, hug = n > 1 ? grid.hug.slice() : null;
+    if (hug) {
+      grid.bundle = 0.8;
+      grid.hug.fill(0);
+    }
+    const order: number[] = [];
+    for (let i = 0, m = (n - 1) >> 1; order.length < n; i++) for (const k of i ? [m + i, m - i] : [m]) if (k >= 0 && k < n) order.push(k);
+    for (const k of order) {
+      const before = traces.length;
+      // Each pin's margin opened for its line, as spreading buses do; a line may run at most twice the straight way.
+      const held: number[] = [];
+      unwall(la[k], held);
+      unwall(lb[k], held);
+      if (acceptTop && corridors) corridors.attempted++;
+      if (connect(la[k], lb[k], sig, acceptTop ? 4000 : Infinity, true, acceptTop ? 1.5 : 2, false, acceptTop)) made++;
+      rewall(held);
+      if (traces.length > before) lines.push(before);
+    }
+    if (hug) {
+      grid.bundle = bundle;
+      for (let c = 0; c < hug.length; c++) grid.hug[c] = bundle ? Math.max(hug[c], grid.hug[c]) : 0;
+    }
+    // A lane accepted for an image strip must stay inside it during later length matching.
+    if (!acceptTop && lines.length >= 2 && hash(a, b, set.seed, 6421) < set.meanders) match(lines);
+    if (made) {
+      busy.set(a, (busy.get(a) ?? 0) + 1);
+      busy.set(b, (busy.get(b) ?? 0) + 1);
+    }
+    return made;
+  };
+
+  const chips = parts.map((part, i) => ({ part, i })).filter(({ part }) => isChip(part) && part.pads.some((k) => pads[k].out));
+  const pairs: { a: number; b: number; d: number; rank: number; strip: number }[] = [];
+  const darkTone = 0.68, darkShare = 0.7;
+  const reserved = (c: number, x: number, y: number) =>
+    c < 0 || !plan.weight[c] || plan.asked?.[c] === POUR || amountAt(x, y) <= 0 ||
+    keepClear?.(x, y) || (keepClear !== corridorClear && corridorClear?.(x, y));
+  // Check the copper right into both pads, including between grid centres and after corner shaping.
+  const clearLine = (pts: number[], within?: (x: number, y: number) => boolean) => {
+    let length = 0, dark = 0;
+    for (let i = 2; i < pts.length; i += 2) {
+      const x0 = pts[i - 2], y0 = pts[i - 1], dx = pts[i] - x0, dy = pts[i + 1] - y0;
+      const mm = Math.hypot(dx, dy), n = Math.max(1, Math.ceil(mm / (p / 4)));
+      length += mm;
+      for (let j = 0; j <= n; j++) {
+        const x = x0 + dx * j / n, y = y0 + dy * j / n, c = cellAt(plan, x, y);
+        if (reserved(c, x, y) || (within && !within(x, y)) ||
+            art?.hits(x - sig / 2, y - sig / 2, x + sig / 2, y + sig / 2)) return false;
+        // The source resolves light gaps between strokes which can share a dark plan cell.
+        const tone = flow?.toneAt ? flow.toneAt(x, y) : plan.tone[c];
+        if (tone !== null && tone <= darkTone) dark += (mm / n) * (j === 0 || j === n ? 0.5 : 1);
+      }
+    }
+    return length > 0 && dark >= darkShare * length;
+  };
+  // Measure the gap between two pin banks. A strip needs dark ground, open width for the nib
+  // and a consistent direction from the picture through the otherwise unoccupied pour.
+  const stripScore = (a: number, b: number, d: number) => {
+    if (!flow || d < 10 || d > 45) return 0;
+    const A = parts[a], B = parts[b], ux = (B.x - A.x) / d, uy = (B.y - A.y) / d;
+    if (reserved(cellAt(plan, A.x, A.y), A.x, A.y) || reserved(cellAt(plan, B.x, B.y), B.x, B.y)) return 0;
+    const samples = Math.max(5, Math.ceil(d / (3 * p)));
+    let dark = 0, clear = 0, along = 0;
+    for (let i = 0; i < samples; i++) {
+      const at = d * (0.2 + 0.6 * (i + 0.5) / samples), x = A.x + ux * at, y = A.y + uy * at;
+      const c = cellAt(plan, x, y);
+      if (reserved(c, x, y)) return 0;
+      if (plan.zone[c] !== POUR || plan.weight[c] < 0.15 || plan.tone[c] > darkTone) continue;
+      dark++;
+      const alignment = Math.abs(flow.dx[c] * ux + flow.dy[c] * uy);
+      along += flow.strength[c] * Math.max(0, (alignment - 0.75) * 4);
+      for (let lane = -1; lane <= 1; lane++) {
+        const offset = lane * 2 * p, g = cellOf(x - uy * offset, y + ux * offset);
+        if (g >= 0 && grid.owner[g] === 0) clear++;
+      }
+    }
+    const contours = masks?.at('contours', (A.x + B.x) / 2, (A.y + B.y) / 2) ?? set.contours;
+    if (dark < darkShare * samples || clear < 1.8 * samples || along < (0.55 - 0.22 * contours) * samples) return 0;
+    return d * (along / samples) * (clear / (3 * samples));
+  };
+  for (let i = 0; i < chips.length; i++)
+    for (let j = i + 1; j < chips.length; j++) {
+      const a = chips[i].i, b = chips[j].i, d = partDist(a, b);
+      const related = kin(a, b), hub = isHub[a] || isHub[b];
+      const near = d < (related ? 45 : 25);
+      // A controller can also serve a facing part within its 35 mm region along a clear strip.
+      if (!near && !(hub && d < 35)) continue;
+      const strip = stripScore(a, b, d);
+      if (near || strip) pairs.push({ a, b, d, strip, rank: near ? d * (talks(a, b) ? 0.5 : hub ? 0.8 : 1) : Infinity });
+    }
+
+  // Route a few of the clearest strips while their pins are free. Only the lane between
+  // these two banks receives a discount, and only a top-side route through that lane is kept.
+  if (corridors && routingReport) corridors.start = routingReport.completed.length;
+  const strips = pairs.filter(pair => pair.strip > 0).sort((a, b) => b.strip - a.strip || a.a - b.a || a.b - b.b);
+  if (corridors) corridors.candidates = strips.length;
+  const served = new Set<number>();
+  let tried = 0;
+  for (const pair of strips) {
+    const { a, b, d } = pair;
+    if (served.has(a) || served.has(b) || (served.size && !stripScore(a, b, d))) continue;
+    if (++tried > 12) break;
+    const A = parts[a], B = parts[b], ux = (B.x - A.x) / d, uy = (B.y - A.y) / d;
+    const width = Math.max(3 * p, Math.min(6, d * 0.18));
+    const off = (x: number, y: number) => Math.abs((x - A.x) * uy - (y - A.y) * ux);
+    const old: number[] = [];
+    const i0 = Math.max(0, grid.i(Math.min(A.x, B.x) - width)), i1 = Math.min(grid.W - 1, grid.i(Math.max(A.x, B.x) + width));
+    const j0 = Math.max(0, grid.j(Math.min(A.y, B.y) - width)), j1 = Math.min(grid.H - 1, grid.j(Math.max(A.y, B.y) + width));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = grid.x(i), y = grid.y(j), c = cellAt(plan, x, y);
+      if (off(x, y) > width || plan.zone[c] !== POUR || reserved(c, x, y)) continue;
+      const g = j * grid.W + i;
+      old.push(g, grid.cost[g]);
+      grid.cost[g] = 0.75;
+    }
+    const acceptTop = (pts: number[]) => clearLine(pts, (x, y) => off(x, y) <= width + p);
+    const demand = Math.min(amountAt(A.x, A.y), amountAt(B.x, B.y), amountAt((A.x + B.x) / 2, (A.y + B.y) / 2));
+    const made = facingBus(a, b, d, Math.min(3, Math.round(demand)), acceptTop);
+    for (let i = 0; i < old.length; i += 2) grid.cost[old[i]] = old[i + 1];
+    if (made) {
+      served.add(a);
+      served.add(b);
+      pair.rank = Infinity;
+    }
+  }
+  if (corridors && routingReport) corridors.end = routingReport.completed.length;
+
   // At high Routing, long lines along the tree: from each part to the one it talks to and
   // straight to its hub, as a processor's buses reach every chip it serves, and from connectors
   // and hubs to the main processor, the largest hub. The links nearest the length Routing asks
@@ -1698,72 +1863,13 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     if (!through || !used[gp]) fanout(gp, wide);
   });
 
-
-  // Buses between facing sides of chips and connectors, pins in order so they never cross. Parts
-  // that talk in the tree go first, as if half as far apart, and then pairs with a hub in them; a
-  // hub takes a bus on each side, other parts three.
-  const chips = parts.map((part, i) => ({ part, i })).filter(({ part }) => isChip(part) && part.pads.some((k) => pads[k].out));
-  const pairs: { a: number; b: number; d: number; rank: number }[] = [];
-  for (let x = 0; x < chips.length; x++)
-    for (let y = x + 1; y < chips.length; y++) {
-      const a = chips[x].i, b = chips[y].i, d = partDist(a, b);
-      if (d < (kin(a, b) ? 45 : 25)) pairs.push({ a, b, d, rank: d * (talks(a, b) ? 0.5 : isHub[a] || isHub[b] ? 0.8 : 1) });
-    }
+  // Other facing buses have the remaining pins after decoupling and chip-side fan-outs.
   pairs.sort((u, v) => u.rank - v.rank);
-  const busy = new Map<number, number>();
-  const room = (i: number) => (busy.get(i) ?? 0) < (isHub[i] ? 4 : 3);
-  for (const { a, b, d } of pairs) {
-    if (!room(a) || !room(b)) continue;
+  for (const { a, b, d, rank } of pairs) {
+    if (rank === Infinity || !room(a) || !room(b)) continue;
     const A = parts[a], Bp = parts[b];
-    const ux = (Bp.x - A.x) / d, uy = (Bp.y - A.y) / d;
-    // Free signal pins of the one side of each part that faces the other best, a cell apart at
-    // least, in order across the line between the parts: a bus taking pins round a corner wraps it.
-    const across = (k: number) => -pads[k].x * uy + pads[k].y * ux;
-    const facingPins = (part: Part, to: Part, sx: number, sy: number) => {
-      const row = rowFacing(part, to.x, to.y);
-      return row.length && pads[row[0]].out![0] * sx + pads[row[0]].out![1] * sy > 0.6 ? row.sort((u, v) => across(u) - across(v)) : [];
-    };
-    const pa = facingPins(A, Bp, ux, uy), pb = facingPins(Bp, A, -ux, -uy);
-    const n = Math.min(pa.length, pb.length, Math.round((2 + rnd() * 8) * amountAt((A.x + Bp.x) / 2, (A.y + Bp.y) / 2)));
-    if (n < 1) continue;
-    // From the middle of each row.
-    const pick = (sorted: number[]) => {
-      const start = Math.max(0, Math.floor((sorted.length - n) / 2));
-      return sorted.slice(start, start + n);
-    };
-    const la = pick(pa), lb = pick(pb);
-    let made = 0;
-    const lines: number[] = [];
-    // The middle line first, then outwards on either side in turn, each drawn hard to run beside
-    // the bus's lines already laid (on a pull field of the bus's own, added to the board's after),
-    // so the bus holds together as a ribbon instead of drifting apart line by line.
-    const bundle = grid.bundle, hug = n > 1 ? grid.hug.slice() : null;
-    if (hug) {
-      grid.bundle = 0.8;
-      grid.hug.fill(0);
-    }
-    const order: number[] = [];
-    for (let i = 0, m = (n - 1) >> 1; order.length < n; i++) for (const k of i ? [m + i, m - i] : [m]) if (k >= 0 && k < n) order.push(k);
-    for (const k of order) {
-      const before = traces.length;
-      // Each pin's margin opened for its line, as spreading buses do; a line may run at most twice the straight way.
-      const held: number[] = [];
-      unwall(la[k], held);
-      unwall(lb[k], held);
-      if (connect(la[k], lb[k], sig, Infinity, true, 2)) made++;
-      rewall(held);
-      if (traces.length > before) lines.push(before);
-    }
-    if (hug) {
-      grid.bundle = bundle;
-      for (let c = 0; c < hug.length; c++) grid.hug[c] = bundle ? Math.max(hug[c], grid.hug[c]) : 0;
-    }
-    // Length tuning: the shorter lines of some buses meander to match the longest.
-    if (lines.length >= 2 && hash(a, b, set.seed, 6421) < set.meanders) match(lines);
-    if (made) {
-      busy.set(a, (busy.get(a) ?? 0) + 1);
-      busy.set(b, (busy.get(b) ?? 0) + 1);
-    }
+    const want = Math.round((2 + rnd() * 8) * amountAt((A.x + Bp.x) / 2, (A.y + Bp.y) / 2));
+    facingBus(a, b, d, want);
   }
 
   // Supply rails: the supply pins of neighbouring chips and their capacitors joined in trees, as a
@@ -1872,7 +1978,9 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       if (g >= 0 && grid.open(g, 2, gnd)) via(x, y, gnd, 0);
     }
   traces.forEach((t, i) => {
-    if (i >= planned || set.traceCorners === 'curved') t.pts = corners(t.pts, set.traceCorners, p);
+    if (i < planned && set.traceCorners !== 'curved') return;
+    const pts = corners(t.pts, set.traceCorners, p);
+    if (!t.corridor || clearLine(pts)) t.pts = pts;
   });
   // Nets joined along the way (rails, links into laid copper) end as one.
   for (const pad of pads) pad.net = grid.root(pad.net);

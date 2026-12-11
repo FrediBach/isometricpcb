@@ -180,7 +180,7 @@ export function planBoard(hw: number, hh: number, cam: Camera, target: Target, s
   }
   const pour = new Float32Array(n);
   for (let k = 0; k < n; k++) pour[k] = pourFor(zone[k], fill[k]);
-  return { x0, y0, cell, W, H, zone, fill, weight, tone, pour };
+  return { x0, y0, cell, W, H, zone, asked: masks?.zones.length ? asked : undefined, fill, weight, tone, pour };
 }
 
 /** Fill from which the darker blocks are poured round their parts, as real power and processor blocks are. */

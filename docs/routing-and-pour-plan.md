@@ -42,9 +42,9 @@ The existing `/?circuits=1` preview demonstrates another part of the solution. I
 ## Implementation order
 
 1. **Pin selection and trial vias — implemented.** Long connections use reachable facing pins and can cross their own courtyard margins. Failed trial vias release both layers. The draw lab’s `--routing-report` records long attempts, completed links, rejected exit checks and the pad pairs later passes joined. [Router](../src/route.ts) · [Blocked-pin regression](../test/unit/route-long-links.test.ts) · [Via regression](../test/unit/route-vias.test.ts) · [Lab report](testing.md#labs)
-2. **Route through one underused strip with existing endpoints.** Start with the logo diagonal. After required motifs, score candidate links on the existing component tree using reachable, role-compatible pads on opposite sides of an image-supported strip. Use the plan’s tone, `flowOf()` direction, available width and current copper occupancy. Prefer a short, aligned crossing where the strip has few connected tracks. Try a small ordered bundle between facing pin banks, or a single branch to an existing supply net where that fits the topology. Reuse bus ordering, spacing, width and detour limits. Give only the candidate strip a routing discount. Try a bounded number of alternatives before discretionary fan-outs and stitching. Release failed reservations as a unit. Respect local Routing, protected paper, artwork and explicitly requested ground blocks. [Topology and bus helpers](../src/route.ts) · [Image direction](../src/scene.ts) · [Board rules](board-rules.md)
+2. **Route through underused strips with existing endpoints — implemented for signal pins.** After required motifs, rank nearby pairs of facing pin banks by image direction, tone and open width in nominal pour. Try up to 12 strips and up to three ordered signal lanes per strip. Each successful lane must stay on top, connect real pads and follow dark source tone for at least 70% of its length. The discount applies only to this strip during its search. Local Routing and Contours, reserved paper, artwork and explicit ground blocks all participate. Longer capacitor-to-capacitor trials on the logo exceeded the ordinary 14 mm rail reach and had no established common supply, so those strips still need different endpoints. [Router](../src/route.ts) · [Corridor regressions](../test/unit/route-corridors.test.ts)
 3. **Supply endpoints only where they are missing.** Record whether a candidate lacked terminals or failed to route between usable ones. On lettering strokes with room for a circuit but too few pins, try one small existing assembly from the preview during placement. Reserve its pads and required connections together before ordinary placement fills the space. Fit its projected height and keep the A and R openings clear. Leave a continuous plane or quiet board where no plausible group fits. [Connected assemblies](../src/circuits.ts) · [Recipes](../src/recipes.ts) · [Placement](../src/place.ts)
-4. **Finish the plane around successful routes.** First render the extra copper with today’s physical and print-scale clearances. If hatch still overwhelms a successful bundle, limit the finishing density locally in the strip it actually uses, including after each tuning pass. Keep genuine plane areas available for tone and omit optional stitching from the reserved signal corridor. Derive the corridor from the layout so showing the pour or recolouring pens never moves a part or a track. Check emitted hatch and outline lengths separately because image-detail modulation happens after cell-level budgeting. [Pour finishing](../src/scene.ts) · [Plane weights](../src/pour.ts) · [Clearance geometry](../src/render.ts)
+4. **Finish the plane around successful routes — wider clearance implemented.** The pour keeps one and a half times the ordinary trace clearance around each completed corridor lane, including during tuning. If hatch still overwhelms a successful bundle, test a local finishing-density limit in the strip it actually uses. Keep genuine plane areas available for tone and omit optional stitching from the reserved signal corridor. Derive the corridor from the layout so showing the pour or recolouring pens never moves a part or a track. Check emitted hatch and outline lengths separately because image-detail modulation happens after cell-level budgeting. [Pour finishing](../src/scene.ts) · [Plane weights](../src/pour.ts) · [Clearance geometry](../src/render.ts)
 
 ### Results of the first step
 
@@ -62,6 +62,36 @@ Recalibration changes which parts are placed. The following measurements use the
 Across seeds 1–3 the wallpaper gained visible trace and used less plane ink every time. Its second pour-hidden close-up shows parallel diagonals reaching the IC where the old drawing had open board. The logo diagonal still reads mainly as hatch beyond the IC, and all three lettering boards produced the same trace ink as before. Those two fixtures remain the targets for corridor selection and placement. The visual review used matching screen close-ups, plans and squints. Ink spread at A3 still needs a physical plot.
 
 On the four fixtures at three seeds in both app and reference settings, full-sheet likeness stayed within two points of baseline. The separate three-sheet disc golden shows a tradeoff. Recalibration shifted seven logic cells into pour and routing zones, changing the parts in the magnified view. Combined plane ink rose from 38.73 to 53.16 m across its sheets. With the original material table, the new router used 38.66 m on the same fixture. Keep this close-up in the corridor and finishing-pour review. [Multi-view fixture](../test/render/drawings.test.ts)
+
+### Results with image-guided connections
+
+On the seed-1 logo, U14 pin 3 now connects directly to U16 pin 5 across the diagonal. The track reaches four 5 × 5 mm tiles that contained only hatch before. Those tiles gained 16.7 mm of visible signal ink. Visible trace across the whole strip rose from 25.5 to 42.4 mm. Hatch alone fell from 131.8 to 94.8 mm. Its outline accounts for the smaller reduction in total plane ink.
+
+| Logo seed | Previously hatch-only tiles reached by a new signal | Plane ink in the same strip, before → after |
+| --- | ---: | ---: |
+| 1 | 4 / 16 | 238.2 → 209.2 mm |
+| 2 | 0 / 11 | 185.0 → 154.3 mm |
+| 3 | 0 / 11 | 226.3 → 226.3 mm |
+
+For this comparison the baseline is revision `6d4e41c`. The strip runs from (143.5, 147.5) to (181, 165.7) in sheet mm and extends 5 mm either side vertically. The same strip and baseline tiles were used for every comparison at a given seed. Only visible strokes belonging to the new pad-to-pad connections count towards tile coverage. Plane ink also responds to displaced routes and tuning, as seed 2 shows. The median plane reduction was 12.2%, below the 25% target.
+
+On the lettering, the seed-1 R carries Q3.3–U1.2 where an older connection ran from Q3.3 to U1.1. Of its 157.1 mm of visible outline, 130.5 mm lies over the dark R. Seed 2 completes no lane in the lettering. Seed 3 has one connection with 87% of its visible outline on the R and T. The source-tone check rejected a second candidate which crossed nearly 11 board mm of white space. The A still needs endpoints in its legs.
+
+| Seed-1 drawing | New corridor signals | Long links, before → after | Pad pairs joined by later passes | Traced nets joining multiple parts |
+| --- | ---: | ---: | ---: | ---: |
+| Astronaut | 3 | 31 → 31 | 611 → 609 | 380 → 381 |
+| Transparent logo | 3 | 9 → 8 | 50 → 48 | 42 → 42 |
+| Typographic Art | 1 | 1 → 0 | 11 → 11 | 8 → 8 |
+| Lines Wallpaper | 6 | 36 → 37 | 286 → 271 | 210 → 203 |
+
+Across all four pictures at seeds 1–3 in the app and reference profiles, full-sheet likeness moved by at most 0.75 points out of 100. Pour-hidden likeness moved by at most 0.17 points. Pen lifts changed by at most 1.5% and estimated plotting time by at most 0.6%. On the dense wallpaper, median layout time went from 2.62 to 2.21 s in the app profile and from 2.16 to 2.03 s in the reference profile across two alternating before-and-after runs at each seed. Matched close-ups, plans and squints were checked on screen. Pen spread and lane separation on a physical A3 plot remain to be checked.
+
+To reproduce the close-ups, run these commands at the baseline and again with the changes. Each output directory contains the same crop with the pour visible and hidden.
+
+```sh
+npm run draw -- --images logo --set pour=true --routing-report --name diagonal --closeups '163,157,52'
+npm run draw -- --images typographic-art --set pour=true --routing-report --name lettering --closeups '257,120,168'
+```
 
 ## How to decide whether to ship
 

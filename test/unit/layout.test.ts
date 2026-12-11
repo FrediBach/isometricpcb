@@ -11,6 +11,7 @@ import { newMask } from '@/image-masks';
 import { newPin, type PinKindId } from '@/image-pins';
 import { EXOTIC_TYPE_IDS } from '@/part-types';
 import { fixturePicture, PICTURES } from '../support/pictures';
+import { cross } from '../support/segments';
 
 const set = (pic: { id: string; name: string }, more: Partial<Settings> = {}): Settings => ({ ...structuredClone(REFERENCE_SETTINGS), image: pic.id, imageName: pic.name, ...more });
 
@@ -55,16 +56,6 @@ const CASES: [string, () => ReturnType<typeof fixturePicture>, Partial<Settings>
   ['landscape, component rules and a masked rule', PICTURES.landscape, { exotics: ['valves'], partRules: [{ type: 'chips', chance: 3, least: 3, most: 12, turn: 0.3 }, { type: 'capacitors', chance: 0.4, least: 0, most: 99 }, { type: 'valves', chance: 2, least: 0, most: 99 }, { type: 'connectors', chance: 1, least: 0, most: 99, turn: 0 }, { type: 'headers', chance: 1, least: 0, most: 99, turn: 1 }], imagePins: [newPin('ferriteRod', [], 0.7, 0.3), { ...newPin('usbc', [], 1, 0.5), id: 'p2' }], imageMasks: [{ ...newMask('ellipse', [], 300, 200), pts: [0.4, 0.5, 0.25, 0.3], rules: [{ type: 'leds', chance: 4, least: 0, most: 99, turn: 1 }, { type: 'chips', chance: 0, least: 0, most: 99 }] }] }],
   ['landscape, exotic pins, through-hole', PICTURES.landscape, { era: 1, exotics: ['airCoils', 'bareDies'], imagePins: EXOTIC_PINS.map((kind, i) => ({ ...newPin(kind, [], 0.15 + (i % 4) * 0.23, 0.2 + Math.floor(i / 4) * 0.3), id: `x${i}` })) }],
 ];
-
-/** Whether two segments cross at a point inside both. */
-function cross(a: number[], b: number[]): boolean {
-  const [ax, ay, bx, by] = a, [cx, cy, dx, dy] = b;
-  const d = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
-  if (Math.abs(d) < 1e-9) return false;
-  const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / d;
-  const u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / d;
-  return t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6;
-}
 
 describe.each(CASES)('%s', (_name, picture, more) => {
   const pic = picture();

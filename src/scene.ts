@@ -19,7 +19,7 @@ import { silkscreen } from './silk';
 import { render } from './render';
 import { drawnTone, retune } from './tune';
 import { planBoard } from './zones';
-import { activeMasks, LAYOUT_KEYS, MASK_KEYS, MaskField, masksKey, READ_KEYS, type MaskKey, type ZoneCircle } from './image-masks';
+import { activeMasks, LAYOUT_KEYS, mainValue, MASK_KEYS, MaskField, masksKey, READ_KEYS, type MaskKey, type ZoneCircle } from './image-masks';
 import { activePins, isBlock, PIN_KINDS, pinsKey, placePins, type PinOutcomes, type PlacedPin } from './image-pins';
 import { apply, pictureMap, type PictureMap } from './image-map';
 import { tintKey, tintPicture } from './image-tint';
@@ -35,8 +35,15 @@ export type SceneMasks = { board?: MaskField; sheet?: MaskField };
 /** Everything a drawing needs: its settings, the camera, the target and the board, and the settings masks vary. */
 export type Scene = { set: Settings; cam: Camera; target: Target; board: Board; masks?: SceneMasks; /** The picture with its masks' tints, when any tints it. */ tinted?: Picture };
 
-/** What steers a layout beside the settings: the masks' field over the board, and the pins. */
-export type Steer = { field?: MaskField; pins: PlacedPin[]; blocks: { id: string; zone: number; x: number; y: number }[]; /** Artwork the board is laid out round. */ art?: BoardArt };
+/** Local masks, pins and artwork that steer the layout. */
+export type Steer = {
+  field?: MaskField;
+  /** The highlight cutoff at each cell of the projected target when masks vary it. */
+  cutoffs?: Float32Array;
+  pins: PlacedPin[];
+  blocks: { id: string; zone: number; x: number; y: number }[];
+  art?: BoardArt;
+};
 
 /** Mask settings drawn on the target's grid rather than the board's. */
 const SHEET_KEYS = ['imageHatching', 'imageHighlight'] as const satisfies readonly MaskKey[];
@@ -51,12 +58,6 @@ const LOOK: (keyof Settings)[] = ['imageFit', 'imageFocus', 'imageLight', 'image
 const LAYOUT: (keyof Settings)[] = [...LOOK, 'pour', 'pourForm', 'pourRound', 'pourLeast', 'pourMost', 'penWidth', 'detail', 'zoom', 'bearing', 'tilt', 'heightScale', 'boardEdge', 'cornerRadius', 'era', 'density', 'smallParts', 'mediumParts', 'largeParts', 'partsOff', 'exotics', 'partRules', 'routing', 'contours', 'buses', 'traceCorners', 'traceWidth', 'bundling', 'meanders', 'teardrops', 'blockSize', 'likeness', 'mountingHoles', 'heatsinks', 'designators', 'boardName', 'imageName', 'seed'];
 
 const keyOf = (pic: Picture, set: Settings, keys: readonly (keyof Settings)[]) => JSON.stringify([pic.id, ...keys.map((k) => set[k])]);
-
-/** Use the same reserved paper for through-hole links and their final pen strokes. */
-function routingCutoff(set: Settings, circuits: boolean, field?: MaskField): number | null {
-  if (circuits || set.era <= 0 || !set.imagePreserveSpace) return null;
-  return (field?.peak('routing') ?? set.routing) > 1 ? set.imageHighlight : null;
-}
 
 let tinted: { key: string; picture: Picture } | null = null;
 let read: { key: string; target: Target } | null = null;
@@ -95,10 +96,14 @@ export function boardScene(pic: Picture, set: Settings, note: (text: string) => 
     const [x, y] = apply(map.toBoard, p.x * map.w, p.y * map.h);
     return { id: p.id, zone: ZONES.indexOf(PIN_KINDS[p.kind].zone!), x, y };
   });
-  const reserved = routingCutoff(set, circuits, masks.board);
+  const routing = masks.board?.peak('routing') ?? set.routing;
+  const reserved = routing > 0 ? [mainValue(set, 'imageHighlight'), masksKey(set.imageMasks, ['imageHighlight'])] : null;
   const laidArt = boardArt(set, map, size, art);
   const layoutKey = keyOf(pic, keySet, LAYOUT) + JSON.stringify([circuits, reserved, laidArt ? ART_KEYS.map((k) => set[k]) : null, reportLinks]) + masksKey(set.imageMasks, [...READ_KEYS, ...LAYOUT_KEYS], true) + tint + pinsKey(set.imagePins);
-  if (laid?.key !== layoutKey) laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits, { field: masks.board, pins, blocks, art: laidArt }, reportLinks) };
+  if (laid?.key !== layoutKey) {
+    const cutoffs = routing > 0 ? masks.sheet?.field('imageHighlight') ?? undefined : undefined;
+    laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits, { field: masks.board, cutoffs, pins, blocks, art: laidArt }, reportLinks) };
+  }
   return { set, cam, target, board: laid.board, masks, tinted: tinted?.picture };
 }
 
@@ -115,7 +120,7 @@ function maskFields(set: Settings, pic: Picture, map: PictureMap, [hw, hh]: [num
   const circles: ZoneCircle[] = activePins(set.imagePins).filter((p) => isBlock(p.kind)).map((p) => ({ zone: PIN_KINDS[p.kind].zone!, x: p.x, y: p.y, r: p.r, feather: p.feather }));
   const boardKey = masksKey(set.imageMasks, BOARD_KEYS, true);
   const sheetKey = masksKey(set.imageMasks, SHEET_KEYS);
-  const key = JSON.stringify([boardKey, sheetKey, circles, map, lookKey, BOARD_KEYS.map((k) => set[k])]);
+  const key = JSON.stringify([boardKey, sheetKey, circles, map, lookKey, BOARD_KEYS.map((k) => set[k]), sheetKey && SHEET_KEYS.map((k) => mainValue(set, k))]);
   if (fields?.key === key) return fields;
   const out: { key: string; board?: MaskField; sheet?: MaskField } = { key };
   if (boardKey || circles.length) {
@@ -197,11 +202,14 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
   const populate = (): Board => {
     const placed = place(hw, hh, plan, set, set.boardEdge, circuits ? { cam, flow, target, measure } : undefined, field, steer.pins, outcomes, art?.keep);
     reseed(placed.parts, steer.pins, outcomes);
-    const cutoff = routingCutoff(set, circuits, field);
-    const space = cutoff === null ? undefined : new ImageSpace(target, cutoff, set.penWidth);
+    // Use the same projected paper and pen footprint as the final render, including local cutoffs.
+    const cutoff = steer.cutoffs ?? (set.imagePreserveSpace ? set.imageHighlight : null);
+    const routing = field?.peak('routing') ?? set.routing;
+    const space = cutoff !== null && routing > 0 ? new ImageSpace(target, cutoff, set.penWidth) : undefined;
+    const paperClear = space && ((x: number, y: number) => !space.keeps(cam.sx(x, y), cam.sy(x, y, 0)));
     const keepClear = circuits
       ? (x: number, y: number) => (toneAt(target, cam.sx(x, y), cam.sy(x, y, 0)) ?? 1) > 0.96
-      : space && ((x: number, y: number) => !space.keeps(cam.sx(x, y), cam.sy(x, y, 0)));
+      : set.era > 0 && set.imagePreserveSpace && routing > 1 ? paperClear : undefined;
     const routed = route(
       hw,
       hh,
@@ -215,7 +223,8 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
       keepClear,
       field,
       art?.keep,
-      reportLinks
+      reportLinks,
+      paperClear
     );
     const designate = field?.varies('designators') ? (x: number, y: number) => field.on('designators', x, y) : set.designators;
     const board = { ...base, ...placed, ...routed };
@@ -317,12 +326,15 @@ const TUNE_PASSES = 3;
 function flowOf(cam: Camera, t: Target, plan: Board['plan']): Flow {
   const n = plan.W * plan.H;
   const dx = new Float32Array(n), dy = new Float32Array(n), strength = new Float32Array(n);
-  for (let k = 0; k < n; k++) {
-    const x = plan.x0 + ((k % plan.W) + 0.5) * plan.cell, y = plan.y0 + (Math.floor(k / plan.W) + 0.5) * plan.cell;
+  const targetCell = (x: number, y: number) => {
     const sx = cam.sx(x, y), sy = cam.sy(x, y, 0);
     const cx = Math.floor((sx - t.x0) / t.cell), cy = Math.floor((sy - t.y0) / t.cell);
-    if (cx < 0 || cy < 0 || cx >= t.W || cy >= t.H) continue;
-    const i = cy * t.W + cx;
+    return cx < 0 || cy < 0 || cx >= t.W || cy >= t.H ? -1 : cy * t.W + cx;
+  };
+  for (let k = 0; k < n; k++) {
+    const x = plan.x0 + ((k % plan.W) + 0.5) * plan.cell, y = plan.y0 + (Math.floor(k / plan.W) + 0.5) * plan.cell;
+    const i = targetCell(x, y);
+    if (i < 0) continue;
     // A direction on the sheet (y down) back onto the board plane.
     const u = Math.cos(t.dir[i]), w = Math.sin(t.dir[i]);
     const xr = u / cam.s, yr = -w / (cam.s * cam.sa);
@@ -332,5 +344,11 @@ function flowOf(cam: Camera, t: Target, plan: Board['plan']): Flow {
     dy[k] = by / l;
     strength[k] = t.coherence[i] * t.weight[i];
   }
-  return { dx, dy, strength };
+  return {
+    dx, dy, strength,
+    toneAt(x, y) {
+      const i = targetCell(x, y);
+      return i >= 0 && t.weight[i] >= 0.5 ? t.tone[i] : null;
+    },
+  };
 }

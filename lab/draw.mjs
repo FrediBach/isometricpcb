@@ -69,12 +69,16 @@ for (const image of sampleOnly || packages ? [] : images) {
     return part.ref + '.' + (part.pads.indexOf(k) + 1);
   };
   if (reportLinks) {
-    const { completed, longLinks } = board.routingReport;
+    const { completed, longLinks, corridors } = board.routingReport;
     const { attempted, blockedExitChecks, start, end } = longLinks;
     const names = (pair) => pair.map(terminal).sort();
+    const corridorPairs = completed.slice(corridors.start, corridors.end).map(names);
     const longPairs = completed.slice(start, end).map(names);
     const laterPairs = completed.slice(end).map(names);
-    const report = { attempted, completed: longPairs.length, blockedExitChecks, longPairs, laterCompleted: laterPairs.length, laterPairs };
+    const report = {
+      attempted, completed: longPairs.length, blockedExitChecks, longPairs, laterCompleted: laterPairs.length, laterPairs,
+      corridors: { candidates: corridors.candidates, attempted: corridors.attempted, completed: corridorPairs.length, pairs: corridorPairs },
+    };
     writeFileSync(path.join(outDir, image + '-routing.json'), JSON.stringify(report, null, 2));
   }
   if (circuits) {
