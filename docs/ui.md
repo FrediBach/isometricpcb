@@ -14,7 +14,7 @@ Every control calls `useSettings().change(key, value, fromSlider)`. It commits t
 
 ## Renderer (`app/renderer.ts`)
 
-One job at a time on the worker, always the latest settings next. It sends the picture only when the worker doesn't have it (the worker keeps the last two, and asks again if it lost it), and the board art's SVG source likewise (until it has loaded, the board is laid out without it), forwards progress to the status line and the progress card, and turns `done` into a `RenderResult`: the SVG, stats, counts, the board's size, its plan for the Plan view, and its likeness through the pens it was drawn with.
+One job at a time on the worker, always the latest settings next. It sends the picture only when the worker doesn't have it (the worker keeps the last two, and asks again if it lost it), and the board art's SVG source likewise (until it has loaded, the board is laid out without it), forwards progress to the status line and the progress card, and turns `done` into a `RenderResult`: the SVG, stats, counts, the board's size, its plan for the Plan view, its likeness through the pens it was drawn with, and the settings it was drawn with (`drawn`), so a drawing kept while the next one is being made keeps its own settings.
 
 ## Progress
 
@@ -39,6 +39,7 @@ The UUNA TEK 3.0 runs GRBL 1.1 on a DrawCore board. The pen hangs on a Z axis wi
 - `persist()` writes the settings to `localStorage` (`isometricpcb:settings`) and to the URL hash: `#seed/key=value&…`, every setting that differs from `DEFAULT_SETTINGS`. Masks and pins go in as JSON, numbers to four places; `validate()` reads them back through `validMasks()` and `validPins()`, which drop anything malformed. The picture's and board art's ids and names and the plot speed stay out: a link carries the drawing's settings, not the picture or the artwork, which stay in the browser they were chosen in.
 - `loadSettings()` merges defaults ← saved ← hash, then `validate()` keeps known values only and numbers in range. A hash resets every shared setting to its default first, so the receiver's own saved settings don't leak into a shared drawing; it keeps the receiver's picture.
 - Pasting a link into an open tab fires `hashchange`, and `App` reloads to read it.
+- Undo holds the session's last 100 settings; drawings worth keeping across sessions are snapshots (below).
 
 ## Sets of sheets
 
@@ -86,13 +87,14 @@ Masks and pins never reach the camera or the sheet: changing one lays the board 
 
 ## Preview views
 
-The toolbar's four lamp keys lay views over the preview (`components/stage.tsx`); `app/use-views.ts` holds which are on:
+The toolbar's lamp keys lay views over the preview (`components/stage.tsx`); `app/use-views.ts` holds which are on:
 
 - **Image**: the picture at half strength where it lies: on the board in perspective (an affine map of its corners onto the board's, in sheet mm), or flat on the sheet without the board's edge.
 - **Squint**: the drawing blurred by 1.5 mm, to show its tone from a step away.
 - **Plan**: the board's blocks multiplied into the paper (`components/plan-layer.tsx`), from the plan the worker sends with each drawing (`PlanView`: the zone grid and where its corners land on the sheet), with a legend card listing each block, what it holds and its share of the board.
 
 - **Rehearse**: the plot played on the sheet, or a running one followed (`components/rehearsal.tsx`, below).
+- **Snapshots**: the filmstrip of kept drawings, and the one chosen laid over the sheet to compare (`components/snapshots.tsx`, below).
 
 The stats footer shows each pen's ink, lifts and time, what planning saved, the board (size, parts, pads, traces, vias), the likeness out of 100 and how long the drawing took. Choosing a pen's name there shows that pen alone (`solo`): the preview hides the other pens' layers, and a rehearsal plays only that pen.
 
@@ -103,6 +105,17 @@ The stats footer shows each pen's ink, lifts and time, what planning saved, the 
 `components/rehearsal.tsx` draws it on three canvases over the paper, in the wall's sheet mm: travel, then ink, then the stroke in progress and the pen. The two lower canvases grow stroke by stroke as time moves forward; going back draws them again from the start. The canvases follow the paper's size at the device's pixel ratio, up to 8,192 px a side and 16 million pixels. The transport bar is portalled into a dock under the stage, so the frame loop re-renders the rehearsal alone, not the preview.
 
 To follow a running plot, `follow()` finds the stroke the pen is on. GRBL answers a line as soon as it is planned, so the pen runs some way behind the lines it has taken; among the strokes of the last 64 lines, the reported position (turned back into sheet mm by `fromMachine()`, the inverse of `machine()`) picks the stroke the pen is drawing, or, with the pen up, the stroke it is travelling to. Pens already plotted in the job are drawn whole.
+
+## Snapshots
+
+A snapshot keeps a drawing whole: the settings it was drawn with (from `RenderResult.drawn`, with the pens and paper it shows in), its SVG, a thumbnail, what it measured (likeness, ink, lifts, time) and its own copy of the picture and board art, since the picture store keeps only the last eight pictures. Keeping the SVG means a snapshot still shows what was drawn after the drawing code changes.
+
+- `app/snapshot-store.ts` keeps them in Cache Storage (`isometricpcb-snapshots-v1`, never pruned by count): an index with each snapshot's settings, stats and thumbnail (a 240 px WebP data URL), each SVG gzipped (`CompressionStream`), and pictures (`encodePicture()`, gzipped) and artworks by content id, shared by snapshots of the same picture and dropped with the last snapshot that needs them. Writes run one after another. The filmstrip holds 24. Without Cache Storage they last as long as the tab.
+- `app/use-snapshots.ts` holds the list, the one selected and how it is compared, and keeps, removes, exports and imports them. A snapshot's drawing is shown as an image of its SVG (an object URL in an `<img>`, as the thumbnails are drawn), never parsed into the page, so nothing in an imported file can run.
+- `components/snapshots.tsx` draws the filmstrip, docked under the stage below the rehearsal's transport bar, and `CompareLayer`, the kept drawing over the paper at the paper's scale (`--mm`), so sheet millimetres line up even when the paper size has changed: clipped left of the wipe's divider, or shown every other 0.8 s.
+- `app/setting-changes.ts` lists the settings that differ, in the panel's words (`SETTING_LABELS`, one per key of `Settings`, so a new setting needs a label) and its formats (`FORMAT`); lists of masks, pins and rules that read the same but differ say *Edited*.
+- **Restore** puts the snapshot's picture and artwork back in their stores, then commits its settings as one change, so Undo steps back to the drawing before.
+- **Export** writes a design file (`app/design-file.ts`), a ZIP from `app/zip.ts`: `design.json` (format, version, when it was kept, the settings and stats), `picture.bin` (the picture as stored, so its pixels and id come back exactly), `artwork.svg` and `drawing.svg`. **Import** reads it with `unzip()` (stored and deflated entries, 64 MB at most unpacked), checks every part as choosing it would: the settings through `validate()`, the picture's size and its id from its pixels, the artwork with `readSvg()`; then keeps it in the filmstrip, when there is room, and restores it.
 
 ## Optional drawing colours
 

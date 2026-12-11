@@ -36,6 +36,7 @@ node lab/view.mjs test/out/<case>.svg   # paint a finished SVG to PNG
 - `src/image-map.ts`: affine maps between picture pixels, sheet mm and board mm. `src/image-masks.ts`, `image-tint.ts`, `image-pins.ts`: masks and their field of local settings, tinting, pins. Read settings a mask can change through the field (`masks.board?.at(key, x, y)`), not straight from `set`.
 - `src/lod.ts`: level-of-detail rules, one per kind of thing.
 - `src/plot.ts`, `src/panels.ts`: stroke planning, SVG, sets of sheets. `src/gcode.ts`, `src/app/grbl.ts`, `src/components/plot-dialog.tsx`: pen plotting. `src/rehearsal.ts`, `src/components/rehearsal.tsx`: the plot played on the sheet, and a running plot followed (`src/app/plot-live.ts`).
+- `src/app/use-snapshots.ts`, `snapshot-store.ts`, `design-file.ts`, `setting-changes.ts`, `src/components/snapshots.tsx`: snapshots, kept drawings to compare with and restore, and design files that carry a drawing to another browser. `SETTING_LABELS` names every setting.
 - `test/`: Vitest. `unit/` for pure logic and the board rules, `render/` draws the cases against `golden/`. See [docs/testing.md](docs/testing.md).
 - UI: `src/App.tsx`, `src/app/` (model, renderer, picture store), `src/components/`. Visual rules are in [DESIGN.md](DESIGN.md).
 

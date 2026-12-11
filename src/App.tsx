@@ -1,6 +1,6 @@
 import { SettingsHistory } from './app/settings-history';
 import { loadLocks, randomFields, randomize, saveLocks, type RandomField } from './app/randomize';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Camera, viewMap } from './camera';
 import { Workspace } from './components/workspace';
 import { defaultsAt, loadSettings, persist, selectPicture, slug } from './app/model';
@@ -24,6 +24,11 @@ import { boardName, DEFAULT_SETTINGS, type Settings } from './settings';
 import { zip } from './app/zip';
 import { pictureMap, type PictureMap } from './image-map';
 import { useEditing } from './app/use-editing';
+import { useSnapshots } from './app/use-snapshots';
+import { savePicture } from './app/image-store';
+import { saveArt } from './app/art-store';
+import type { Design } from './app/design-file';
+import { Filmstrip } from './components/snapshots';
 
 // The plot dialog loads only when first opened, then stays mounted so a plot and its connection outlive closing it.
 const PlotDialog = lazy(() => import('./components/plot-dialog').then((m) => ({ default: m.PlotDialog })));
@@ -51,6 +56,39 @@ function placement(set: Settings, picture: PictureState): { rect: [number, numbe
   const on = (x: number, y: number): [number, number] => [cam.sx(x, -y), cam.sy(x, -y, 0)];
   return { rect, overlay: { url: picture.url, corners: [on(p.x, p.y), on(p.x + p.w, p.y), on(p.x + p.w, p.y + p.h), on(p.x, p.y + p.h)] }, map, area };
 }
+
+/** The drawing as an SVG; a set of sheets as a ZIP of one SVG per sheet, named by row and column, or by view. */
+async function download(result: RenderResult, set: Settings): Promise<void> {
+  const name = `isometric-pcb-${slug(boardName(set))}-${set.seed}`;
+  const l = result.layout;
+  const n = panelCount(l);
+  const file = n === 1
+    ? new Blob([result.svg], { type: 'image/svg+xml' })
+    : await zip(Array.from({ length: n }, (_, i) => ({ name: `${name}${panelLabel(l, i).file}.svg`, text: panelSvg(result.svg, l, i) })));
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = n === 1 ? `${name}.svg` : `${name}-${l.mode === 'views' ? `${n}-views` : `${l.cols}x${l.rows}`}.zip`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Escape leaves full size. */
+function useEscape(on: boolean, leave: () => void): void {
+  const onEscape = useEffectEvent(leave);
+  useEffect(() => {
+    if (!on) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) onEscape();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [on]);
+}
+
+/** Whether only pens and paper differ, which restyle the drawing without drawing it again. */
+const coloursOnly = (a: Settings, b: Settings) =>
+  (Object.keys(b) as (keyof Settings)[]).every((key) => a[key] === b[key] || key === 'pens' || key === 'background' || key === 'customBackground');
 
 export function App() {
   const [set, setSet] = useState(loadSettings);
@@ -99,6 +137,8 @@ export function App() {
   // The board art, loaded as the picture is.
   const artwork = useArtwork(set.art, () => schedule(0));
   const currentArt = artwork.current;
+
+  const snaps = useSnapshots();
 
   /** Score the drawing on show again for new pens or paper; it needn't be drawn again. */
   const rescore = useCallback(() => {
@@ -217,32 +257,7 @@ export function App() {
     commit({ ...live.current, pens });
   }
 
-  /** The drawing as an SVG; a set of sheets as a ZIP of one SVG per sheet, named by row and column, or by view. */
-  async function download(): Promise<void> {
-    if (!result) return;
-    const name = `isometric-pcb-${slug(boardName(live.current))}-${live.current.seed}`;
-    const l = result.layout;
-    const n = panelCount(l);
-    const file = n === 1
-      ? new Blob([result.svg], { type: 'image/svg+xml' })
-      : await zip(Array.from({ length: n }, (_, i) => ({ name: `${name}${panelLabel(l, i).file}.svg`, text: panelSvg(result.svg, l, i) })));
-    const url = URL.createObjectURL(file);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = n === 1 ? `${name}.svg` : `${name}-${l.mode === 'views' ? `${n}-views` : `${l.cols}x${l.rows}`}.zip`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  // Escape leaves full size.
-  useEffect(() => {
-    if (!full) return;
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) setFull(false);
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [full]);
+  useEscape(full, () => setFull(false));
 
   useEffect(() => {
     const r = new Renderer(() => live.current, currentPicture, currentArt, setStatus, setResult);
@@ -260,18 +275,32 @@ export function App() {
 
   const editing = useEditing(set, change, map, area, result?.pins);
 
+  /** After settings were swapped whole: a new picture clears the drawing, and only pens and paper skip the worker. */
+  function swapped(previous: Settings, next: Settings): void {
+    if (previous.image !== next.image) setResult(null);
+    editing.clear();
+    if (coloursOnly(previous, next)) recolorPens();
+    else schedule(0);
+  }
+
   function restore(direction: 'undo' | 'redo') {
     const previous = live.current;
     const next = history.step(previous, direction);
     if (!next) return;
-    if (previous.image !== next.image) setResult(null);
-    editing.clear();
     live.current = next;
     setSet(next);
-    const coloursOnly = (Object.keys(next) as (keyof Settings)[]).every((key) =>
-      previous[key] === next[key] || key === 'pens' || key === 'background' || key === 'customBackground');
-    if (coloursOnly) recolorPens();
-    else schedule(0);
+    swapped(previous, next);
+  }
+
+  /** Bring back a design's settings, picture and artwork as one change that Undo steps back. */
+  function adopt(d: Design | null): void {
+    if (!d) return;
+    // Into the stores first, where the picture and artwork are looked up by id once the settings name them.
+    if (d.picture) void savePicture(d.picture);
+    if (d.art) void saveArt(d.art);
+    const previous = live.current;
+    commit(d.set);
+    swapped(previous, d.set);
   }
 
   const sidebar = (
@@ -317,7 +346,7 @@ export function App() {
           status={status}
           canDownload={!!result}
           sheets={result ? panelCount(result.layout) : 1}
-          onDownload={() => void download()}
+          onDownload={() => result && void download(result, live.current)}
           onAbout={() => setAboutOpen(true)}
           look={{ views, onView: setView }}
         />
@@ -338,6 +367,11 @@ export function App() {
           onTitleMove={moveTitle}
           firstView={firstView}
           rehearse={views.rehearse} solo={solo} penWidth={set.penWidth}
+          compare={views.snapshots ? snaps.compare : null}
+          below={views.snapshots && (
+            <Filmstrip snaps={snaps} result={result} set={set} onRestore={(id) => void snaps.take(id).then(adopt)} onImport={(f) => void snaps.importFile(f).then(adopt)}
+              onKeep={() => result && void snaps.keep(result, live.current, picture.current(), artwork.current())} />
+          )}
         />
         {!full && <Stats result={result} look={scoreLook(set)} onPlot={openPlot} solo={solo} onSolo={setSolo} />}
       </Workspace>

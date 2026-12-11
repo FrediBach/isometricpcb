@@ -18,6 +18,8 @@ import { PinLayer, type PinEditing } from './pin-layer';
 import { TitleEditor } from './title-editor';
 import { PinLens } from './pin-lens';
 import { Rehearsal } from './rehearsal';
+import { CompareLayer } from './snapshots';
+import type { CompareMode, Shown } from '../app/use-snapshots';
 import { apply } from '../image-map';
 import { onEdge } from '../image-pins';
 
@@ -25,9 +27,9 @@ export type Zoom = 'fit' | '0.5' | '1' | '2';
 
 /**
  * The preview's views: the image laid over it, the drawing blurred to its tone, the plan the
- * board was laid out on, and the plot played on the sheet.
+ * board was laid out on, the plot played on the sheet, and the filmstrip of kept drawings.
  */
-export type Views = { overlay: boolean; squint: boolean; plan: boolean; rehearse: boolean };
+export type Views = { overlay: boolean; squint: boolean; plan: boolean; rehearse: boolean; snapshots: boolean };
 
 const TEXT_BUTTON = 'rounded-sm text-[13px] text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50';
 
@@ -87,6 +89,9 @@ export function Toolbar({ zoom, onZoom, full, onFull, status, canDownload, sheet
             </ToggleKey>
             <ToggleKey pressed={look.views.rehearse} onPressedChange={(on) => look.onView('rehearse', on)} className="w-auto" title="Play the plot on the sheet in plot order, pen by pen, before you start it; while a pen plots, follow it">
               Rehearse
+            </ToggleKey>
+            <ToggleKey pressed={look.views.snapshots} onPressedChange={(on) => look.onView('snapshots', on)} className="w-auto" title="Keep drawings you like, and compare the one on show with them">
+              Snapshots
             </ToggleKey>
           </>
         )}
@@ -148,6 +153,10 @@ type PreviewProps = {
   solo?: number | null;
   /** Nib width, mm, for the rehearsal. */
   penWidth: number;
+  /** A kept drawing to compare with, laid over the paper. */
+  compare?: { shown: Shown; mode: CompareMode; at: number } | null;
+  /** What docks under the stage, below the rehearsal's transport bar. */
+  below?: ReactNode;
 };
 
 /** A 1× drawing's sheet mm onto a view's sheet: scaled by `k`, then moved by `dx`, `dy`. */
@@ -159,7 +168,7 @@ export type Overlay = { url: string; placed: Placed; rect: [number, number, numb
 /** How far Squint blurs, mm on the sheet: about what arm's length does to a pen line. */
 const SQUINT_MM = 1.5;
 
-export function Preview({ result, sheet, layout, zoom, pens, mono, status, overlay, squint = false, plan, masking, pinning, titlePosition, onTitleMove, firstView, rehearse = false, solo = null, penWidth }: PreviewProps) {
+export function Preview({ result, sheet, layout, zoom, pens, mono, status, overlay, squint = false, plan, masking, pinning, titlePosition, onTitleMove, firstView, rehearse = false, solo = null, penWidth, compare, below }: PreviewProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const ink = useRef<HTMLDivElement>(null);
@@ -231,6 +240,7 @@ export function Preview({ result, sheet, layout, zoom, pens, mono, status, overl
           >
             {several && <Sheets layout={layout} sheet={sheet} />}
             <div ref={ink} className="relative size-full" style={inkStyle(squint, rehearsing)} />
+            <CompareLayer compare={rehearsing ? null : compare} filter={inkStyle(squint, false).filter} />
             {rehearsing && <Rehearsal result={result} solo={solo} pens={pens} mono={mono} penWidth={penWidth} dock={dock} />}
             <Over result={result} sheet={sheet} layout={layout} overlay={overlay} plan={plan} masking={masking} pinning={pinning} titlePosition={titlePosition} onTitleMove={onTitleMove} firstView={firstView} />
           </div>
@@ -240,6 +250,7 @@ export function Preview({ result, sheet, layout, zoom, pens, mono, status, overl
         <DrawingProgress status={status} />
       </div>
       <div ref={setDock} />
+      {below}
     </div>
   );
 }

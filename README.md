@@ -56,10 +56,10 @@ See [docs/likeness.md](docs/likeness.md).
 2. Set the scale, rotation and tilt in **Board view**. Use **Components** to set the density, try a placement seed, choose component types or set rules for their size, likelihood and orientation. **Traces & copper** controls routing and the ground pour.
 3. Use **Image masks** to change a particular area. **Placement pins** let you request a part, connector, mounting hole or block at a spot on the picture. You can pin an exotic part individually or switch on its type in **Components** for automatic placement.
 4. Drop an SVG into **Board artwork** to place a logo or lettering in copper or silkscreen. The parts and traces leave room for it.
-5. Use **Image**, **Squint** and **Plan** in the toolbar to compare the drawing with the picture, see its tone from a step away and inspect its blocks.
+5. Use **Image**, **Squint** and **Plan** in the toolbar to compare the drawing with the picture, see its tone from a step away and inspect its blocks. Open **Snapshots** and **Keep** a drawing you like: later drawings can be compared with it by a wipe or by blinking, with what changed listed beside it, and **Restore** brings it back.
 6. Finish the drawing in **Linework & light**, choose paper and margins in **Sheet layout**, then set the palette and nib width in **Pens**. Use **Rehearse** in the toolbar to play the plot on the sheet in plot order before you start it, and choose a pen in the stats to see it alone. Use **Download SVG** to save it or **Pen Plot** to draw it on a GRBL plotter; while a pen plots, Rehearse follows it on the sheet.
 
-Links carry the settings, masks, pins and seed, not the picture or the board art.
+Links carry the settings, masks, pins and seed, not the picture or the board art. To move a design to another browser whole, **Export** a snapshot: one file with its settings, picture, board art and drawing, which **Import** opens.
 
 ## Developing
 

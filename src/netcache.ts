@@ -73,6 +73,19 @@ export async function write(store: Store, key: string, body: BodyInit | null, ty
   }
 }
 
+/** Drop a key. */
+export async function remove(store: Store, key: string): Promise<void> {
+  const cache = await open(store);
+  try {
+    await cache?.delete(key);
+  } catch {
+    /* best effort */
+  }
+}
+
+/** Whether the store keeps anything: false without Cache Storage. */
+export const storable = (store: Store): Promise<boolean> => open(store).then((c) => !!c);
+
 /** Body bytes, or null for an entry stored as empty. */
 export const bytes = async (r: Response): Promise<ArrayBuffer | null> => (r.headers.get('x-empty') === '1' ? null : r.arrayBuffer());
 
@@ -81,3 +94,10 @@ export const IMAGES: Store = { name: 'isometricpcb-images-v1', maxEntries: 8 };
 
 /** SVG artwork laid on boards (see `src/app/art-store.ts`): its name and source. */
 export const ARTWORK: Store = { name: 'isometricpcb-art-v1', maxEntries: 16 };
+
+/**
+ * Drawings kept to compare with (see `src/app/snapshot-store.ts`): an index, each drawing's SVG and
+ * the pictures and artwork they were drawn from. Never pruned by count: entries go when their
+ * snapshot is removed, and the filmstrip holds a bounded number.
+ */
+export const SNAPSHOTS: Store = { name: 'isometricpcb-snapshots-v1', maxEntries: 100_000 };

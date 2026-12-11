@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import type { Views } from '../components/stage';
 
-const NO_VIEWS: Views = { overlay: false, squint: false, plan: false, rehearse: false };
+const NO_VIEWS: Views = { overlay: false, squint: false, plan: false, rehearse: false, snapshots: false };
 
 /** The preview's views, all off at first, and the pen shown alone, if any. */
 export function useViews() {
