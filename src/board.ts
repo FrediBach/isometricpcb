@@ -85,9 +85,9 @@ export type Trace = {
   pts: number[];
   width: number;
   net: number;
-  /** A signal crossing an image strip. The pour leaves a wider clearance along its path. */
+  /** A corridor lane: a signal crossing an image strip, whose shaped path must stay inside the strip. */
   corridor?: true;
-  /** Copper laid along an image strip: a corridor lane or a bank's track. Drawn under `traces/strip`; it moves nothing. */
+  /** Copper laid along an image strip: a corridor lane or a bank's track. Drawn under `traces/strip`; the pour leaves it a wider clearance. */
   strip?: true;
 };
 /** A via: centre, outer diameter and drill. */

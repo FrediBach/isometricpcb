@@ -395,8 +395,8 @@ function pourKeepOut(B: Build, board: Board, padRings: number[][], drops: { ring
   });
   for (const v of board.vias) out.push(round(v.x, v.y, v.d / 2 + c));
   for (const h of board.holes) out.push(round(h.x, h.y, h.ring + c));
-  // Give a signal crossing an open plane an extra pen width of breathing room at print scale.
-  for (const t of board.traces) out.push(...strokeRings(t.pts, t.width / 2 + (t.corridor ? 1.5 * c : c)));
+  // Give strip copper crossing an open plane, corridor lanes and bank tracks alike, an extra pen width of breathing room at print scale.
+  for (const t of board.traces) out.push(...strokeRings(t.pts, t.width / 2 + (t.strip ? 1.5 * c : c)));
   for (const d of drops) out.push(d.ring, ...strokeRings([...d.ring, d.ring[0], d.ring[1]], c));
   for (const [x, y] of board.fiducials) out.push(round(x, y, Math.max(1.5, 0.5 + c)));
   if (board.art) out.push(...artClearance(board.art, c));
