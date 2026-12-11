@@ -39,12 +39,12 @@ The second trial changed only the pour-zone step cost, from 1.30 to 0.75. Total 
 
 The existing `/?circuits=1` preview demonstrates another part of the solution. It can place connected assemblies and limit finishing pour. With the same settings on the wallpaper, it raised visible trace ink from 6.73 to 10.63 m and reduced plane ink from 23.24 to 1.24 m. Full likeness fell from 68.9 to 28.3. Borrow its ability to reserve a connected group where endpoints are scarce, and keep the classic photo and broad tonal fields as controls. [Assembly placement](../src/circuits.ts) · [Preview finishing pass](../src/scene.ts) · [Previous preview review](circuit-art-review.md)
 
-## Implementation order
+## First round
 
 1. **Pin selection and trial vias — implemented.** Long connections use reachable facing pins and can cross their own courtyard margins. Failed trial vias release both layers. The draw lab’s `--routing-report` records long attempts, completed links, rejected exit checks and the pad pairs later passes joined. [Router](../src/route.ts) · [Blocked-pin regression](../test/unit/route-long-links.test.ts) · [Via regression](../test/unit/route-vias.test.ts) · [Lab report](testing.md#labs)
-2. **Route through underused strips with existing endpoints — implemented for signal pins.** After required motifs, rank nearby pairs of facing pin banks by image direction, tone and open width in nominal pour. Try up to 12 strips and up to three ordered signal lanes per strip. Each successful lane must stay on top, connect real pads and follow dark source tone for at least 70% of its length. The discount applies only to this strip during its search. Local Routing and Contours, reserved paper, artwork and explicit ground blocks all participate. Longer capacitor-to-capacitor trials on the logo exceeded the ordinary 14 mm rail reach and had no established common supply, so those strips still need different endpoints. [Router](../src/route.ts) · [Corridor regressions](../test/unit/route-corridors.test.ts)
+2. **Route through underused strips with existing endpoints — implemented for signal pins.** After required motifs, rank nearby pairs of facing pin banks by image direction, tone and open width in nominal pour. Try up to 12 strips and up to three ordered signal lanes per strip. Each successful lane must stay on top, connect real pads and follow dark source tone for at least 70% of its length. The discount applies only to this strip during its search. Local Routing and Contours, reserved paper, artwork and explicit ground blocks all participate. Longer capacitor-to-capacitor trials on the logo exceeded the ordinary 14 mm rail reach and had no established common supply, so those strips still need different endpoints (stage 7). [Router](../src/route.ts) · [Corridor regressions](../test/unit/route-corridors.test.ts)
 3. **Supply endpoints only where they are missing — implemented for resistor–capacitor channels.** After ordinary placement, look for a dark stroke through pour with lighter ground on both sides and too few signal terminals. Try the preview’s resistor–capacitor recipes there, reserving the pads and the top-side runs together before routing. Check the projected height of each package, the width of the copper, the pen spacing and local settings. Waiting until ordinary parts have sites lets the placer judge the shortage against real components. The corridor report distinguishes missing facing pins from an unsuccessful search between two usable pins. [Connected assemblies](../src/circuits.ts) · [Placement](../src/place.ts) · [Regression tests](../test/unit/place-strips.test.ts)
-4. **Finish the plane around successful routes — wider clearance implemented.** The pour keeps one and a half times the ordinary trace clearance around each completed corridor lane, including during tuning. If hatch still overwhelms a successful bundle, test a local finishing-density limit in the strip it actually uses. Keep genuine plane areas available for tone and omit optional stitching from the reserved signal corridor. Derive the corridor from the layout so showing the pour or recolouring pens never moves a part or a track. Check emitted hatch and outline lengths separately because image-detail modulation happens after cell-level budgeting. [Pour finishing](../src/scene.ts) · [Plane weights](../src/pour.ts) · [Clearance geometry](../src/render.ts)
+4. **Finish the plane around successful routes — wider clearance implemented.** The pour keeps one and a half times the ordinary trace clearance around each completed corridor lane, including during tuning. If hatch still overwhelms a successful bundle, test a local finishing-density limit in the strip it actually uses. Keep genuine plane areas available for tone and omit optional stitching from the reserved signal corridor. Derive the corridor from the layout so showing the pour or recolouring pens never moves a part or a track. Check emitted hatch and outline lengths separately because image-detail modulation happens after cell-level budgeting. Stage 9 carries the rest of this stage. [Pour finishing](../src/scene.ts) · [Plane weights](../src/pour.ts) · [Clearance geometry](../src/render.ts)
 
 ### Results of the first step
 
@@ -115,9 +115,92 @@ To see the same seed-1 crop with and without pour, run this command at `cc99c10`
 npm run draw -- --images typographic-art --set seed=1,pour=true --routing-report --name letter-channels --closeups '94,140,220;54,168,124'
 ```
 
+## Second round
+
+The first round has a working mechanism in each target place, but only at some seeds and short of the ship criteria. New runs at `c64ba8b` show where each mechanism stops. They cover the four fixtures at seeds 1–3, with the baseline’s lab presets and Ground pour enabled. The order of work below follows from those counts.
+
+### Where the first round stands
+
+| Ship criterion | At `c64ba8b` |
+| --- | --- |
+| A route to follow through the logo diagonal and a letter stroke, pour hidden | The logo at seed 1 only. The A at seeds 1–2; at seed 3 only R and T have new tracks |
+| Connected tracks in at least 25% of previously hatch-only tiles in the selected strips | Logo 4/16, 0/11 and 0/11. Whole A 52/327, 19/260 and 0/234 |
+| Median plane-ink reduction of at least 25% in the selected strips | Logo 12.2%, whole A 8.5% |
+| Full-sheet likeness within five points of each baseline | Met. At seed 1 the lettering with pour visible is 3.0 points below its original baseline |
+| Pen lifts, plotting time and layout time | Stages 2 and 3 added at most 7.7% to pen lifts and 2.1% to plotting time. Dense wallpaper layout was no slower |
+| A3 plot with the 0.35 mm pen | Not done |
+
+At seed 1, from `e0c2b56` to `c64ba8b`, measured as in the baseline table:
+
+| Drawing | Plane ink | Visible trace ink | Likeness, pour visible | Likeness, pour hidden |
+| --- | ---: | ---: | ---: | ---: |
+| Astronaut | 19.25 → 20.40 m | 12.27 → 12.49 m | 43.9 → 45.6 | 29.0 → 30.3 |
+| Transparent logo | 7.00 → 6.80 m | 1.16 → 1.25 m | 37.8 → 37.5 | 17.4 → 17.8 |
+| Typographic Art | 30.88 → 27.88 m | 1.95 → 2.71 m | 55.9 → 52.9 | 9.9 → 11.5 |
+| Lines Wallpaper | 23.24 → 21.77 m | 6.73 → 8.44 m | 68.9 → 66.7 | 38.7 → 38.6 |
+
+### What the current boards show
+
+**The corridor pass is short of usable ends, not of searches.** Across the four fixtures at three seeds it ranked 329 strips, trying at most 12 per board. In 90 tries one of the two parts had no reachable facing signal pins. Only 11 of 39 lane searches failed between usable pins.
+
+| Seeds 1–3 | Strips ranked | Tries without facing pins | No row faces the other part | Facing row has no signal pin | Pins taken or walled in | Lanes completed / searched |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Astronaut | 131 | 30 | 22 | 8 | 0 | 9 / 11 |
+| Transparent logo | 52 | 27 | 21 | 6 | 0 | 6 / 8 |
+| Typographic Art | 9 | 7 | 7 | 0 | 0 | 2 / 3 |
+| Lines Wallpaper | 137 | 26 | 14 | 10 | 2 | 11 / 17 |
+
+Of the 64 parts with no facing row, 22 are dual-row gull-wing ICs lying along the strip. The other 42 have pins on one to three sides: SOT and TO-92 packages, coaxial sockets, reflective sensors, drum inductors and microphones, which rarely end a bus. Only two strips had their facing pins taken or walled in, so pin exits are no longer the limit. On the astronaut, logo and wallpaper, strips without facing pins used 6–11 of the 12 tries at every seed.
+
+**The bank pass sees neither target.** It placed three single stages on the logo at every seed, none on the diagonal, and two or three banks on the lettering, none in the seed-3 A. A replay of its checks against each board’s ordinary parts finds the first check that stops each pour cell. The A is the box from (25, 55) to (152, 207) in sheet mm. Where seeds differ, the figures are for seeds 1 / 2 / 3.
+
+| First check that fails | Logo diagonal, 11 cells | A, 102 cells |
+| --- | ---: | ---: |
+| Image direction strength below 0.2 | 8 | 10 |
+| Source tone 0.68 or lighter at the cell | 0 | 32 |
+| Dark ground 5 mm along, lighter ground on both flanks | 1 | 30 |
+| A part within two pitches | 1 / 2 / 1 | 16 / 25 / 25 |
+| Signal parts already before and after | 0 | 5 / 0 / 2 |
+| Candidate left | 1 / 0 / 1 | 9 / 5 / 3 |
+
+The picture reader treats transparency like the margins of a fitted picture and gives no direction within 1.5 mm of it. The logo is transparent around its strokes, so all eight weak cells on the diagonal have zero coherence. Four of those cell centres also fall on the background beside the stroke. In the A, 17 flank failures lose a sample 5 mm along the stroke on the board, and 13 find no light ground on one side within 3.8–7.6 mm. The few candidates left can still fail the fit, lie within 12 pitches of an earlier bank or miss one of the three places per board. The pass does not record which.
+
+**Strip copper runs through the heaviest plane.** The tuned pour reaches the crosshatched weight of 1.5 or more in 93 of the 102 pour cells that strip copper crosses on the lettering, and in 24 of 37 on the logo. Bank tracks keep the ordinary pour clearance because only corridor lanes carry the `corridor` mark. On screen, the seed-3 bank in the R still reads as a three-lane ribbon through the crosshatch, though its own tracks cut the designators C10 and C11. No stitching via stands within 1.27 mm of strip copper. Within 2.54 mm there are 13–14 on the lettering at each seed and none elsewhere. With the pour hidden, the stitching lattice is what still outlines the letters: at every seed, three quarters or more of the lettering’s vias join nothing else.
+
+### Order of work
+
+5. **Measure strips in the lab.** The first round’s strip figures came from one-off scripts, and so did most of the counts above. Build them into the draw lab before tuning against them.
+   - Name each target region once, in a file beside the lab images. Give it as a box in sheet millimetres, with an optional tone limit that selects a letter’s dark pixels. Start with the logo diagonal, from (143.5, 142.5) to (181, 170.7), and the A’s box above.
+   - For each region, record hatch and outline ink separately, strip and other trace ink, and the 5 mm tiles that bear hatch but no trace. Given a baseline run, also count its hatch-only tiles that strip copper now reaches.
+   - Mark the banks’ tracks as strip copper, like corridor lanes, and draw both under a `traces/strip` facet. The tally then separates them without moving a stroke. Until stage 9 decides otherwise, the mark must not change the pour clearance.
+   - Report the bank pass the way the corridor pass is reported. For each cell, record the first check that stopped it. For each candidate, record whether the fit, the spacing between banks or the limit per board ended it. Record why each corridor strip had no facing pins, by the three causes in the table above.
+   - Done when the strip figures in the next results section come straight from `npm run draw` output, with the command that made them. [Draw lab](../lab/draw.mjs) · [Feature tally](../lab/lab.ts) · [Lab report](testing.md#labs)
+6. **Spend corridor tries on strips with usable ends.** Count a strip against its 12 tries only when each part has a pin row with a signal pin facing the other, by the existing 0.6 test. Move that geometric half of `rowFacing()` into a helper, and keep the spare-pin and exit checks where they are. Expect more lanes on the astronaut, logo and wallpaper. The lettering runs out of ranked strips before it runs out of tries. Lanes take pins that later passes would join, so compare later pad pairs and multi-part nets by designator, and the dense wallpaper’s layout time. Done when lanes rise on those three fixtures, and later pad pairs and multi-part nets each fall by at most 5%. A regression test must show that a pair without facing pins no longer uses a try. [Router](../src/route.ts) · [Corridor regressions](../test/unit/route-corridors.test.ts)
+7. **Let both targets take banks.** The bank pass reads one point per plan cell and probes fixed distances around it.
+   - Thin strokes on transparent pictures: sample sites along the stroke’s dark centre line, and take the direction from its run between the two edges. The alternative is to let transparency inside the picture count as paper when reading directions. That also changes zoning on transparent pictures, so measure it separately, against the `logo-preserve` golden.
+   - Short, bent and wide strokes: measure each stroke’s run and width around the site instead of probing 5 mm along and 3.8–7.6 mm across. Size the bank’s length and number of channels to them. Before packing channels closer, plot the seed-1 lettering at A3 with the 0.35 mm pen. Confirm that the current spacing of 1.6 pen widths keeps three lanes apart on paper.
+   - Strokes whose ends cannot carry lanes: at seeds 2–3 the logo diagonal ends at a TO-92 transistor, a coaxial socket, a reflective sensor or a drum inductor. Try the preview’s low-profile `drivers()` pair or a short `bus()` there before resistor–capacitor banks. Use the same `fit()`, which checks projected bodies, copper width, local settings and two pitches from existing pads.
+   - Order and limit: rank strokes by how much dark length they leave unserved, so each target competes with the rest of the picture. Let the limit of three banks per board grow with the dark stroke area. Two or three banks cost the lettering 2.8–4.1 points of likeness with the pour visible and gained 1.6–2.4 with it hidden, so check each step against the five-point limit.
+   - Designators: keep each bank’s designators clear of its own tracks.
+   - Done when both targets carry strip copper at each of seeds 1–3, with no new package or track in the openings of A or R. [Connected assemblies](../src/circuits.ts) · [Recipes](../src/recipes.ts) · [Picture reading](../src/image-read.ts) · [Strip regressions](../test/unit/place-strips.test.ts)
+8. **Turn dual-row chips to face along their strip.** Where a dual-row chip stands at the end of a clear dark stroke through nominal pour, above 400% local Routing, try the quarter turn that faces a signal row along the stroke before the reading turn. A part rule’s turn, a pinned part and the edge connectors keep their own turns. The marking then reads along the stroke rather than across the sheet, so check legibility in the close-ups. At seeds 2–3 the logo diagonal has no chip at its far end, so this stage serves other strips. Done when fewer gull-wing ICs appear among the parts without a facing row, lanes rise where chips turned and `layout.test.ts` still passes. [Placement](../src/place.ts) · [Board rules](board-rules.md)
+9. **Finish the plane around strip copper.** This completes stage 4. Do it after stages 6–8, and only where close-ups show hatch swamping a bundle. In the strip each bundle uses, test one change at a time: a lighter weight than crosshatch within a lane pitch of strip copper, the corridor clearance for bank tracks, or stitching held a lane pitch off strip copper. Each change lightens the stroke. At seed 1 the lettering has two points of pour-visible likeness left, and with the pour hidden the stitching outlines the letters. Apply any limit in every tuning pass, so tuning cannot move the lost tone elsewhere in the cell. Derive it from the layout so that showing the pour or recolouring pens never moves a part or a track. Measure hatch and outline separately. Done when each bundle can be followed in the close-ups with the pour visible and every fixture stays within the five-point limit. [Pour finishing](../src/scene.ts) · [Plane weights](../src/pour.ts) · [Clearance geometry](../src/render.ts)
+
+### A decision before stage 9
+
+On the lettering, the picture targets pull against each other. A 25% cut in the A’s plane ink would lighten a letter that has two of its five points of pour-visible likeness left at seed 1. Where tracks replaced plane on the seed-1 left leg, they added 463 mm of ink while the plane gave up 1,741 mm. Denser banks from stage 7 may close that gap. If they do not, decide which target gives way. Either judge the lettering with the pour hidden, as the app shows it by default, or keep the pour-visible limit and give the letters a smaller plane-ink target.
+
+To reproduce the counts above, run these commands at `c64ba8b` and read each `-routing.json` and drawing JSON. The causes of strips without facing pins, the bank-pass replay and the plane and stitching counts came from one-off probes of the same boards. Stage 5 moves them into the lab.
+
+```sh
+for seed in 1 2 3; do
+  npm run draw -- --images astronaut,logo,typographic-art,lines-wallpaper --set seed=$seed,pour=true --routing-report --name second-round-s$seed
+done
+```
+
 ## How to decide whether to ship
 
-- **Real connections in the intended place.** At print scale, follow at least one new route between identifiable components through the logo diagonal and one through a lettering stroke with pour hidden. For the first prototype, aim to bring connected tracks into at least 25% of the previously trace-free hatch tiles in the selected strips. Freeze those tiles on the baseline drawing. Count the visible portion of completed top-side connections, excluding via-only runs and hidden hops. Record pad pairs and multi-part nets alongside ink length.
+- **Real connections in the intended place.** At print scale, follow at least one new route between identifiable components through the logo diagonal and one through a lettering stroke with pour hidden. For the first prototype, aim to bring connected tracks into at least 25% of the previously trace-free hatch tiles in the selected strips. Freeze those tiles on the baseline drawing. Count the visible portion of completed top-side connections, excluding via-only runs and hidden hops. Record pad pairs and multi-part nets alongside ink length. From the second round, require such a route on both targets at each of seeds 1–3.
 - **Picture and plot cost.** Compare the four fixtures at seeds 1–3, in the classic app and reference profiles. Initial acceptance targets are a median reduction of at least 25% in plane ink in the selected strips and full-sheet likeness within five points of each baseline. Track pour-hidden likeness, lifts, estimated plotting time and worker layout time. Investigate increases above 10% on the dense wallpaper before widening the search. Check an A3 print or plot with the 0.35 mm pen for lane separation, via rings and uninterrupted letter openings. The evidence above is from screen renders.
 - **Board rules.** Check zero Routing and local masks, preserved space, artwork, pad exits, power and signal roles, foreign-net crossings, bottom-layer occupancy, and identical geometry for identical settings and seed. Recalibrate affected zone output with `npm run calibrate -- --write`, review matching close-ups, plans and squints, then inspect changed goldens before accepting them. Run `npm run build` and `npm test`. [Testing and draw lab](testing.md)
 
