@@ -15,6 +15,7 @@ import { CAP } from './footprints';
 import { hash, sequence } from './rng';
 import type { Settings } from './settings';
 import type { ArtKeep } from './art';
+import type { BankReport } from './circuits';
 
 /** Direction steps of the octilinear grid, counter-clockwise from +x. */
 const DX = [1, 1, 0, -1, -1, -1, 0, 1];
@@ -54,12 +55,21 @@ export type RoutingReport = {
   /** The image-guided strip searches and their completed pad pairs, for the draw lab. */
   corridors?: {
     candidates: number; attempted: number; start: number; end: number;
-    /** Component pairs that had no reachable facing signal pins. */
-    withoutPins: [number, number][];
+    /** Strips that used one of the pass's tries: both parts had a facing row with a signal pin. */
+    tries: number;
+    /** Component pairs that had no reachable facing signal pins, with why each part had none (null where it had some). */
+    withoutPins: { parts: [number, number]; causes: [PinShortage | null, PinShortage | null] }[];
     /** Pad pairs for which the top-side search found no acceptable route. */
     failedPairs: [number, number][];
   };
+  /** The bank pass's account of each pour cell and candidate, filled by placement. */
+  banks?: BankReport;
 };
+/**
+ * Why a part offers no pins to a strip: no pin row faces the other part, the facing row has no
+ * signal pin, or its signal pins are taken or walled in.
+ */
+export type PinShortage = 'noFacingRow' | 'noSignalPin' | 'pinsTaken';
 export type Routed = { traces: Trace[]; vias: Via[]; routingReport?: RoutingReport };
 
 /** The routing grid: which net owns each cell, or -1 where nothing may go. */
@@ -436,7 +446,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   const traces: Trace[] = [];
   const vias: Via[] = [];
   const diagnostics = reportLinks ? { blockedExitChecks: 0, attempted: 0, start: 0, end: 0 } : undefined;
-  const corridors: RoutingReport['corridors'] = reportLinks ? { candidates: 0, attempted: 0, start: 0, end: 0, withoutPins: [], failedPairs: [] } : undefined;
+  const corridors: RoutingReport['corridors'] = reportLinks ? { candidates: 0, attempted: 0, tries: 0, start: 0, end: 0, withoutPins: [], failedPairs: [] } : undefined;
   const routingReport: RoutingReport | undefined = keepClear || diagnostics ? { completed: [], unresolved: [], longLinks: diagnostics, corridors } : undefined;
   const amount = Math.min(4, set.routing);
   // Spare terminals on a narrow image stroke serve nearby parts, like other passive inputs.
@@ -744,7 +754,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     routingReport?.completed.push([a, b]);
     const before = traces.length;
     const t = layRoute(path, net, width, r, n, n, [A.x, A.y], [Bp.x, Bp.y], full ? padWidth(a) : thin, full ? padWidth(b) : thin);
-    if (acceptTop) for (let i = before; i < traces.length; i++) traces[i].corridor = true;
+    if (acceptTop) for (let i = before; i < traces.length; i++) traces[i].corridor = traces[i].strip = true;
     if (!acceptTop && t >= 0 && width === sig && A.role === 'sig' && !hopsOf(path).length) pinToPin.push(t);
     grid.join(net, to);
     used[a] = used[b] = 1;
@@ -981,7 +991,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
           if (g >= 0) grid.markUnder(g, j === 0 || j === steps ? 1 : 0, net);
         }
       }
-      for (const pts of topPaths(c)) traces.push({ pts, width: c.width, net });
+      for (const pts of topPaths(c)) traces.push(group.onStrip ? { pts, width: c.width, net, strip: true } : { pts, width: c.width, net });
     }
 
   for (let i = 0; i < bound.length; i++) if (bound[i]) for (const c of [...padCells[i], ...lanes[i]]) grid.owner[c] = -1;
@@ -1059,11 +1069,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
    */
   const rowFacing = (part: Part, x: number, y: number): number[] => {
     const d = Math.hypot(x - part.x, y - part.y) || 1, ux = (x - part.x) / d, uy = (y - part.y) / d;
-    let face: [number, number] | undefined, most = 0.3;
-    for (const k of part.pads) {
-      const o = pads[k].out, f = o ? o[0] * ux + o[1] * uy : 0;
-      if (o && f > most + 1e-6) [face, most] = [o, f];
-    }
+    const face = faceToward(part, pads, x, y);
     if (!face) return [];
     const across = (k: number) => -pads[k].x * uy + pads[k].y * ux;
     const row: number[] = [];
@@ -1380,7 +1386,10 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     const pa = facingPins(A, Bp, ux, uy), pb = facingPins(Bp, A, -ux, -uy);
     const n = Math.min(pa.length, pb.length, want);
     if (n < 1) {
-      if (acceptTop && want > 0) corridors?.withoutPins.push([a, b]);
+      if (acceptTop && want > 0 && corridors) corridors.withoutPins.push({
+        parts: [a, b],
+        causes: [pa.length ? null : shortage(A, Bp), pb.length ? null : shortage(Bp, A)],
+      });
       return 0;
     }
     // From the middle of each row.
@@ -1426,6 +1435,8 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     return made;
   };
 
+  /** Why `part` offers no facing pins towards `to`, for the draw lab. */
+  const shortage = (part: Part, to: Part): PinShortage => facingSignal(part, pads, to) ?? 'pinsTaken';
   const chips = parts.map((part, i) => ({ part, i })).filter(({ part }) => isChip(part) && part.pads.some((k) => pads[k].out));
   const pairs: { a: number; b: number; d: number; rank: number; strip: number }[] = [];
   const darkTone = 0.68, darkShare = 0.7;
@@ -1496,8 +1507,15 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   for (const pair of strips) {
     const { a, b, d } = pair;
     if (served.has(a) || served.has(b) || (served.size && !stripScore(a, b, d))) continue;
-    if (++tried > 12) break;
     const A = parts[a], B = parts[b], ux = (B.x - A.x) / d, uy = (B.y - A.y) / d;
+    // A pair whose parts don't both face each other with a signal row can't carry a lane, so it costs no try.
+    const shortA = facingSignal(A, pads, B), shortB = facingSignal(B, pads, A);
+    if (shortA || shortB) {
+      corridors?.withoutPins.push({ parts: [a, b], causes: [shortA, shortB] });
+      continue;
+    }
+    if (++tried > 12) break;
+    if (corridors) corridors.tries++;
     const width = Math.max(3 * p, Math.min(6, d * 0.18));
     const off = (x: number, y: number) => Math.abs((x - A.x) * uy - (y - A.y) * ux);
     const old: number[] = [];
@@ -2126,4 +2144,32 @@ function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, vi
       }
     }
   }
+}
+
+/** The way out of `part`'s pins that faces (x, y) best, if any faces it by more than 0.3. */
+export function faceToward(part: Part, pads: Pad[], x: number, y: number): [number, number] | undefined {
+  const d = Math.hypot(x - part.x, y - part.y) || 1, ux = (x - part.x) / d, uy = (y - part.y) / d;
+  let face: [number, number] | undefined, most = 0.3;
+  for (const k of part.pads) {
+    const o = pads[k].out, f = o ? o[0] * ux + o[1] * uy : 0;
+    if (o && f > most + 1e-6) [face, most] = [o, f];
+  }
+  return face;
+}
+
+/**
+ * Whether `part` has a pin row facing `to` with a signal pin in it, whatever is taken: null if so,
+ * else why not.
+ */
+export function facingSignal(part: Part, pads: Pad[], to: Part): Exclude<PinShortage, 'pinsTaken'> | null {
+  const face = facesPart(part, pads, to);
+  if (!face) return 'noFacingRow';
+  return part.pads.some(k => pads[k].role === 'sig' && pads[k].out?.[0] === face[0] && pads[k].out?.[1] === face[1]) ? null : 'noSignalPin';
+}
+
+/** The pin row of `part` that faces `to` squarely enough to start a bus to it (by more than 0.6), if any. */
+export function facesPart(part: Part, pads: Pad[], to: Part): [number, number] | undefined {
+  const face = faceToward(part, pads, to.x, to.y);
+  const d = Math.hypot(to.x - part.x, to.y - part.y) || 1;
+  return face && (face[0] * (to.x - part.x) + face[1] * (to.y - part.y)) / d > 0.6 ? face : undefined;
 }

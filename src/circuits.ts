@@ -49,7 +49,7 @@ export function assemble(
   pads: Pad[],
   measure?: (groups: Assembly[]) => Float32Array,
   rules?: PartRules,
-  strips?: { masks?: MaskField; paperClear?: (x: number, y: number) => boolean; art?: ArtKeep }
+  strips?: { masks?: MaskField; paperClear?: (x: number, y: number) => boolean; art?: ArtKeep; report?: BankReport }
 ): Assembly[] {
   const groups: Assembly[] = [];
   // The quarter turn that lays a part's length across the sheet, as the placer reads it.
@@ -69,7 +69,7 @@ export function assemble(
     return i >= 0 && j >= 0 && i < target.W && j < target.H && target.weight[k] > 0.3 && target.tone[k] < 0.94;
   };
   if (strips) {
-    placeOnStrips(plan, flow, parts, pads, fit, dark, set, cam);
+    placeOnStrips(plan, flow, parts, pads, fit, dark, set, cam, strips.report);
     return groups;
   }
   // Distance to paper measures the width available on both flanks of a stroke.
@@ -413,26 +413,40 @@ export function assemble(
   return groups;
 }
 
+/**
+ * The first check that stopped a pour cell from offering a bank site: the picture's direction is
+ * too weak, the ground isn't dark and open to routing, the stroke doesn't run dark 5 mm either
+ * way, a flank isn't lighter, a part stands within two pitches, or signal parts already stand
+ * before and after it. `candidate` passed them all.
+ */
+export type BankStop = 'direction' | 'tone' | 'along' | 'flank' | 'part' | 'served' | 'candidate';
+/** What ended a candidate: placed, every recipe failed to fit, an earlier bank stood too near, the limit per board, or it missed the shortlist. */
+export type BankOutcome = 'placed' | 'fit' | 'spacing' | 'limit' | 'shortlist';
+/** The bank pass's account of each pour cell and candidate, in board mm, for the draw lab. */
+export type BankReport = { cells: { x: number; y: number; stop: BankStop }[]; candidates: { x: number; y: number; outcome: BankOutcome }[] };
+
 /** Find open ground following a dark stroke with paper on both flanks and too few signal pads to connect across it. */
 function placeOnStrips(
   plan: Plan, flow: Flow, parts: Part[], pads: Pad[],
   fit: (recipe: Recipe, x: number, y: number, rot: Rot) => boolean,
-  dark: (x: number, y: number) => boolean, set: Settings, cam: Camera
+  dark: (x: number, y: number) => boolean, set: Settings, cam: Camera, report?: BankReport
 ): void {
   const toneAt = flow.toneAt;
   if (!toneAt) return;
   const candidates: { x: number; y: number; ux: number; uy: number; score: number }[] = [];
+  const stop = (x: number, y: number, why: BankStop) => report?.cells.push({ x, y, stop: why });
   for (let c = 0; c < plan.zone.length; c++) {
-    if (plan.zone[c] !== POUR || flow.strength[c] < 0.2) continue;
+    if (plan.zone[c] !== POUR) continue;
     const x = Math.round((plan.x0 + (c % plan.W + 0.5) * plan.cell) / pitch) * pitch;
     const y = Math.round((plan.y0 + (Math.floor(c / plan.W) + 0.5) * plan.cell) / pitch) * pitch;
-    if (!dark(x, y)) continue;
+    if (flow.strength[c] < 0.2) { stop(x, y, 'direction'); continue; }
+    if (!dark(x, y)) { stop(x, y, 'tone'); continue; }
     const ux = flow.dx[c], uy = flow.dy[c];
     // A flat dark plane has no bright banks. A thin edge has a bright bank on only one side.
-    let left = 0, right = 0, centre = 0, pour = 0;
+    let left = 0, right = 0, centre = 0, pour = 0, along = true;
     for (const offset of [-4 * pitch, 0, 4 * pitch]) {
       const px = x + ux * offset, py = y + uy * offset;
-      if (!dark(px, py)) { left = right = 0; break; }
+      if (!dark(px, py)) { left = right = 0; along = false; break; }
       centre += toneAt(px, py) ?? 1;
       if (plan.zone[cellAt(plan, px, py)] === POUR) pour++;
       for (const side of [-1, 1]) {
@@ -446,7 +460,8 @@ function placeOnStrips(
       }
     }
     const flank = Math.min(left, right) / 3;
-    if (pour < 2 || flank < 0.6 || flank - centre / 3 < 0.25) continue;
+    if (!along || pour < 2) { stop(x, y, 'along'); continue; }
+    if (flank < 0.6 || flank - centre / 3 < 0.25) { stop(x, y, 'flank'); continue; }
     let before = false, after = false, room = 24;
     for (const part of parts) {
       const dx = part.x - x, dy = part.y - y;
@@ -458,25 +473,37 @@ function placeOnStrips(
       if (along < 0) before = true;
       else after = true;
     }
-    if (room < 2 * pitch || (before && after)) continue;
+    if (room < 2 * pitch) { stop(x, y, 'part'); continue; }
+    if (before && after) { stop(x, y, 'served'); continue; }
+    stop(x, y, 'candidate');
     candidates.push({ x, y, ux, uy, score: flank * flow.strength[c] * room });
   }
   candidates.sort((a, b) => b.score - a.score);
+  // Each shortlisted candidate's last outcome; one still fitting when the limit is reached was ended by it.
+  const outcome: BankOutcome[] = candidates.map((_, i) => (i < 96 ? 'fit' : 'shortlist'));
+  const account = (limited: boolean) => {
+    if (report) candidates.forEach(({ x, y }, i) => report.candidates.push({ x, y, outcome: limited && outcome[i] === 'fit' ? 'limit' : outcome[i] }));
+  };
   const made: { x: number; y: number }[] = [];
   const gap = pitch / Math.SQRT2 - 0.2 * set.traceWidth;
   const channels = gap >= 0.05 && gap * cam.sa * cam.s >= set.penWidth * 1.6 ? [3, 2, 1] : [1];
   // Try a complete, readable bank over the longest span first. A single RC stage fits narrower strokes.
   const shortlist = candidates.slice(0, 96);
   for (const n of channels) for (const run of [12, 9, 6]) {
-    for (const { x, y, ux, uy } of shortlist) {
-      if (made.some(p => Math.hypot(p.x - x, p.y - y) < 12 * pitch)) continue;
+    for (const [i, { x, y, ux, uy }] of shortlist.entries()) {
+      if (outcome[i] === 'placed') continue;
+      if (made.some(p => Math.hypot(p.x - x, p.y - y) < 12 * pitch)) { outcome[i] = 'spacing'; continue; }
       const rot = Math.abs(ux) >= Math.abs(uy) ? 0 : 1;
       const slope = rot === 0 ? uy / ux : -ux / uy, rise = Math.round(run * slope);
       const ox = x - Math.round((rot === 0 ? run : -rise - (n - 1)) / 2) * pitch;
       const oy = y - Math.round((rot === 0 ? rise + (n - 1) : run) / 2) * pitch;
       const recipe = n === 1 ? rcStage(run, rise) : rcChannels(n, run, rise);
-      if ([0, -pitch, pitch].some(offset => fit(recipe, ox + rot * offset, oy + (1 - rot) * offset, rot))) made.push({ x, y });
-      if (made.length === 3) return;
+      if ([0, -pitch, pitch].some(offset => fit(recipe, ox + rot * offset, oy + (1 - rot) * offset, rot))) {
+        made.push({ x, y });
+        outcome[i] = 'placed';
+      } else outcome[i] = 'fit';
+      if (made.length === 3) return account(true);
     }
   }
+  account(false);
 }

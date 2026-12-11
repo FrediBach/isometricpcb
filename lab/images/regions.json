@@ -1,0 +1,9 @@
+{
+  "_about": "Target regions for the draw lab, per picture: a box in sheet mm [x0, y0, x1, y1] at the lab's preset for that picture, and an optional tone limit that keeps only ink over source tone at or below it. See docs/testing.md#labs.",
+  "logo": [
+    { "name": "diagonal", "box": [143.5, 142.5, 181, 170.7] }
+  ],
+  "typographic-art": [
+    { "name": "A", "box": [25, 55, 152, 207], "tone": 0.68 }
+  ]
+}

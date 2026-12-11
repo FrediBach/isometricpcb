@@ -15,7 +15,7 @@ import type { Settings } from './settings';
 import { partMix } from './part-mix';
 import { EXOTIC_TYPE_IDS, partTypes, type ExoticTypeId } from './part-types';
 import { PARTS, partRules, type PartSpec, type Refusal } from './part-rules';
-import { assemble } from './circuits';
+import { assemble, type BankReport } from './circuits';
 import type { Assembly } from './recipes';
 import type { Camera } from './camera';
 import { toneAt, type Target } from './image-read';
@@ -195,7 +195,7 @@ const EXOTIC_PLACES: Record<ExoticTypeId, { zones: number[]; per: number; most: 
  * part mix, heat sinks and rules for types of component for parts of the board. `pins` are placed first, each at the free spot
  * nearest it, and `outcomes` records which found room. Nothing is placed on ground `art` keeps.
  */
-export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean, guidance?: { cam: Camera; flow: Flow; target: Target; strips?: boolean; paperClear?: (x: number, y: number) => boolean; measure?: (placed: Placement) => Float32Array }, masks?: MaskField, pins: readonly PlacedPin[] = [], outcomes: PinOutcomes = {}, art?: ArtKeep): Placement {
+export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean, guidance?: { cam: Camera; flow: Flow; target: Target; strips?: boolean; paperClear?: (x: number, y: number) => boolean; measure?: (placed: Placement) => Float32Array; bankReport?: BankReport }, masks?: MaskField, pins: readonly PlacedPin[] = [], outcomes: PinOutcomes = {}, art?: ArtKeep): Placement {
   const occ = new Occupancy(hw, hh);
   if (art) occ.keepOff(art);
   let rnd = sequence(set.seed * 7919 + 17);
@@ -746,7 +746,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         pads,
         guidance.measure ? (groups) => guidance.measure!({ parts, pads, holes, fiducials, assemblies: groups }) : undefined,
         rules,
-        guidance.strips ? { masks, paperClear: guidance.paperClear, art } : undefined
+        guidance.strips ? { masks, paperClear: guidance.paperClear, art, report: guidance.bankReport } : undefined
       )
     : [];
   const assemblies = guidance?.strips ? [] : makeAssemblies();

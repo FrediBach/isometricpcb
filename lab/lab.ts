@@ -13,7 +13,7 @@ import { render } from '@/render';
 import { boardScene, type Scene } from '@/scene';
 import { DEFAULT_SETTINGS, type Settings } from '@/settings';
 import { topPaths } from '@/recipes';
-import { remapTarget, TARGET_CELL } from '@/image-read';
+import { remapTarget, TARGET_CELL, toneAt } from '@/image-read';
 import { blur, coverage, inked, likeness, oklab } from '@/image-tone';
 import { paint } from './png';
 import { readSvg } from '@/art';
@@ -25,7 +25,7 @@ export function pictureFile(file: string, name: string): Picture {
   return { id, name, w, h, rgba: new Uint8ClampedArray(data) };
 }
 
-export type Result = { scene: Scene; svg: string; ms: number; stats: ReturnType<typeof planDrawing>['stats']; likeness: number; ssim: number; counts: Record<string, number>; ink: Record<string, number>; sheet: Buffer; closeups: Buffer[]; plan: Buffer; squint: Buffer };
+export type Result = { scene: Scene; tally: Map<string, number[][]>; svg: string; ms: number; stats: ReturnType<typeof planDrawing>['stats']; likeness: number; ssim: number; counts: Record<string, number>; ink: Record<string, number>; sheet: Buffer; closeups: Buffer[]; plan: Buffer; squint: Buffer };
 
 /** Draw a picture with some settings changed from the defaults, and an SVG file laid on it as board art if one is named. */
 export function pictureScene(pic: Picture, more: Partial<Settings>, circuits = false, artFile?: string, reportLinks = false): Scene {
@@ -58,7 +58,7 @@ export function drawView(scene: Scene, closeups: [number, number, number][]): Re
   const sheet = paint(drawing.pens, colours, set.penWidth, 4, [0, 0, W, H]);
   const close = closeups.map(([cx, cy, size]) => paint(drawing.pens, colours, set.penWidth, 14, [cx - size / 2, cy - size / 3, cx + size / 2, cy + size / 3]));
   const sizes = partCounts(scene.board.parts);
-  return { scene, stats: planned.stats, svg: planned.svg, ms, likeness: like.score, ssim: like.ssim, counts: { ...drawing.counts, small: sizes[0], medium: sizes[1], large: sizes[2] }, ink, sheet, closeups: close, plan: planPng(scene), squint: squintPng({ ...scene, target: t }, cov) };
+  return { scene, tally, stats: planned.stats, svg: planned.svg, ms, likeness: like.score, ssim: like.ssim, counts: { ...drawing.counts, small: sizes[0], medium: sizes[1], large: sizes[2] }, ink, sheet, closeups: close, plan: planPng(scene), squint: squintPng({ ...scene, target: t }, cov) };
 }
 
 /** Zone colours for the plan view, bare to power. */
@@ -123,4 +123,86 @@ function squintPng(scene: Scene, cov: Float32Array[]): Buffer {
       png.data.set([b, b, b, 255], (y * t.W * 2 + t.W + x) * 4);
     }
   return PNG.sync.write(png);
+}
+
+/** A target region from `lab/images/regions.json`: a box in sheet mm, and a tone limit that keeps only ink over darker source. */
+export type Region = { name: string; box: [number, number, number, number]; tone?: number };
+
+/** Edge of the tiles that find hatch with no trace beside it, mm, aligned to the drawing area. */
+const TILE = 5;
+/** Longest step when sampling a stroke for the region figures, mm. */
+const STEP = 0.25;
+
+/** What a region holds: ink per feature, the tiles bearing hatch, trace and strip copper, and the bank pass's account of its cells. */
+export type RegionFigures = {
+  hatchMm: number; outlineMm: number; stripTraceMm: number; otherTraceMm: number;
+  tiles: { hatch: number; hatchOnly: number; strip: number };
+  /** Tiles as `i,j` on the grid of 5 mm tiles from the drawing area's corner. */
+  hatchOnlyTiles: string[]; stripTiles: string[];
+  /** Given a baseline run: how many of its hatch-only tiles strip copper now reaches. */
+  reached?: { count: number; of: number };
+  bankCells?: Record<string, number>; bankCandidates?: Record<string, number>;
+};
+
+/**
+ * Measure each region in one drawing's tally: hatch and plane outline, strip copper and other
+ * traces, sampled every 0.25 mm at most and kept where the box and tone limit allow. `baseline`
+ * gives each region's hatch-only tiles from an earlier run.
+ */
+export function regionFigures(scene: Scene, tally: Map<string, number[][]>, regions: Region[], baseline?: Record<string, { hatchOnlyTiles: string[] }>): Record<string, RegionFigures> {
+  const [rx, ry] = scene.cam.rect;
+  const out: Record<string, RegionFigures> = {};
+  for (const region of regions) {
+    const [x0, y0, x1, y1] = region.box;
+    const keeps = (x: number, y: number) =>
+      x >= x0 && x <= x1 && y >= y0 && y <= y1 && (region.tone === undefined || (toneAt(scene.target, x, y) ?? 1) <= region.tone);
+    const tiles = { hatch: new Set<string>(), trace: new Set<string>(), strip: new Set<string>() };
+    const measure = (key: string, into?: Set<string>[]) => {
+      let mm = 0;
+      for (const l of tally.get(key) ?? [])
+        for (let i = 2; i < l.length; i += 2) {
+          const ax = l[i - 2], ay = l[i - 1], dx = l[i] - ax, dy = l[i + 1] - ay;
+          const len = Math.hypot(dx, dy), n = Math.max(1, Math.ceil(len / STEP));
+          for (let j = 0; j < n; j++) {
+            const x = ax + dx * (j + 0.5) / n, y = ay + dy * (j + 0.5) / n;
+            if (!keeps(x, y)) continue;
+            mm += len / n;
+            const tile = `${Math.floor((x - rx) / TILE)},${Math.floor((y - ry) / TILE)}`;
+            for (const set of into ?? []) set.add(tile);
+          }
+        }
+      return mm;
+    };
+    const hatchMm = measure('pour', [tiles.hatch]);
+    const outlineMm = measure('pour/edge');
+    const otherTraceMm = measure('traces', [tiles.trace]);
+    const stripTraceMm = measure('traces/strip', [tiles.trace, tiles.strip]);
+    const hatchOnlyTiles = [...tiles.hatch].filter(t => !tiles.trace.has(t)).sort();
+    const figures: RegionFigures = {
+      hatchMm: Math.round(hatchMm * 10) / 10, outlineMm: Math.round(outlineMm * 10) / 10,
+      stripTraceMm: Math.round(stripTraceMm * 10) / 10, otherTraceMm: Math.round(otherTraceMm * 10) / 10,
+      tiles: { hatch: tiles.hatch.size, hatchOnly: hatchOnlyTiles.length, strip: tiles.strip.size },
+      hatchOnlyTiles, stripTiles: [...tiles.strip].sort(),
+    };
+    const before = baseline?.[region.name]?.hatchOnlyTiles;
+    if (before) figures.reached = { count: before.filter(t => tiles.strip.has(t)).length, of: before.length };
+    const banks = scene.board.routingReport?.banks;
+    if (banks) {
+      const inBox = ({ x, y }: { x: number; y: number }) => {
+        const sx = scene.cam.sx(x, y), sy = scene.cam.sy(x, y, 0);
+        return sx >= x0 && sx <= x1 && sy >= y0 && sy <= y1;
+      };
+      figures.bankCells = countBy(banks.cells.filter(inBox).map(c => c.stop));
+      figures.bankCandidates = countBy(banks.candidates.filter(inBox).map(c => c.outcome));
+    }
+    out[region.name] = figures;
+  }
+  return out;
+}
+
+/** How many times each value occurs. */
+export function countBy(values: string[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const v of values) out[v] = (out[v] ?? 0) + 1;
+  return out;
 }

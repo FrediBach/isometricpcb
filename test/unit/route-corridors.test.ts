@@ -52,18 +52,28 @@ function strip(barrier: Barrier = 'none', { routing = 12, flowStrength = 1, loca
     { ...newMask('rect', [], 2 * hw, 2 * hh), pts: [0.5, 0.5, barrier === 'local routing off' ? 0.06 : 0.5, 0.5], feather: 0, values },
   ], set, grid, [1, 0, 0, 1, hw, hh], { w: 2 * hw, h: 2 * hh }) : undefined;
   const { traces, vias, routingReport } = route(hw, hh, parts, pads, [], plan, set, flow, [], undefined, masks, art, true, paper);
-  const { start, end, attempted, withoutPins, failedPairs } = routingReport!.corridors!;
-  return { traces, vias, pads, attempted, withoutPins, failedPairs, pairs: routingReport!.completed.slice(start, end) };
+  const { start, end, attempted, tries, withoutPins, failedPairs } = routingReport!.corridors!;
+  return { traces, vias, pads, attempted, tries, withoutPins, failedPairs, pairs: routingReport!.completed.slice(start, end) };
 }
 
 test('the report distinguishes missing pins from a failed top-side connection', () => {
   const noPins = strip('none', { signalPins: false });
-  expect(noPins.withoutPins).toEqual([[0, 1]]);
+  expect(noPins.withoutPins).toEqual([{ parts: [0, 1], causes: ['noSignalPin', 'noSignalPin'] }]);
   expect(noPins.attempted).toBe(0);
   const noPath = strip('reserved paper');
   expect(noPath.withoutPins).toEqual([]);
   expect(noPath.failedPairs.length).toBeGreaterThan(0);
   expect(noPath.failedPairs).toHaveLength(noPath.attempted);
+});
+
+test('a pair without facing signal pins uses none of the strip tries', () => {
+  const noPins = strip('none', { signalPins: false });
+  expect(noPins.tries).toBe(0);
+  expect(noPins.withoutPins).toHaveLength(1);
+  // The same strip with signal pins facing across it spends its one try and connects.
+  const board = strip();
+  expect(board.tries).toBe(1);
+  expect(board.withoutPins).toEqual([]);
 });
 
 test('a dark strip carries connected signals from one facing pin bank to the other', () => {

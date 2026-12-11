@@ -87,6 +87,8 @@ export type Trace = {
   net: number;
   /** A signal crossing an image strip. The pour leaves a wider clearance along its path. */
   corridor?: true;
+  /** Copper laid along an image strip: a corridor lane or a bank's track. Drawn under `traces/strip`; it moves nothing. */
+  strip?: true;
 };
 /** A via: centre, outer diameter and drill. */
 export type Via = { x: number; y: number; d: number; drill: number; net: number };

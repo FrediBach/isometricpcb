@@ -13,6 +13,7 @@ import { readImage, toneAt, type Lay, type Target } from './image-read';
 import type { Grid } from './image-tone';
 import type { Picture } from './picture';
 import { place, type Placement } from './place';
+import type { BankReport } from './circuits';
 import { route, type Flow } from './route';
 import { boardName, REFERENCE_SETTINGS, type Settings } from './settings';
 import { silkscreen } from './silk';
@@ -205,7 +206,8 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
     const routing = field?.peak('routing') ?? set.routing;
     const space = cutoff !== null && routing > 0 ? new ImageSpace(target, cutoff, set.penWidth) : undefined;
     const paperClear = space && ((x: number, y: number) => !space.keeps(cam.sx(x, y), cam.sy(x, y, 0)));
-    const guidance = circuits ? { cam, flow, target, measure } : routing > 4 ? { cam, flow, target, strips: true, paperClear } : undefined;
+    const bankReport: BankReport | undefined = reportLinks ? { cells: [], candidates: [] } : undefined;
+    const guidance = circuits ? { cam, flow, target, measure } : routing > 4 ? { cam, flow, target, strips: true, paperClear, bankReport } : undefined;
     const placed = place(hw, hh, plan, set, set.boardEdge, guidance, field, steer.pins, outcomes, art?.keep);
     reseed(placed.parts, steer.pins, outcomes);
     const keepClear = circuits
@@ -227,6 +229,7 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
       reportLinks,
       paperClear
     );
+    if (routed.routingReport && bankReport) routed.routingReport.banks = bankReport;
     const designate = field?.varies('designators') ? (x: number, y: number) => field.on('designators', x, y) : set.designators;
     const board = { ...base, ...placed, ...routed };
     return { ...board, pour: [], ...silkscreen(board, cam, boardName(set), set.seed, designate) };

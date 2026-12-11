@@ -3,7 +3,7 @@
  * then shadows, then the lines, from the board's surface (pour, copper, silkscreen) up to the
  * parts standing on it. See docs/render-pipeline.md.
  */
-import { boardOutline, type Board, type Text } from './board';
+import { boardOutline, type Board, type Text, type Trace } from './board';
 import type { StageProgress } from './app/stages';
 import { ImageHatching } from './image-hatching';
 import { ImageSpace } from './image-space';
@@ -199,13 +199,15 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
     });
   });
   withPen('traces', () => {
-    board.traces.forEach((t, i) => {
+    const draw = (t: Trace, i: number) => {
       if (wide(t.width)) outline(paper, COPPER, traceRings[i], M.copper, onBoard);
       else {
         const test: Test = (x, y, d) => !paper.on(M.copper, x, y) && onBoard(x, y) && paper.seen(x, y, d);
         paper.line3(COPPER, flat(t.pts), test);
       }
-    });
+    };
+    // Copper along image strips is filed apart for the draw lab; the strokes are the same.
+    board.traces.forEach((t, i) => (t.strip ? paper.facet('strip', () => draw(t, i)) : draw(t, i)));
     outline(paper, COPPER, drops.map((d) => d.ring), M.copper, onBoard);
   });
   withPen('pads', () => {
