@@ -45,6 +45,7 @@ At the end it draws the first case again and requires the identical SVG, which c
 ## Labs
 
 - `npm run draw`: boards from pictures, with PNGs, close-ups, plan and squint views and numbers ([likeness.md](likeness.md#the-draw-lab)). Use `--name` to keep a run and compare before and after a change, and `--art file.svg` to lay board art on each picture.
+- `npm run draw -- --routing-report --images astronaut --name routes` also writes `astronaut-routing.json`. It counts attempted and completed long topology links, and counts each candidate pin check that found too little space to escape. The same pin may be checked more than once. To see which later connections changed between runs with identical placements, compare the `laterPairs` lists by designator and pin number. They record pad pairs joined after the long links, including buses and supply branches. Fan-outs and stitching have no second pad.
 - `npm run calibrate`: each zone's tone at each zoom; `--write` updates `src/materials.ts` ([likeness.md](likeness.md#calibration)).
 - `node lab/view.mjs <file.svg> [px per mm]`: paint any finished SVG to PNG.
 

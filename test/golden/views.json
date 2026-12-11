@@ -1,30 +1,30 @@
 {
   "counts": {
-    "parts": 76,
-    "pads": 318,
-    "traces": 129,
-    "vias": 107
+    "parts": 66,
+    "pads": 299,
+    "traces": 126,
+    "vias": 118
   },
   "pens": {
     "Shadows": {
-      "strokes": 4870,
-      "ink": 19390
+      "strokes": 4388,
+      "ink": 17570
     },
     "Copper": {
-      "strokes": 6056,
-      "ink": 50540
+      "strokes": 6255,
+      "ink": 64490
     },
     "Silkscreen": {
-      "strokes": 661,
-      "ink": 3970
+      "strokes": 595,
+      "ink": 3600
     },
     "Packages": {
-      "strokes": 2863,
-      "ink": 23260
+      "strokes": 2453,
+      "ink": 16200
     },
     "Linework": {
-      "strokes": 2322,
-      "ink": 28500
+      "strokes": 2094,
+      "ink": 25720
     }
   },
   "features": {
@@ -33,48 +33,48 @@
       "ink": 2060
     },
     "designators": {
-      "strokes": 504,
-      "ink": 2820
+      "strokes": 462,
+      "ink": 2630
     },
     "leads": {
-      "strokes": 712,
-      "ink": 3620
+      "strokes": 633,
+      "ink": 3360
     },
     "pads": {
-      "strokes": 1675,
-      "ink": 5550
+      "strokes": 1571,
+      "ink": 5190
     },
     "parts": {
-      "strokes": 1183,
-      "ink": 13420
+      "strokes": 1035,
+      "ink": 10920
     },
     "pour": {
-      "strokes": 3421,
-      "ink": 29260
+      "strokes": 3802,
+      "ink": 42840
     },
     "pour/edge": {
-      "strokes": 312,
-      "ink": 9470
+      "strokes": 268,
+      "ink": 10320
     },
     "shadeWalls": {
-      "strokes": 2663,
-      "ink": 8340
+      "strokes": 2335,
+      "ink": 7280
     },
     "shadows": {
-      "strokes": 2207,
-      "ink": 11050
+      "strokes": 2053,
+      "ink": 10290
     },
     "silkscreen": {
-      "strokes": 157,
-      "ink": 1150
+      "strokes": 133,
+      "ink": 970
     },
     "tops": {
-      "strokes": 2884,
-      "ink": 23390
+      "strokes": 2473,
+      "ink": 16320
     },
     "traces": {
-      "strokes": 640,
-      "ink": 6060
+      "strokes": 606,
+      "ink": 5930
     }
   }
 }

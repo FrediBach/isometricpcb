@@ -25,6 +25,7 @@ const name = opt('name', 'latest');
 const sampleOnly = argv.includes('--samples');
 const packages = argv.includes('--packages');
 const circuits = argv.includes('--circuits');
+const reportLinks = argv.includes('--routing-report');
 const outDir = path.join(here, 'out', name);
 mkdirSync(outDir, { recursive: true });
 const parse = (v) => (v === 'true' ? true : v === 'false' ? false : Number.isFinite(Number(v)) && v !== '' ? Number(v) : v);
@@ -58,16 +59,25 @@ for (const image of sampleOnly || packages ? [] : images) {
   const preset = image === 'typographic-art' || image === 'lines-wallpaper'
     ? { sheet: 'a3', landscape: true, bearing: 0, tilt: 70, zoom: image === 'typographic-art' ? 4.55 : 1, penWidth: 0.35, imageFit: 'fit', boardName: 'PCB' } : image === 'logo' ? { imagePreserveSpace: true } : {};
   const start = performance.now();
-  const scene = lab.pictureScene(pic, { ...preset, ...more }, circuits, artFile);
+  const scene = lab.pictureScene(pic, { ...preset, ...more }, circuits, artFile, reportLinks);
   const layoutMs = performance.now() - start;
   const runs = scene.board.traces.map(({ pts }) => lab.polylineLength(pts));
   const traceRuns = { longestMm: runs.reduce((max, mm) => Math.max(max, mm), 0), over40mm: runs.filter(mm => mm >= 40).length };
+  const board = scene.board;
+  const terminal = (k) => {
+    const part = board.parts[board.pads[k].part];
+    return part.ref + '.' + (part.pads.indexOf(k) + 1);
+  };
+  if (reportLinks) {
+    const { completed, longLinks } = board.routingReport;
+    const { attempted, blockedExitChecks, start, end } = longLinks;
+    const names = (pair) => pair.map(terminal).sort();
+    const longPairs = completed.slice(start, end).map(names);
+    const laterPairs = completed.slice(end).map(names);
+    const report = { attempted, completed: longPairs.length, blockedExitChecks, longPairs, laterCompleted: laterPairs.length, laterPairs };
+    writeFileSync(path.join(outDir, image + '-routing.json'), JSON.stringify(report, null, 2));
+  }
   if (circuits) {
-    const board=scene.board;
-    const terminal=k=>{
-      const p=board.parts[board.pads[k].part];
-      return p.ref+'.'+(p.pads.indexOf(k)+1);
-    };
     const assemblies=board.assemblies.map(g=>({
       kind:g.kind,parts:g.parts.map(k=>board.parts[k].ref),ports:g.ports.map(terminal),
       nets:g.connections.map(c=>({signal:c.signal,from:terminal(c.from),to:terminal(c.to),net:board.pads[c.from].net,bridge:c.bridge}))

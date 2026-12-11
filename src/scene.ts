@@ -53,8 +53,9 @@ const LAYOUT: (keyof Settings)[] = [...LOOK, 'pour', 'pourForm', 'pourRound', 'p
 const keyOf = (pic: Picture, set: Settings, keys: readonly (keyof Settings)[]) => JSON.stringify([pic.id, ...keys.map((k) => set[k])]);
 
 /** Use the same reserved paper for through-hole links and their final pen strokes. */
-function routingCutoff(set: Settings, circuits: boolean): number | null {
-  return !circuits && set.era > 0 && set.routing > 1 && set.imagePreserveSpace ? set.imageHighlight : null;
+function routingCutoff(set: Settings, circuits: boolean, field?: MaskField): number | null {
+  if (circuits || set.era <= 0 || !set.imagePreserveSpace) return null;
+  return (field?.peak('routing') ?? set.routing) > 1 ? set.imageHighlight : null;
 }
 
 let tinted: { key: string; picture: Picture } | null = null;
@@ -67,7 +68,7 @@ let artwork: { key: string; art: BoardArt } | null = null;
  * Lay out the board for a picture, reusing the last target and layout where the settings allow.
  * `art` is the artwork `set.art` names, when there is one to lay the board out round.
  */
-export function boardScene(pic: Picture, set: Settings, note: (text: string) => void = () => {}, circuits = false, art?: ArtSource): Scene {
+export function boardScene(pic: Picture, set: Settings, note: (text: string) => void = () => {}, circuits = false, art?: ArtSource, reportLinks = false): Scene {
   const cam = new Camera(set);
   const size = boardSize(cam, set, set.boardEdge ? boardAspect(pic) : undefined);
   const layoutSet = circuits ? {...set,pour:true,mono:false} : set;
@@ -94,10 +95,10 @@ export function boardScene(pic: Picture, set: Settings, note: (text: string) => 
     const [x, y] = apply(map.toBoard, p.x * map.w, p.y * map.h);
     return { id: p.id, zone: ZONES.indexOf(PIN_KINDS[p.kind].zone!), x, y };
   });
-  const reserved = routingCutoff(set, circuits);
+  const reserved = routingCutoff(set, circuits, masks.board);
   const laidArt = boardArt(set, map, size, art);
-  const layoutKey = keyOf(pic, keySet, LAYOUT) + JSON.stringify([circuits, reserved, laidArt ? ART_KEYS.map((k) => set[k]) : null]) + masksKey(set.imageMasks, [...READ_KEYS, ...LAYOUT_KEYS], true) + tint + pinsKey(set.imagePins);
-  if (laid?.key !== layoutKey) laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits, { field: masks.board, pins, blocks, art: laidArt }) };
+  const layoutKey = keyOf(pic, keySet, LAYOUT) + JSON.stringify([circuits, reserved, laidArt ? ART_KEYS.map((k) => set[k]) : null, reportLinks]) + masksKey(set.imageMasks, [...READ_KEYS, ...LAYOUT_KEYS], true) + tint + pinsKey(set.imagePins);
+  if (laid?.key !== layoutKey) laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits, { field: masks.board, pins, blocks, art: laidArt }, reportLinks) };
   return { set, cam, target, board: laid.board, masks, tinted: tinted?.picture };
 }
 
@@ -151,7 +152,7 @@ export function onBoard(cam: Camera, pic: Pick<Picture, 'w' | 'h'>, [hw, hh]: [n
 }
 
 /** The board itself, from the target. `force` can change the plan before anything is placed (the calibration lab's hook). */
-export function layout(cam: Camera, target: Target, set: Settings, note: (text: string) => void = () => {}, force?: (plan: Plan) => void, size = boardSize(cam, set), circuits = false, steer: Steer = { pins: [], blocks: [] }): Board {
+export function layout(cam: Camera, target: Target, set: Settings, note: (text: string) => void = () => {}, force?: (plan: Plan) => void, size = boardSize(cam, set), circuits = false, steer: Steer = { pins: [], blocks: [] }, reportLinks = false): Board {
   const [hw, hh] = size;
   const field = steer.field;
   const art = steer.art;
@@ -196,7 +197,7 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
   const populate = (): Board => {
     const placed = place(hw, hh, plan, set, set.boardEdge, circuits ? { cam, flow, target, measure } : undefined, field, steer.pins, outcomes, art?.keep);
     reseed(placed.parts, steer.pins, outcomes);
-    const cutoff = routingCutoff(set, circuits);
+    const cutoff = routingCutoff(set, circuits, field);
     const space = cutoff === null ? undefined : new ImageSpace(target, cutoff, set.penWidth);
     const keepClear = circuits
       ? (x: number, y: number) => (toneAt(target, cam.sx(x, y), cam.sy(x, y, 0)) ?? 1) > 0.96
@@ -213,7 +214,8 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
       placed.assemblies,
       keepClear,
       field,
-      art?.keep
+      art?.keep,
+      reportLinks
     );
     const designate = field?.varies('designators') ? (x: number, y: number) => field.on('designators', x, y) : set.designators;
     const board = { ...base, ...placed, ...routed };

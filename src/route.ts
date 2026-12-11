@@ -40,7 +40,12 @@ const HOP_COST = 3;
 export type Flow = { dx: Float32Array; dy: Float32Array; strength: Float32Array };
 
 /** The pad pairs the router joined and those it could not. */
-export type RoutingReport = { completed: [number, number][]; unresolved: [number, number][] };
+export type RoutingReport = {
+  completed: [number, number][];
+  unresolved: [number, number][];
+  /** The draw lab counts pin probes and searches, and marks the long links' slice of the completed pairs. */
+  longLinks?: { blockedExitChecks: number; attempted: number; start: number; end: number };
+};
 export type Routed = { traces: Trace[]; vias: Via[]; routingReport?: RoutingReport };
 
 /** The routing grid: which net owns each cell, or -1 where nothing may go. */
@@ -407,7 +412,7 @@ function dirOf(v?: [number, number]): number {
 }
 
 /** Wire up the placed parts and lay buses down the routing blocks. */
-export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes: { x: number; y: number; ring: number }[], plan: Plan, set: Settings, flow?: Flow, assemblies: Assembly[] = [], keepClear?: (x: number, y: number) => boolean, masks?: MaskField, art?: ArtKeep): Routed {
+export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes: { x: number; y: number; ring: number }[], plan: Plan, set: Settings, flow?: Flow, assemblies: Assembly[] = [], keepClear?: (x: number, y: number) => boolean, masks?: MaskField, art?: ArtKeep, reportLinks = false): Routed {
   const p = Math.max(0.3, Math.round(Math.min(1, 1.5 / set.zoom) * 20) / 20);
   const grid = new Grid(hw, hh, p);
   // Trace widths as Trace width asks, and how strongly new traces keep beside laid ones.
@@ -416,11 +421,14 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   const rnd = sequence(set.seed * 104729 + 3);
   const traces: Trace[] = [];
   const vias: Via[] = [];
+  const diagnostics = reportLinks ? { blockedExitChecks: 0, attempted: 0, start: 0, end: 0 } : undefined;
+  const routingReport: RoutingReport | undefined = keepClear || diagnostics ? { completed: [], unresolved: [], longLinks: diagnostics } : undefined;
   const amount = Math.min(4, set.routing);
   // Masks can set Routing for parts of the board: it decides what is wired there, and the buses.
   const local = masks?.varies('routing') ? masks : undefined;
   const amountAt = (x: number, y: number) => (local ? Math.min(4, local.at('routing', x, y)) : amount);
-  if ((local ? local.peak('routing') : amount) <= 0) return { traces, vias };
+  const maxRouting = local?.peak('routing') ?? set.routing;
+  if (maxRouting <= 0) return { traces, vias, routingReport };
 
   // Clear of the board's edge and its holes.
   const edge = 0.6;
@@ -635,7 +643,6 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     }
     return best;
   };
-  const routingReport: RoutingReport | undefined = keepClear ? { completed: [], unresolved: [] } : undefined;
   /** A found path's length, mm, under the board too. */
   const pathLength = (path: number[]): number => {
     let l = 0;
@@ -659,6 +666,12 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     grid.mark(c, 1, net);
     grid.markUnder(c, 1, net);
     vias.push({ x: grid.x(c % grid.W), y: grid.y(Math.floor(c / grid.W)), d: VIA[0], drill: VIA[1], net });
+  };
+  /** Take back the last trial via. Its fresh net could only take cells empty on both layers. */
+  const discardVia = (c: number) => {
+    grid.mark(c, 1, 0);
+    grid.markUnder(c, 1, 0);
+    vias.pop();
   };
   /**
    * Lay a found path as `layNecked` does; where it goes under the board, a via at either end of
@@ -788,9 +801,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     const c = via(x, y, vNet, 2);
     if (c < 0) return false;
     if (!connect2(a, vNet, [grid.x(c % grid.W), grid.y(Math.floor(c / grid.W))], width)) {
-      // Not reachable: take the via back.
-      grid.mark(c, 1, 0);
-      vias.pop();
+      discardVia(c);
       return false;
     }
     used[a] = 1;
@@ -1335,14 +1346,20 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   // At high Routing, long lines along the tree: from each part to the one it talks to and
   // straight to its hub, as a processor's buses reach every chip it serves, and from connectors
   // and hubs to the main processor, the largest hub. The links nearest the length Routing asks
-  // for go first, each from the free pin of either part facing the other.
-  if (set.routing > 4) {
-    const strength = (set.routing - 4) / 8;
-    const target = 2 * Math.max(hw, hh) * (0.22 + 0.55 * strength);
-    const links: { u: number; v: number; error: number }[] = [];
+  // for go first, each from a facing pin with room to get out. Both parts must ask for long lines.
+  if (diagnostics && routingReport) diagnostics.start = routingReport.completed.length;
+  if (maxRouting > 4) {
+    const limit = Math.ceil(48 * (maxRouting - 4) / 8);
+    const links: { u: number; v: number; error: number; strength: number }[] = [];
     for (const u of nodes)
-      for (const v of new Set([upTo[u], hubOf[u], parts[u].face || isHub[u] ? hubs[0] ?? -1 : -1]))
-        if (v >= 0 && v !== u && partDist(u, v) > 8) links.push({ u, v, error: Math.abs(partDist(u, v) - target) });
+      for (const v of new Set([upTo[u], hubOf[u], parts[u].face || isHub[u] ? hubs[0] ?? -1 : -1])) {
+        if (v < 0 || v === u || partDist(u, v) <= 8) continue;
+        const routing = local ? Math.min(local.at('routing', parts[u].x, parts[u].y), local.at('routing', parts[v].x, parts[v].y)) : set.routing;
+        if (routing <= 4) continue;
+        const strength = (routing - 4) / 8;
+        const target = 2 * Math.max(hw, hh) * (0.22 + 0.55 * strength);
+        links.push({ u, v, error: Math.abs(partDist(u, v) - target), strength });
+      }
     links.sort((a, b) => a.error - b.error || a.u - b.u || a.v - b.v);
     const pinToward = (u: number, v: number) => {
       const to = parts[v], d = partDist(u, v), ux = (to.x - parts[u].x) / d, uy = (to.y - parts[u].y) / d;
@@ -1350,23 +1367,37 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       for (const k of parts[u].pads) {
         const o = pads[k].out;
         if (pads[k].role !== 'sig' || !spare(k) || (o && o[0] * ux + o[1] * uy < 0.3)) continue;
-        if (near(k, to.x, to.y) < bd) [best, bd] = [k, near(k, to.x, to.y)];
+        const dist = near(k, to.x, to.y);
+        if (dist >= bd) continue;
+        if (!free(k, 10)) {
+          if (diagnostics) diagnostics.blockedExitChecks++;
+          continue;
+        }
+        best = k;
+        bd = dist;
       }
       return best;
     };
     // A link is a line or a few, more at higher Routing (salt 6181).
     let attempts = 0;
-    for (const { u, v } of links) {
+    for (const { u, v, strength } of links) {
       const lines = 1 + Math.floor(hash(u, v, set.seed, 6181) * (1 + 2 * strength));
-      for (let n = 0; n < lines && attempts < Math.ceil(48 * strength); n++) {
+      for (let n = 0; n < lines && attempts < limit; n++) {
         const a = pinToward(u, v), b = pinToward(v, u);
         if (a < 0 || b < 0) break;
         attempts++;
-        if (!connect(a, b, sig, 6000 + (400 * partDist(u, v)) / p, false, 2)) break;
+        const held: number[] = [];
+        unwall(a, held);
+        unwall(b, held);
+        const ok = connect(a, b, sig, 6000 + (400 * partDist(u, v)) / p, false, 2);
+        rewall(held);
+        if (!ok) break;
       }
-      if (attempts >= Math.ceil(48 * strength)) break;
+      if (attempts >= limit) break;
     }
+    if (diagnostics) diagnostics.attempted = attempts;
   }
+  if (diagnostics && routingReport) diagnostics.end = routingReport.completed.length;
 
   // Join spare ports of neighbouring assemblies before discretionary fan-outs occupy their exits.
   if (assemblies.length) {
@@ -1521,8 +1552,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
         if (path && pathLength(path) > 2 * straight + 2) path = null;
         if (!path) {
           rewall(held);
-          grid.mark(vc, 1, 0);
-          vias.pop();
+          discardVia(vc);
           return false;
         }
         layNecked(path, net, sig, r, nk, 0, [pads[a].x, pads[a].y], end);
@@ -1820,7 +1850,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     };
   };
   // Long buses down the routing blocks, between rows of vias at either end, along the image's lines.
-  buses(grid, plan, set, flow, via, lay, vias, sig, match, hold, masks);
+  buses(grid, plan, set, flow, via, lay, discardVia, sig, match, hold, masks);
 
   // Length tuning: some long signal traces meander to a longer length, as clock and data lines
   // are matched to a reference, where there is room beside them once everything else is laid.
@@ -1852,7 +1882,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
 }
 
 /** Buses of parallel traces down each routing block, from a row of vias to another. */
-function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, via: (x: number, y: number, net: number, reach?: number) => number, lay: (path: number[], net: number, width: number, r: number) => number, vias: Via[], width: number, match: (lines: number[], swing: number) => void, hold: () => (keep: boolean) => void, masks?: MaskField): void {
+function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, via: (x: number, y: number, net: number, reach?: number) => number, lay: (path: number[], net: number, width: number, r: number) => number, discardVia: (c: number) => void, width: number, match: (lines: number[], swing: number) => void, hold: () => (keep: boolean) => void, masks?: MaskField): void {
   const r = clearance(width, grid.p);
   const { W, H } = plan;
   const seen = new Uint8Array(W * H);
@@ -1953,15 +1983,14 @@ function buses(grid: Grid, plan: Plan, set: Settings, flow: Flow | undefined, vi
           const goal = grid.net();
           const cb = via(pb[0], pb[1], goal, 1);
           if (cb < 0) {
-            grid.mark(ca, 1, 0);
-            vias.pop();
+            discardVia(ca);
             continue;
           }
           const gx = grid.x(cb % grid.W), gy = grid.y(Math.floor(cb / grid.W));
           const path = grid.search(ca, -1, net, goal, [gx, gy], r, Math.ceil(4 / grid.p));
           if (!path) {
-            for (const c of [ca, cb]) grid.mark(c, 1, 0);
-            vias.splice(vias.length - 2, 2);
+            discardVia(cb);
+            discardVia(ca);
             continue;
           }
           const t = lay(path, net, width, r);
