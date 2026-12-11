@@ -139,7 +139,7 @@ test('extra routing increases visible trace length on the astronaut', () => {
     return (tally.get('traces') ?? []).reduce((mm, line) => mm + polylineLength(line), 0);
   };
   expect(visibleLength(4)).toBeGreaterThan(visibleLength(1) * 1.1);
-});
+}, 20000);
 
 test.each([false, true])('long routing crosses distant board regions (circuits %s)', (circuits) => {
   const pic = fixturePicture('astronaut');

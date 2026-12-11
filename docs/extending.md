@@ -7,7 +7,7 @@
 3. **Silkscreen** (`src/silk.ts`): a `case` if its legend isn't a plain box.
 4. **Placement** (`src/place.ts`): where it goes: in a zone's row filler, beside a host with `beside()`, or as a connector option. Respect [board-rules.md](board-rules.md).
 5. **Type** (`src/part-types.ts`): the type of component its switch falls under, in `BY_KIND` or, if its size decides, in `partType()`. List it in its type's `PARTS` in `src/part-rules.ts` in every size the layout uses, so size rules can swap to and from it and its type's size dials reach it. An exotic, opt-in kind gets a type of its own in `EXOTIC_TYPES` and `EXOTIC_KINDS` instead, and its blocks, count and spacing in `EXOTIC_PLACES` (`src/place.ts`); the ordinary fillers never place it.
-6. Add it to `KINDS` in `test/unit/board.test.ts`, run `npm test`, look at the drawings, and if it changes what a zone lays down, `npm run calibrate -- --write`.
+6. Add it to `KINDS` in `lab/package-cases.ts`, run `npm test`, look at the drawings, and if it changes what a zone lays down, `npm run calibrate -- --write`.
 7. Add it to the README's part table.
 
 ## A variant of a kind of part
@@ -16,7 +16,9 @@ A variant is another look for the same kind, carried in its `size` (often one mo
 
 1. Branch on that size in `shape()` and `model()`, and in `silk.ts` if its legend changes. If its pads are drilled but its kind is not in `THROUGH_HOLE` (`src/route.ts`), say so in `drilled()`.
 2. Pick it in `variant()` in `src/place.ts`. It draws from a stream of its own (`VARY_SALT`), so choosing a variant moves nothing else on the board.
-3. Add it to `KINDS` in `test/unit/board.test.ts` and to the README's part table, then run the tests and `npm run calibrate -- --write`.
+3. Add it to `KINDS` in `lab/package-cases.ts` and to the README's part table, then run the tests and `npm run calibrate -- --write`.
+
+For another construction with the **same footprint**, build it in `model()` using `packageStyle(p.seed)`. Keep lead ends, pin one, connector mouths and polarity aligned with the footprint. Use the appropriate LOD rule for details like a spring or a scored vent. A flat test point is drawn with the pad outlines in `render.ts`. Inspect the three constructions side by side with `npm run draw -- --packages --name seeded-packages`.
 
 ## A new setting
 

@@ -23,6 +23,7 @@ Tests and the calibration lab start from `REFERENCE_SETTINGS` (`src/settings.ts`
 | `plot.test.ts` | Joining and ordering strokes, SVG output and `recolor()`, reading pens back with `layersOf()`, machine coordinates and G-code |
 | `panels.test.ts` | Sets of sheets: layout, clipping to each sheet, planning and each sheet's own SVG |
 | `grbl.test.ts` | The GRBL streamer against a simulated controller |
+| `package-style.test.ts` | All three constructions produce distinct plotted strokes for every catalogue size and placement variant when the footprint, part number and every other seed decision are held fixed. The fixtures cover the full component catalogue |
 | `markings.test.ts` | Chip markings: every package's lines can be lettered, date codes never come after the board's year, the same part gets the same marking, like packages on a board share a part number, and a seed pin's part ignores the board's seed |
 | `humanize.test.ts` | Hand-drawn wobble stays within its bounds and is repeatable |
 
@@ -46,3 +47,8 @@ At the end it draws the first case again and requires the identical SVG, which c
 - `npm run draw`: boards from pictures, with PNGs, close-ups, plan and squint views and numbers ([likeness.md](likeness.md#the-draw-lab)). Use `--name` to keep a run and compare before and after a change, and `--art file.svg` to lay board art on each picture.
 - `npm run calibrate`: each zone's tone at each zoom; `--write` updates `src/materials.ts` ([likeness.md](likeness.md#calibration)).
 - `node lab/view.mjs <file.svg> [px per mm]`: paint any finished SVG to PNG.
+
+
+### Component contact sheets
+
+`npm run draw -- --packages --name seeded-packages` writes an index and zoomable SVG sheets to `lab/out/seeded-packages/`. Each group shows three part seeds on the same footprint with the same camera angle. Each row follows one seed from a broad pen through half detail, seven drawing scales and a fine pen at full detail. A cell can show only pads or go blank when its body and strokes fall below the plotting thresholds. The lab uses the board renderer for the copper, depth buffer and final strokes.

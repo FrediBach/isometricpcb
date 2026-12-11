@@ -23,6 +23,7 @@ const opt = (name, def) => {
 };
 const name = opt('name', 'latest');
 const sampleOnly = argv.includes('--samples');
+const packages = argv.includes('--packages');
 const circuits = argv.includes('--circuits');
 const outDir = path.join(here, 'out', name);
 mkdirSync(outDir, { recursive: true });
@@ -36,6 +37,10 @@ const images = (opt('images', '') || readdirSync(dir).filter((f) => f.endsWith('
 const server = await createServer({ root, configFile: false, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false }, resolve: { alias: { '@': path.join(root, 'src') } } });
 const runner = createServerModuleRunner(server.environments.ssr, { hmr: false });
 const lab = await runner.import(path.join(here, 'lab.ts'));
+if (packages) {
+  const { drawPackages } = await runner.import(path.join(here, 'packages.ts'));
+  drawPackages(outDir);
+}
 if (sampleOnly) {
   const {samples,drawSample} = await runner.import(path.join(here,'samples.ts'));
   const tones=[];
@@ -48,7 +53,7 @@ if (sampleOnly) {
   }
   writeFileSync(path.join(outDir,'sample-tones.json'),JSON.stringify(tones,null,2));
 }
-for (const image of sampleOnly ? [] : images) {
+for (const image of sampleOnly || packages ? [] : images) {
   const pic = lab.pictureFile(path.join(dir, `${image}.png`), image);
   const preset = image === 'typographic-art' || image === 'lines-wallpaper'
     ? { sheet: 'a3', landscape: true, bearing: 0, tilt: 70, zoom: image === 'typographic-art' ? 4.55 : 1, penWidth: 0.35, imageFit: 'fit', boardName: 'PCB' } : image === 'logo' ? { imagePreserveSpace: true } : {};

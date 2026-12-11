@@ -12,6 +12,7 @@ import { boardTitle, SILK_EDGE, titleFits, type TitleBlock } from './silk';
 import { letter } from './lettering';
 import { LOD, shows } from './lod';
 import { frame, marginalia } from './marginalia';
+import { packageStyle } from './package-style';
 import { model } from './models';
 import { panelOrigin, trimToPanels } from './panels';
 import { Paper, type Test } from './raster';
@@ -75,7 +76,18 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
   paper.fillMask(M.inner, [boardOutline(board.hw - SILK_EDGE, board.hh - SILK_EDGE, Math.max(0.01, board.r - SILK_EDGE))]);
   const holeRings = board.holes.map((h) => circle(h.x, h.y, h.r, segments(B, h.r)));
   for (const r of holeRings) paper.fillMask(M.board, [r], 0);
-  const padRings = board.pads.map((p) => (p.round ? circle(p.x, p.y, Math.max(p.hx, p.hy), segments(B, Math.max(p.hx, p.hy))) : box(p.x, p.y, p.hx, p.hy)));
+  const padRings = board.pads.map(p => {
+    if (!p.round) return box(p.x, p.y, p.hx, p.hy);
+    const r = Math.max(p.hx, p.hy);
+    const part = board.parts[p.part];
+    if (part.kind === 'tp' && shows(cam, LOD.pad, Math.SQRT2 * r * cam.sa)) {
+      // Exposed probe lands come round, square or diamond-shaped inside the reserved copper.
+      const style = packageStyle(part.seed);
+      if (style === 1) return box(p.x, p.y, r * Math.SQRT1_2, r * Math.SQRT1_2);
+      if (style === 2) return circle(p.x, p.y, r, 4);
+    }
+    return circle(p.x, p.y, r, segments(B, r));
+  });
   for (const r of padRings) paper.fillMask(M.copper, [r]);
   const viaRings = board.vias.map((v) => circle(v.x, v.y, v.d / 2, Math.max(8, segments(B, v.d / 2))));
   for (const r of viaRings) paper.fillMask(M.copper, [r]);
@@ -171,7 +183,7 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
   if (set.shadows) withPen('shadows', () => castShadows(paper, M, hatching));
   if (anywhere('pour')) withPen('pour', () => {
     // The pour's own keep-out: the copper's clearance with round corners, opened out where it would close up on paper.
-    const keep = pourKeepOut(B, board, drops, pourClearance(cam, CLEARANCE));
+    const keep = pourKeepOut(B, board, padRings, drops, pourClearance(cam, CLEARANCE));
     const spacing = cam.gap(POUR_MM);
     const on = pourMask ? (x: number, y: number) => pourMask.on('pour', x, y) : undefined;
     // Cuts halve a plane, so the largest leaves room for two of the smallest.
@@ -369,10 +381,16 @@ function drawArt(paper: Paper, art: BoardArt, M: ArtMask, onBoard: (x: number, y
 }
 
 /** Rings the pour keeps out of, `c` board mm round the copper, each to be filled on its own: round-cornered round pads, as a CAD tool clears them. */
-function pourKeepOut(B: Build, board: Board, drops: { ring: number[] }[], c: number): number[][] {
+function pourKeepOut(B: Build, board: Board, padRings: number[][], drops: { ring: number[] }[], c: number): number[][] {
   const out: number[][] = [];
   const round = (x: number, y: number, r: number) => circle(x, y, r, Math.max(10, segments(B, r)));
-  for (const p of board.pads) out.push(p.round ? round(p.x, p.y, Math.max(p.hx, p.hy) + c) : roundBox(p.x, p.y, p.hx, p.hy, c, B));
+  board.pads.forEach((p, i) => {
+    const ring = padRings[i];
+    if (p.round && ring.length === 8) {
+      // A square or diamond probe land needs clearance along its four edges and round its corners.
+      out.push(ring, ...strokeRings([...ring, ring[0], ring[1]], c));
+    } else out.push(p.round ? round(p.x, p.y, Math.max(p.hx, p.hy) + c) : roundBox(p.x, p.y, p.hx, p.hy, c, B));
+  });
   for (const v of board.vias) out.push(round(v.x, v.y, v.d / 2 + c));
   for (const h of board.holes) out.push(round(h.x, h.y, h.ring + c));
   for (const t of board.traces) out.push(...strokeRings(t.pts, t.width / 2 + c));
