@@ -27,6 +27,7 @@ The **Pen Plot** button in the stats footer opens `components/plot-dialog.tsx`. 
 - `gcode.ts` reads the pen layers back out of the finished SVG (`layersOf()`), so plotting needs nothing from the worker and always matches what is on show, colours included. `layerCode()` maps sheet mm to machine mm (`machine()`: optional quarter turn, origin top left or bottom left), simplifies each stroke to 0.02 mm and writes `G0` travel, `G1 Z` pen moves at 2500 mm/min and `G1` drawing at the plot speed (`speed` × 60 mm/min). `gcodeFile()` writes one file for all pens with `G92 X0 Y0` at the start and `M0` before each new pen.
 - `app/grbl.ts` drives GRBL 1.1 over Web Serial at 115200 baud. Lines stream with character counting (at most 127 bytes in GRBL's receive buffer), and real-time bytes skip the queue: `?` every 250 ms for status, `!` hold, `~` resume. `stream()` ends with `G4 P0`, which GRBL answers only once the moves are done. `stop()` holds, waits for the carriage to stop, soft-resets to drop the rest of the job, unlocks, lifts the pen and goes back to the origin using the last `WCO` it saw.
 - `app/use-plotter.ts` is the session: connection phase, whether the origin is set, and the job. The job is a snapshot of the drawing taken when its first pen starts, so a redraw midway can't mix two drawings; the dialog offers Start over when the drawing has changed. The origin corner and the turn are locked once a pen has plotted, so the layers line up.
+- While a pen plots, `use-plotter.ts` publishes it to `app/plot-live.ts`, a tiny store like `plot-activity.ts`: the job, the running pen, the pens done, each stroke's first line in the stream (`layerCode()` records them), how many lines GRBL has taken and the work position from its status reports. The rehearsal layer follows it (see [Rehearsal](#rehearsal)).
 - The plotter set-up (pen-down Z, origin corner, turn) belongs to the machine, not the drawing. It is kept in `localStorage` under `isometricpcb:plotter`, not in `Settings`, so it never reaches the URL.
 
 The UUNA TEK 3.0 runs GRBL 1.1 on a DrawCore board. The pen hangs on a Z axis with Z0 up and about Z10 at full press. X grows to the right and Y towards you, so the origin is the top-left corner of the paper. These defaults follow the community UUNA TEK controller and the maker's G-code guide.
@@ -85,13 +86,23 @@ Masks and pins never reach the camera or the sheet: changing one lays the board 
 
 ## Preview views
 
-The toolbar's three lamp keys lay views over the preview (`components/stage.tsx`):
+The toolbar's four lamp keys lay views over the preview (`components/stage.tsx`); `app/use-views.ts` holds which are on:
 
 - **Image**: the picture at half strength where it lies: on the board in perspective (an affine map of its corners onto the board's, in sheet mm), or flat on the sheet without the board's edge.
 - **Squint**: the drawing blurred by 1.5 mm, to show its tone from a step away.
 - **Plan**: the board's blocks multiplied into the paper (`components/plan-layer.tsx`), from the plan the worker sends with each drawing (`PlanView`: the zone grid and where its corners land on the sheet), with a legend card listing each block, what it holds and its share of the board.
 
-The stats footer shows each pen's ink, lifts and time, what planning saved, the board (size, parts, pads, traces, vias), the likeness out of 100 and how long the drawing took.
+- **Rehearse**: the plot played on the sheet, or a running one followed (`components/rehearsal.tsx`, below).
+
+The stats footer shows each pen's ink, lifts and time, what planning saved, the board (size, parts, pads, traces, vias), the likeness out of 100 and how long the drawing took. Choosing a pen's name there shows that pen alone (`solo`): the preview hides the other pens' layers, and a rehearsal plays only that pen.
+
+## Rehearsal
+
+`src/rehearsal.ts` lays a plot out in time, with no DOM. `timeline()` takes each sheet's pen layers, read back from the finished SVG with `layersOf(panelSvg(…))` as the plot dialog reads them, and times every stroke with the estimate `measure()` uses: travel from the last stroke's end (or the sheet's origin) at twice the plot speed, `LIFT_SECONDS` for the lift, the stroke at the plot speed, and the way home at the end. So the rehearsal's clock and the footer's times agree. Sheets of a set run one after another, each from its own corner, offset to where it hangs on the wall. `moment()` turns a time into a `Cursor` (which run, which stroke, how much of it is drawn, where the pen is and where it set off from), and `timeAt()` turns a cursor back into a time.
+
+`components/rehearsal.tsx` draws it on three canvases over the paper, in the wall's sheet mm: travel, then ink, then the stroke in progress and the pen. The two lower canvases grow stroke by stroke as time moves forward; going back draws them again from the start. The canvases follow the paper's size at the device's pixel ratio, up to 8,192 px a side and 16 million pixels. The transport bar is portalled into a dock under the stage, so the frame loop re-renders the rehearsal alone, not the preview.
+
+To follow a running plot, `follow()` finds the stroke the pen is on. GRBL answers a line as soon as it is planned, so the pen runs some way behind the lines it has taken; among the strokes of the last 64 lines, the reported position (turned back into sheet mm by `fromMachine()`, the inverse of `machine()`) picks the stroke the pen is drawing, or, with the pen up, the stroke it is travelling to. Pens already plotted in the job are drawn whole.
 
 ## Optional drawing colours
 

@@ -57,7 +57,7 @@ See [docs/likeness.md](docs/likeness.md).
 3. Use **Image masks** to change a particular area. **Placement pins** let you request a part, connector, mounting hole or block at a spot on the picture. You can pin an exotic part individually or switch on its type in **Components** for automatic placement.
 4. Drop an SVG into **Board artwork** to place a logo or lettering in copper or silkscreen. The parts and traces leave room for it.
 5. Use **Image**, **Squint** and **Plan** in the toolbar to compare the drawing with the picture, see its tone from a step away and inspect its blocks.
-6. Finish the drawing in **Linework & light**, choose paper and margins in **Sheet layout**, then set the palette and nib width in **Pens**. Use **Download SVG** to save it or **Pen Plot** to draw it on a GRBL plotter.
+6. Finish the drawing in **Linework & light**, choose paper and margins in **Sheet layout**, then set the palette and nib width in **Pens**. Use **Rehearse** in the toolbar to play the plot on the sheet in plot order before you start it, and choose a pen in the stats to see it alone. Use **Download SVG** to save it or **Pen Plot** to draw it on a GRBL plotter; while a pen plots, Rehearse follows it on the sheet.
 
 Links carry the settings, masks, pins and seed, not the picture or the board art.
 

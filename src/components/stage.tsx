@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { DownloadIcon, Maximize2Icon, Minimize2Icon, PenToolIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
@@ -17,10 +17,17 @@ import { MaskEditor, type MaskEditing } from './mask-editor';
 import { PinLayer, type PinEditing } from './pin-layer';
 import { TitleEditor } from './title-editor';
 import { PinLens } from './pin-lens';
+import { Rehearsal } from './rehearsal';
 import { apply } from '../image-map';
 import { onEdge } from '../image-pins';
 
 export type Zoom = 'fit' | '0.5' | '1' | '2';
+
+/**
+ * The preview's views: the image laid over it, the drawing blurred to its tone, the plan the
+ * board was laid out on, and the plot played on the sheet.
+ */
+export type Views = { overlay: boolean; squint: boolean; plan: boolean; rehearse: boolean };
 
 const TEXT_BUTTON = 'rounded-sm text-[13px] text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50';
 
@@ -36,8 +43,8 @@ type ToolbarProps = {
   sheets: number;
   onDownload: () => void;
   onAbout: () => void;
-  /** The image laid over the preview, the preview blurred to show its tone, and the plan the board was laid out on. */
-  look?: { overlay: boolean; squint: boolean; plan: boolean; onOverlay: (on: boolean) => void; onSquint: (on: boolean) => void; onPlan: (on: boolean) => void };
+  /** The views laid over the preview, and turning one on or off. */
+  look?: { views: Views; onView: (view: keyof Views, on: boolean) => void };
 };
 
 export function Toolbar({ zoom, onZoom, full, onFull, status, canDownload, sheets, onDownload, onAbout, look }: ToolbarProps) {
@@ -69,14 +76,17 @@ export function Toolbar({ zoom, onZoom, full, onFull, status, canDownload, sheet
         </Button>
         {look && (
           <>
-            <ToggleKey pressed={look.overlay} onPressedChange={look.onOverlay} className="w-auto" title="Lay the image over the drawing, to see how they line up">
+            <ToggleKey pressed={look.views.overlay} onPressedChange={(on) => look.onView('overlay', on)} className="w-auto" title="Lay the image over the drawing, to see how they line up">
               Image
             </ToggleKey>
-            <ToggleKey pressed={look.squint} onPressedChange={look.onSquint} className="w-auto" title="Blur the drawing, to see the light and dark it makes from a step away">
+            <ToggleKey pressed={look.views.squint} onPressedChange={(on) => look.onView('squint', on)} className="w-auto" title="Blur the drawing, to see the light and dark it makes from a step away">
               Squint
             </ToggleKey>
-            <ToggleKey pressed={look.plan} onPressedChange={look.onPlan} className="w-auto" title="Colour the drawing by the blocks the board was laid out in, to see why it is populated as it is">
+            <ToggleKey pressed={look.views.plan} onPressedChange={(on) => look.onView('plan', on)} className="w-auto" title="Colour the drawing by the blocks the board was laid out in, to see why it is populated as it is">
               Plan
+            </ToggleKey>
+            <ToggleKey pressed={look.views.rehearse} onPressedChange={(on) => look.onView('rehearse', on)} className="w-auto" title="Play the plot on the sheet in plot order, pen by pen, before you start it; while a pen plots, follow it">
+              Rehearse
             </ToggleKey>
           </>
         )}
@@ -132,6 +142,12 @@ type PreviewProps = {
    * and the editors work in the 1× drawing's sheet mm and are laid over the first sheet through it.
    */
   firstView?: ViewMap | null;
+  /** Play the plot on the sheet, or follow a running one. */
+  rehearse?: boolean;
+  /** Show only this pen, counted from 0. */
+  solo?: number | null;
+  /** Nib width, mm, for the rehearsal. */
+  penWidth: number;
 };
 
 /** A 1× drawing's sheet mm onto a view's sheet: scaled by `k`, then moved by `dx`, `dy`. */
@@ -143,10 +159,12 @@ export type Overlay = { url: string; placed: Placed; rect: [number, number, numb
 /** How far Squint blurs, mm on the sheet: about what arm's length does to a pen line. */
 const SQUINT_MM = 1.5;
 
-export function Preview({ result, sheet, layout, zoom, pens, mono, status, overlay, squint = false, plan, masking, pinning, titlePosition, onTitleMove, firstView }: PreviewProps) {
+export function Preview({ result, sheet, layout, zoom, pens, mono, status, overlay, squint = false, plan, masking, pinning, titlePosition, onTitleMove, firstView, rehearse = false, solo = null, penWidth }: PreviewProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
   const ink = useRef<HTMLDivElement>(null);
+  // Where the rehearsal's transport bar goes, under the stage.
+  const [dock, setDock] = useState<HTMLDivElement | null>(null);
 
   const drawing = result?.svg;
   const several = panelCount(layout) > 1;
@@ -171,6 +189,8 @@ export function Preview({ result, sheet, layout, zoom, pens, mono, status, overl
     pens.forEach((c, i) => svg.querySelector<SVGGElement>(`#pen-${i + 1}`)?.setAttribute('stroke', c));
   }, [pens, mono, drawing]);
 
+  useSolo(ink, solo, drawing);
+
   useLayoutEffect(() => {
     const vp = viewport.current!;
     const layout = () => {
@@ -194,29 +214,48 @@ export function Preview({ result, sheet, layout, zoom, pens, mono, status, overl
   usePinPick(paper, ink, masking ? null : pinning, firstView);
 
   const working = status.state === 'working';
+  const rehearsing = rehearse && !!result;
   return (
-    <div className="relative min-h-0">
-      <div ref={viewport} className={cn('perforated absolute inset-0', zoom === 'fit' ? 'grid place-items-center overflow-hidden' : 'grid place-items-start overflow-auto p-6')}>
-        <div
-          ref={paper}
-          title={result && pinning && !masking ? 'Click to move the selected pin here' : undefined}
-          className={cn(
-            'sheet relative transition-opacity duration-300',
-            several ? 'overflow-visible' : cn('overflow-hidden', SHEET),
-            // Fade the old drawing only once the progress card shows, so quick redraws don't flicker.
-            working && 'opacity-55 delay-350',
-          )}
-        >
-          {several && <Sheets layout={layout} sheet={sheet} />}
-          <div ref={ink} className="relative size-full" style={squint ? { filter: `blur(calc(var(--mm) * ${SQUINT_MM}))` } : undefined} />
-          <Over result={result} sheet={sheet} layout={layout} overlay={overlay} plan={plan} masking={masking} pinning={pinning} titlePosition={titlePosition} onTitleMove={onTitleMove} firstView={firstView} />
+    <div className="flex min-h-0 flex-col">
+      <div className="relative min-h-0 flex-1">
+        <div ref={viewport} className={cn('perforated absolute inset-0', zoom === 'fit' ? 'grid place-items-center overflow-hidden' : 'grid place-items-start overflow-auto p-6')}>
+          <div
+            ref={paper}
+            title={result && pinning && !masking ? 'Click to move the selected pin here' : undefined}
+            className={cn(
+              'sheet relative transition-opacity duration-300',
+              several ? 'overflow-visible' : cn('overflow-hidden', SHEET),
+              // Fade the old drawing only once the progress card shows, so quick redraws don't flicker.
+              working && 'opacity-55 delay-350',
+            )}
+          >
+            {several && <Sheets layout={layout} sheet={sheet} />}
+            <div ref={ink} className="relative size-full" style={inkStyle(squint, rehearsing)} />
+            {rehearsing && <Rehearsal result={result} solo={solo} pens={pens} mono={mono} penWidth={penWidth} dock={dock} />}
+            <Over result={result} sheet={sheet} layout={layout} overlay={overlay} plan={plan} masking={masking} pinning={pinning} titlePosition={titlePosition} onTitleMove={onTitleMove} firstView={firstView} />
+          </div>
         </div>
+        {plan && <PlanLegend plan={plan} />}
+        {pinning && !masking && <PinLens key={pinning.selected} pinning={pinning} drawing={drawing} pens={pens} mono={mono} view={firstView} />}
+        <DrawingProgress status={status} />
       </div>
-      {plan && <PlanLegend plan={plan} />}
-      {pinning && !masking && <PinLens key={pinning.selected} pinning={pinning} drawing={drawing} pens={pens} mono={mono} view={firstView} />}
-      <DrawingProgress status={status} />
+      <div ref={setDock} />
     </div>
   );
+}
+
+/** Squint blurs the drawing; a rehearsal fades it to a ghost of what is still to come. */
+function inkStyle(squint: boolean, rehearsing: boolean): CSSProperties {
+  return { filter: squint ? `blur(calc(var(--mm) * ${SQUINT_MM}))` : undefined, opacity: rehearsing ? 0.14 : undefined };
+}
+
+/** A pen chosen in the stats footer shows alone. */
+function useSolo(ink: RefObject<HTMLDivElement | null>, solo: number | null, drawing: string | undefined) {
+  useEffect(() => {
+    ink.current!.querySelectorAll<SVGGElement>('g[id^="pen-"]').forEach((g) => {
+      g.style.display = solo === null || g.id === `pen-${solo + 1}` ? '' : 'none';
+    });
+  }, [ink, solo, drawing]);
 }
 
 /** A click on the drawing moves the pin being edited there; clicks on the editors themselves (`data-no-pick`) don't. */
@@ -334,7 +373,16 @@ function PlotButton({ disabled, onPlot }: { disabled: boolean; onPlot: () => voi
   );
 }
 
-export function Stats({ result, look, onPlot }: { result: RenderResult | null; look: string; onPlot: () => void }) {
+type StatsProps = {
+  result: RenderResult | null;
+  look: string;
+  onPlot: () => void;
+  /** The pen shown alone, and choosing one; choosing it again shows every pen. */
+  solo: number | null;
+  onSolo: (pen: number | null) => void;
+};
+
+export function Stats({ result, look, onPlot, solo, onSolo }: StatsProps) {
   const likeness = result?.likeness?.look === look ? result.likeness : undefined;
   const rows = result ? result.stats.pens.map((p, i) => ({ p, i })).filter(({ p }) => p.lifts > 0) : [];
   const total = result?.stats.seconds || 1;
@@ -368,14 +416,21 @@ export function Stats({ result, look, onPlot }: { result: RenderResult | null; l
           {rows.map(({ p, i }) => {
             const share = p.seconds / total;
             const color = result!.mono ? MONO_INK : p.color;
+            const alone = solo === i;
             return (
-              <tr key={i} className="border-b">
+              <tr key={i} className={cn('border-b transition-opacity', solo !== null && !alone && 'opacity-40')}>
                 <td className={td}>
-                  <span className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={alone}
+                    title={alone ? 'Show every pen' : 'Show only this pen'}
+                    onClick={() => onSolo(alone ? null : i)}
+                    className="-mx-1 flex items-center gap-2 rounded-sm px-1 text-left outline-none hover:underline hover:underline-offset-4 focus-visible:ring-3 focus-visible:ring-ring/50"
+                  >
                     <PenDot color={color} />
                     <span className="readout w-3 text-[11px] text-muted-foreground">{result!.mono ? '' : i + 1}</span>
                     {result!.mono ? 'Black' : p.name}
-                  </span>
+                  </button>
                 </td>
                 <td className={td} title={`${Math.round(share * 100)}% of plot time`}>
                   <span className="block h-1 rounded-r-full bg-muted">
@@ -456,7 +511,7 @@ export function Stats({ result, look, onPlot }: { result: RenderResult | null; l
       </dl>
       <div className="col-span-full flex items-end justify-between gap-4">
         <p className="m-0 text-[11.5px] text-muted-foreground">
-          {result && `Times are estimates at ${result.speed} mm/s drawing, twice that for pen-up moves, plus 0.3 s per pen lift. Plot the pens top to bottom.`}
+          {result && `Times are estimates at ${result.speed} mm/s drawing, twice that for pen-up moves, plus 0.3 s per pen lift. Plot the pens top to bottom; choose one to see it alone.`}
         </p>
         <PlotButton disabled={!result} onPlot={onPlot} />
       </div>

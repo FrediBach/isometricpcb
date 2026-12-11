@@ -35,7 +35,7 @@ node lab/view.mjs test/out/<case>.svg   # paint a finished SVG to PNG
 - `src/image-read.ts`, `image-fit.ts`, `image-tone.ts`, `image-hatching.ts`, `image-space.ts`: reading the picture, placing it, OKLab and likeness, tone-driven hatch spacing, preserved blank space.
 - `src/image-map.ts`: affine maps between picture pixels, sheet mm and board mm. `src/image-masks.ts`, `image-tint.ts`, `image-pins.ts`: masks and their field of local settings, tinting, pins. Read settings a mask can change through the field (`masks.board?.at(key, x, y)`), not straight from `set`.
 - `src/lod.ts`: level-of-detail rules, one per kind of thing.
-- `src/plot.ts`, `src/panels.ts`: stroke planning, SVG, sets of sheets. `src/gcode.ts`, `src/app/grbl.ts`, `src/components/plot-dialog.tsx`: pen plotting.
+- `src/plot.ts`, `src/panels.ts`: stroke planning, SVG, sets of sheets. `src/gcode.ts`, `src/app/grbl.ts`, `src/components/plot-dialog.tsx`: pen plotting. `src/rehearsal.ts`, `src/components/rehearsal.tsx`: the plot played on the sheet, and a running plot followed (`src/app/plot-live.ts`).
 - `test/`: Vitest. `unit/` for pure logic and the board rules, `render/` draws the cases against `golden/`. See [docs/testing.md](docs/testing.md).
 - UI: `src/App.tsx`, `src/app/` (model, renderer, picture store), `src/components/`. Visual rules are in [DESIGN.md](DESIGN.md).
 

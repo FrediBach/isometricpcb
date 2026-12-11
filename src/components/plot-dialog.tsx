@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CheckIcon, DownloadIcon, PauseIcon, PlayIcon, ScanIcon, SquareIcon, UnplugIcon, UsbIcon } from 'lucide-react';
+import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CheckIcon, DownloadIcon, EyeIcon, PauseIcon, PlayIcon, ScanIcon, SquareIcon, UnplugIcon, UsbIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
@@ -51,6 +51,8 @@ type PlotDialogProps = {
   result: RenderResult | null;
   place: string;
   seed: number;
+  /** Close the dialog and follow the running pen on the sheet. */
+  onFollow: () => void;
 };
 
 /**
@@ -58,7 +60,7 @@ type PlotDialogProps = {
  * Web Serial, pen by pen with a prompt to swap pens, or as a G-code file for a sender.
  * It stays mounted while closed, so a plot carries on and the connection is kept.
  */
-export function PlotDialog({ open, onOpenChange, result, place, seed }: PlotDialogProps) {
+export function PlotDialog({ open, onOpenChange, result, place, seed, onFollow }: PlotDialogProps) {
   const [mode, setMode] = useState<'usb' | 'file'>(hasSerial() ? 'usb' : 'file');
   const [setup, setSetupState] = useState(loadSetup);
   const feed = (result?.speed ?? 40) * 60;
@@ -91,7 +93,7 @@ export function PlotDialog({ open, onOpenChange, result, place, seed }: PlotDial
       <>
         <ConnectStep plotter={plotter} />
         <OriginStep plotter={plotter} job={shown} setup={setup} onSetup={setSetup} />
-        <PlotStep plotter={plotter} job={shown} fresh={fresh} result={result} />
+        <PlotStep plotter={plotter} job={shown} fresh={fresh} result={result} onFollow={onFollow} />
       </>
     );
 
@@ -143,7 +145,7 @@ function useSheetJob(result: RenderResult | null) {
   const fresh = useMemo<Job | null>(() => {
     if (!result) return null;
     const svg = panelSvg(result.svg, result.layout, panel);
-    return { svg, sheet: result.layout.sheet, layers: layersOf(svg) };
+    return { svg, sheet: result.layout.sheet, panel, layers: layersOf(svg) };
   }, [result, panel]);
   if (!result || sheets === 1) return { fresh, panel, setPanel, sheets, label: '', suffix: '' };
   const named = panelLabel(result.layout, panel);
@@ -347,9 +349,9 @@ function JogKey({ label, disabled, onClick, children }: { label: string; disable
   );
 }
 
-type PlotStepProps = { plotter: Plotter; job: Job; fresh: Job | null; result: RenderResult | null };
+type PlotStepProps = { plotter: Plotter; job: Job; fresh: Job | null; result: RenderResult | null; onFollow: () => void };
 
-function PlotStep({ plotter: p, job, fresh, result }: PlotStepProps) {
+function PlotStep({ plotter: p, job, fresh, result, onFollow }: PlotStepProps) {
   const ready = p.connected && p.origin && !p.running && p.phase !== 'busy';
   const next = job.layers.findIndex((_, i) => !p.plotted[i]);
   const stale = !!p.job && !!fresh && p.job.svg !== fresh.svg;
@@ -365,7 +367,7 @@ function PlotStep({ plotter: p, job, fresh, result }: PlotStepProps) {
         </div>
       )}
       {p.running && p.active >= 0 ? (
-        <Running plotter={p} layer={job.layers[p.active]} color={ink(job.layers[p.active])} />
+        <Running plotter={p} layer={job.layers[p.active]} color={ink(job.layers[p.active])} onFollow={onFollow} />
       ) : (
         next >= 0 && <PenPrompt layer={job.layers[next]} index={next} count={job.layers.length} color={ink(job.layers[next])} />
       )}
@@ -415,7 +417,7 @@ function PlotActions({ plotter: p, next, ready, onPlot }: { plotter: Plotter; ne
   );
 }
 
-function Running({ plotter: p, layer, color }: { plotter: Plotter; layer: PenLayer; color: string }) {
+function Running({ plotter: p, layer, color, onFollow }: { plotter: Plotter; layer: PenLayer; color: string; onFollow: () => void }) {
   const state = p.phase === 'stopping' ? 'Stopping' : p.phase === 'paused' ? 'Paused' : 'Plotting';
   return (
     <div className="mb-3 rounded-md border border-input bg-card px-3 py-2.5">
@@ -424,7 +426,13 @@ function Running({ plotter: p, layer, color }: { plotter: Plotter; layer: PenLay
           <PenDot color={color} />
           {state} pen {p.active + 1}, {layer.label}
         </span>
-        <span className="readout text-[11px] text-muted-foreground">{Math.floor(p.progress * 100)}%</span>
+        <span className="flex items-center gap-3">
+          <Button variant="ghost" size="xs" onClick={onFollow} title="Close this dialog and watch the pen on the sheet">
+            <EyeIcon data-icon="inline-start" />
+            Follow on the sheet
+          </Button>
+          <span className="readout text-[11px] text-muted-foreground">{Math.floor(p.progress * 100)}%</span>
+        </span>
       </div>
       <span className="mt-2 block h-1 rounded-full bg-muted">
         <span className="block h-full rounded-full bg-signal transition-[width]" style={{ width: `${p.progress * 100}%` }} />

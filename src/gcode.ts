@@ -75,6 +75,16 @@ export function machine(sheet: [number, number], setup: PlotterSetup): (x: numbe
   };
 }
 
+/** The inverse of `machine()`: machine mm back to sheet mm (y down), to show where the pen is. */
+export function fromMachine(sheet: [number, number], setup: PlotterSetup): (X: number, Y: number) => [number, number] {
+  const h = sheet[1];
+  const bh = bedSize(sheet, setup)[1];
+  return (X, Y) => {
+    const y = setup.corner === 'bottom-left' ? bh - Y : Y;
+    return setup.turn ? [y, h - X] : [X, y];
+  };
+}
+
 /** Ramer–Douglas–Peucker on a flat polyline, keeping its ends. */
 function simplify(l: number[], eps: number): number[] {
   const n = l.length / 2;
@@ -127,8 +137,9 @@ export const penDown = (setup: PlotterSetup) => `G1 Z${f(setup.penDown)} F${Z_FE
 /**
  * One pen's strokes as G-code moves, without header or pauses. Travel is rapid (G0),
  * which GRBL caps at the machine's own top speed ($110/$111), and drawing runs at `feed` mm/min.
+ * When `starts` is given, it is filled with the index of each stroke's first line.
  */
-export function layerCode(layer: PenLayer, sheet: [number, number], setup: PlotterSetup, feed: number): string[] {
+export function layerCode(layer: PenLayer, sheet: [number, number], setup: PlotterSetup, feed: number, starts?: number[]): string[] {
   const to = machine(sheet, setup);
   const out: string[] = [];
   const up = penUp(setup);
@@ -136,6 +147,7 @@ export function layerCode(layer: PenLayer, sheet: [number, number], setup: Plott
   for (const raw of layer.lines) {
     const l = simplify(raw, SIMPLIFY);
     const [x0, y0] = to(l[0], l[1]);
+    starts?.push(out.length);
     out.push(`G0 X${f(x0)} Y${f(y0)}`, down);
     for (let i = 2; i < l.length; i += 2) {
       const [x, y] = to(l[i], l[i + 1]);

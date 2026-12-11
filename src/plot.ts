@@ -12,7 +12,8 @@ export type PlotStats = {
 };
 
 const JOIN_TOL = 0.03;
-const LIFT_SECONDS = 0.3;
+/** Time a pen lift costs in the estimates, s: the drop and the lift together. */
+export const LIFT_SECONDS = 0.3;
 
 /** Arc length of a polyline in its own coordinate space. */
 export function polylineLength(l: number[]): number {

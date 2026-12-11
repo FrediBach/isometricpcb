@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Grbl, Stopped, type MachineStatus } from './grbl';
 import { setPlotActivity } from './plot-activity';
+import { setPlotLive } from './plot-live';
 import { num } from './model';
 import { layerCode, park, penUp, preamble, type PenLayer, type PlotterSetup } from '../gcode';
 
-/** The drawing as it was when plotting began, so a redraw midway can't mix two drawings. */
-export type Job = { svg: string; sheet: [number, number]; layers: PenLayer[] };
+/** The drawing as it was when plotting began, so a redraw midway can't mix two drawings; `panel` is which sheet of a set it is. */
+export type Job = { svg: string; sheet: [number, number]; panel: number; layers: PenLayer[] };
 export type Phase = 'off' | 'connecting' | 'ready' | 'busy' | 'plotting' | 'paused' | 'stopping';
 export type Note = { text: string; error?: boolean };
 
@@ -22,12 +23,20 @@ export function usePlotter(setup: PlotterSetup, feed: number) {
   const [job, setJob] = useState<Job | null>(null);
   const [plotted, setPlotted] = useState<boolean[]>([]);
   const [active, setActive] = useState(-1);
-  const [progress, setProgress] = useState(0);
+  // The pen's stream: each stroke's first line, how many lines GRBL has taken, and how many there are.
+  const [stream, setStream] = useState<{ starts: number[]; taken: number; total: number } | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const grbl = useRef<Grbl | null>(null);
   const abort = useRef<AbortController | null>(null);
 
   const running = phase === 'plotting' || phase === 'paused' || phase === 'stopping';
+  const progress = stream ? stream.taken / stream.total : 0;
+
+  // The rehearsal layer follows a running pen on the sheet.
+  useEffect(() => {
+    setPlotLive(job && active >= 0 && stream ? { job, active, plotted, starts: stream.starts, taken: stream.taken, pos: machine.pos, setup, speed: feed / 60 } : null);
+  }, [job, active, plotted, stream, machine, setup, feed]);
+  useEffect(() => () => setPlotLive(null), []);
 
   // Leaving the page mid-plot would cut the stream; ask first.
   useEffect(() => {
@@ -110,11 +119,14 @@ export function usePlotter(setup: PlotterSetup, feed: number) {
       setPlotted(done);
     }
     const layer = j.layers[i];
-    const lines = [...preamble(setup), ...layerCode(layer, j.sheet, setup, feed), ...park(setup)];
+    const head = preamble(setup);
+    const starts: number[] = [];
+    const lines = [...head, ...layerCode(layer, j.sheet, setup, feed, starts), ...park(setup)];
+    for (let k = 0; k < starts.length; k++) starts[k] += head.length;
     const ctrl = new AbortController();
     abort.current = ctrl;
     setActive(i);
-    setProgress(0);
+    setStream({ starts, taken: 0, total: lines.length });
     setPhase('plotting');
     setPlotActivity(`Plotting ${layer.label}`);
     setNote(null);
@@ -123,7 +135,7 @@ export function usePlotter(setup: PlotterSetup, feed: number) {
       const now = performance.now();
       if (now - shownAt < 150 && n < lines.length) return;
       shownAt = now;
-      setProgress(n / lines.length);
+      setStream({ starts, taken: n, total: lines.length });
     };
     try {
       await g.stream(lines, tick, ctrl.signal);

@@ -14,6 +14,7 @@ import { BoardViewSection, ComponentsSection, CopperSection, LineworkSection } f
 import { SettingsActions } from './components/settings-actions';
 import { SettingsGroup } from './components/fields';
 import { Preview, Stats, Toolbar, type Overlay, type Zoom } from './components/stage';
+import { useViews } from './app/use-views';
 import { TitleBlock } from './components/title-block';
 import { fitImage } from './image-fit';
 import { boardAspect, boardSize } from './board';
@@ -64,13 +65,9 @@ export function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [plotOpen, setPlotOpen] = useState(false);
   const [plotSeen, setPlotSeen] = useState(false);
-  // The preview's views: the image laid over it, the drawing blurred to its tone, and the board's plan.
-  const [overlay, setOverlay] = useState(false);
-  const [squint, setSquint] = useState(false);
-  const [planned, setPlanned] = useState(false);
+  const { views, setView, solo, setSolo } = useViews();
   // Bumped by a reset, so sections that keep their own drafts and undo history start afresh.
   const [resets, setResets] = useState(0);
-
 
   const [history] = useState(() => new SettingsHistory());
   const [locks, setLocks] = useState(loadLocks);
@@ -186,6 +183,12 @@ export function App() {
   function openPlot(): void {
     setPlotSeen(true);
     setPlotOpen(true);
+  }
+
+  /** Close the plot dialog and follow the running pen on the sheet. */
+  function followPlot(): void {
+    setPlotOpen(false);
+    setView('rehearse', true);
   }
 
   /** Every setting back to its default, keeping the image. */
@@ -316,7 +319,7 @@ export function App() {
           sheets={result ? panelCount(result.layout) : 1}
           onDownload={() => void download()}
           onAbout={() => setAboutOpen(true)}
-          look={{ overlay, squint, plan: planned, onOverlay: setOverlay, onSquint: setSquint, onPlan: setPlanned }}
+          look={{ views, onView: setView }}
         />
         <Preview
           result={result}
@@ -326,22 +329,23 @@ export function App() {
           pens={set.pens}
           mono={set.mono}
           status={status}
-          overlay={overlay ? imageOverlay : null}
-          squint={squint}
-          plan={planned && result ? result.plan : null}
+          overlay={views.overlay ? imageOverlay : null}
+          squint={views.squint}
+          plan={views.plan && result ? result.plan : null}
           masking={editing.masking}
           pinning={editing.pinning}
           titlePosition={editing.movingTitle ? [set.titleX, set.titleY] : undefined}
           onTitleMove={moveTitle}
           firstView={firstView}
+          rehearse={views.rehearse} solo={solo} penWidth={set.penWidth}
         />
-        {!full && <Stats result={result} look={scoreLook(set)} onPlot={openPlot} />}
+        {!full && <Stats result={result} look={scoreLook(set)} onPlot={openPlot} solo={solo} onSolo={setSolo} />}
       </Workspace>
 
       <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
       {plotSeen && (
         <Suspense fallback={null}>
-          <PlotDialog open={plotOpen} onOpenChange={setPlotOpen} result={result} place={boardName(set)} seed={set.seed} />
+          <PlotDialog open={plotOpen} onOpenChange={setPlotOpen} result={result} place={boardName(set)} seed={set.seed} onFollow={followPlot} />
         </Suspense>
       )}
     </>
