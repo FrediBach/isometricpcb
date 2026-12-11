@@ -25,7 +25,7 @@ App.tsx ── settings ──► Renderer ── Job ──► boardScene()   r
 1. **Board size** (`boardSize()` in `src/board.ts`): with its edge in view, the largest board of the picture's proportions (clamped to 0.5–2.2) whose projection, thickness and headroom for tall parts fit the drawing area; without, a board running past every edge.
 2. **Reading** (`readImage()` in `src/image-read.ts`): the picture laid on the board in perspective (`onBoard()`), or flat on the sheet when the board runs past it, sampled into a target on a 0.5 mm sheet grid.
 3. **Zoning** (`planBoard()` in `src/zones.ts`): a grid of cells over the board, each with a zone and a fill.
-4. **Placement** (`place()` in `src/place.ts`).
+4. **Placement** (`place()` in `src/place.ts`). Above 400% local Routing, the classic layout checks for dark strokes still short of terminals after ordinary placement. It fits complete resistor–capacitor channels there with the recipe fitter. Masked component height participates in the layout cache because it changes where the projected bodies fit.
 5. **Routing** (`route()` in `src/route.ts`).
 6. **Silkscreen** (`silkscreen()` in `src/silk.ts`) places the outlines and designators and records bare ground for the board’s name. During rendering, `boardTitle()` fits the name and revision where both can be seen.
 7. **Tuning** (`src/tune.ts`): three passes of drawing the board, measuring its tone, and moving each cell's pour towards the picture.

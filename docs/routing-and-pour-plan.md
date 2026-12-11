@@ -43,7 +43,7 @@ The existing `/?circuits=1` preview demonstrates another part of the solution. I
 
 1. **Pin selection and trial vias — implemented.** Long connections use reachable facing pins and can cross their own courtyard margins. Failed trial vias release both layers. The draw lab’s `--routing-report` records long attempts, completed links, rejected exit checks and the pad pairs later passes joined. [Router](../src/route.ts) · [Blocked-pin regression](../test/unit/route-long-links.test.ts) · [Via regression](../test/unit/route-vias.test.ts) · [Lab report](testing.md#labs)
 2. **Route through underused strips with existing endpoints — implemented for signal pins.** After required motifs, rank nearby pairs of facing pin banks by image direction, tone and open width in nominal pour. Try up to 12 strips and up to three ordered signal lanes per strip. Each successful lane must stay on top, connect real pads and follow dark source tone for at least 70% of its length. The discount applies only to this strip during its search. Local Routing and Contours, reserved paper, artwork and explicit ground blocks all participate. Longer capacitor-to-capacitor trials on the logo exceeded the ordinary 14 mm rail reach and had no established common supply, so those strips still need different endpoints. [Router](../src/route.ts) · [Corridor regressions](../test/unit/route-corridors.test.ts)
-3. **Supply endpoints only where they are missing.** Record whether a candidate lacked terminals or failed to route between usable ones. On lettering strokes with room for a circuit but too few pins, try one small existing assembly from the preview during placement. Reserve its pads and required connections together before ordinary placement fills the space. Fit its projected height and keep the A and R openings clear. Leave a continuous plane or quiet board where no plausible group fits. [Connected assemblies](../src/circuits.ts) · [Recipes](../src/recipes.ts) · [Placement](../src/place.ts)
+3. **Supply endpoints only where they are missing — implemented for resistor–capacitor channels.** After ordinary placement, look for a dark stroke through pour with lighter ground on both sides and too few signal terminals. Try the preview’s resistor–capacitor recipes there, reserving the pads and the top-side runs together before routing. Check the projected height of each package, the width of the copper, the pen spacing and local settings. Waiting until ordinary parts have sites lets the placer judge the shortage against real components. The corridor report distinguishes missing facing pins from an unsuccessful search between two usable pins. [Connected assemblies](../src/circuits.ts) · [Placement](../src/place.ts) · [Regression tests](../test/unit/place-strips.test.ts)
 4. **Finish the plane around successful routes — wider clearance implemented.** The pour keeps one and a half times the ordinary trace clearance around each completed corridor lane, including during tuning. If hatch still overwhelms a successful bundle, test a local finishing-density limit in the strip it actually uses. Keep genuine plane areas available for tone and omit optional stitching from the reserved signal corridor. Derive the corridor from the layout so showing the pour or recolouring pens never moves a part or a track. Check emitted hatch and outline lengths separately because image-detail modulation happens after cell-level budgeting. [Pour finishing](../src/scene.ts) · [Plane weights](../src/pour.ts) · [Clearance geometry](../src/render.ts)
 
 ### Results of the first step
@@ -91,6 +91,28 @@ To reproduce the close-ups, run these commands at the baseline and again with th
 ```sh
 npm run draw -- --images logo --set pour=true --routing-report --name diagonal --closeups '163,157,52'
 npm run draw -- --images typographic-art --set pour=true --routing-report --name lettering --closeups '257,120,168'
+```
+
+### Results with resistor–capacitor channels
+
+On the seed-1 A, three resistors at the foot of the left leg now have separate top-side tracks to three capacitors farther up the stroke. The tracks reach 52 of the leg’s 141 previously hatch-only tiles. Within that leg, visible trace rises from 11.6 to 474.6 mm and plane ink falls from 4,433 to 2,692 mm (39.3%). Seed 2 has two channels in the right leg. They reach 10 of its 92 previously hatch-only tiles and reduce its plane ink by 10.2%. Seed 3 fits banks in R and T. Its A still relies on hatch.
+
+| Typographic Art seed | New tracks in A | Previously hatch-only tiles reached, whole A | Plane ink, whole A | Visible trace ink, whole A |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 3 | 52 / 327 | 11.01 → 9.28 m | 146 → 609 mm |
+| 2 | 2 | 19 / 260 | 9.63 → 8.81 m | 519 → 737 mm |
+| 3 | 0 | 0 / 234 | 8.62 → 8.62 m | 448 → 448 mm |
+
+These comparisons use the same dark source pixels in the A and the same 5 mm baseline tiles at revision `cc99c10`. Only the visible copper of the newly reserved pad pairs counts towards tiles reached. Plane ink includes the outline and hatch. The median whole-letter reduction is 8.5%. No new package or required track enters the white openings of A or R in these three seeds. Keeping the new package centres two grid pitches clear of existing pads also gives nearby supply tracks space to keep their route.
+
+Across the four fixtures at three seeds in the app and reference profiles, there were 29 new pad-to-pad connections. In the app profile the logo gained three single-channel stages per seed. The astronaut and wallpaper gained none. On the lettering, likeness with pour visible fell by 2.8–4.1 points out of 100, and likeness with pour hidden rose by 1.6–2.4 points. Estimated plotting time rose by at most 2.1% and pen lifts by at most 7.7%. The close-ups, plans and squints were checked on screen. Physical pen spread remains unmeasured.
+
+Dense wallpaper layout took a median 2.24 s in the app profile against 2.49 s before, and 2.17 s in the reference profile against 2.18 s before. These are two alternating before-and-after runs at each seed after warm-up. The seed-1 lettering close-up already separates the three tracks at the current pour clearance, so this stage uses the existing finishing density.
+
+To see the same seed-1 crop with and without pour, run this command at `cc99c10` and again with the changes, using a different run name. The current run’s connection list includes the three A pairs R4.2–C4.1, R5.2–C5.1 and R6.2–C6.1.
+
+```sh
+npm run draw -- --images typographic-art --set seed=1,pour=true --routing-report --name letter-channels --closeups '94,140,220;54,168,124'
 ```
 
 ## How to decide whether to ship

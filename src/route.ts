@@ -52,7 +52,13 @@ export type RoutingReport = {
   /** The draw lab counts pin probes and searches, and marks the long links' slice of the completed pairs. */
   longLinks?: { blockedExitChecks: number; attempted: number; start: number; end: number };
   /** The image-guided strip searches and their completed pad pairs, for the draw lab. */
-  corridors?: { candidates: number; attempted: number; start: number; end: number };
+  corridors?: {
+    candidates: number; attempted: number; start: number; end: number;
+    /** Component pairs that had no reachable facing signal pins. */
+    withoutPins: [number, number][];
+    /** Pad pairs for which the top-side search found no acceptable route. */
+    failedPairs: [number, number][];
+  };
 };
 export type Routed = { traces: Trace[]; vias: Via[]; routingReport?: RoutingReport };
 
@@ -430,9 +436,12 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
   const traces: Trace[] = [];
   const vias: Via[] = [];
   const diagnostics = reportLinks ? { blockedExitChecks: 0, attempted: 0, start: 0, end: 0 } : undefined;
-  const corridors = reportLinks ? { candidates: 0, attempted: 0, start: 0, end: 0 } : undefined;
+  const corridors: RoutingReport['corridors'] = reportLinks ? { candidates: 0, attempted: 0, start: 0, end: 0, withoutPins: [], failedPairs: [] } : undefined;
   const routingReport: RoutingReport | undefined = keepClear || diagnostics ? { completed: [], unresolved: [], longLinks: diagnostics, corridors } : undefined;
   const amount = Math.min(4, set.routing);
+  // Spare terminals on a narrow image stroke serve nearby parts, like other passive inputs.
+  const passiveReach = 7;
+  const stripPorts = new Set(assemblies.filter(g => g.onStrip).flatMap(g => g.ports));
   // Masks can set Routing for parts of the board: it decides what is wired there, and the buses.
   const local = masks?.varies('routing') ? masks : undefined;
   const amountAt = (x: number, y: number) => (local ? Math.min(4, local.at('routing', x, y)) : amount);
@@ -713,12 +722,13 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
    */
   const connect = (a: number, b: number, width = sig, budget = Infinity, outer = false, detour = Infinity, full = false, acceptTop?: (pts: number[]) => boolean): boolean => {
     const A = pads[a], Bp = pads[b];
+    const straight = Math.hypot(A.x - Bp.x, A.y - Bp.y);
+    if ((stripPorts.has(a) || stripPorts.has(b)) && (A.role !== Bp.role || straight >= passiveReach)) return false;
     const net = grid.root(A.net), to = grid.root(Bp.net);
     if (net === to) return true;
     const start = outer || ways[a] ? outerCell(a) : padCells[a][0];
     if (start === undefined) return false;
     const r = clearance(width, p), n = neck(r);
-    const straight = Math.hypot(A.x - Bp.x, A.y - Bp.y);
     let path = grid.search(start, exitOf(a), net, to, [Bp.x, Bp.y], r, reachOf(straight), budget, n, n, escapeOf(a), spreadOf(a));
     // Barred, or far round: a two-layer board goes under what is in the way, through a pair of vias.
     const plain = path ? pathLength(path) : Infinity;
@@ -1369,7 +1379,10 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     };
     const pa = facingPins(A, Bp, ux, uy), pb = facingPins(Bp, A, -ux, -uy);
     const n = Math.min(pa.length, pb.length, want);
-    if (n < 1) return 0;
+    if (n < 1) {
+      if (acceptTop && want > 0) corridors?.withoutPins.push([a, b]);
+      return 0;
+    }
     // From the middle of each row.
     const pick = (sorted: number[]) => {
       const start = Math.max(0, Math.floor((sorted.length - n) / 2));
@@ -1396,6 +1409,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       unwall(lb[k], held);
       if (acceptTop && corridors) corridors.attempted++;
       if (connect(la[k], lb[k], sig, acceptTop ? 4000 : Infinity, true, acceptTop ? 1.5 : 2, false, acceptTop)) made++;
+      else if (acceptTop) corridors?.failedPairs.push([la[k], lb[k]]);
       rewall(held);
       if (traces.length > before) lines.push(before);
     }
@@ -1677,7 +1691,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       pads.forEach((pad, k) => {
         if (pad.part === pi || pad.role !== 'sig' || (pad.out && pad.out[0] * ux + pad.out[1] * uy > 0.3) || (isChip(parts[pad.part]) && (!pad.out || !kin(pi, pad.part)))) return;
         const da = A(k) - edgeA, q = Q(k);
-        if (da < 4 || da > 40) return;
+        if (da < 4 || da > 40 || (da >= passiveReach && stripPorts.has(k))) return;
         const dq = q < q0 ? q0 - q : q > q1 ? q - q1 : 0;
         if (dq > da * 1.2 + 1 || !joins(k)) return;
         cands.push(k);
@@ -1910,7 +1924,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     if (motif[pi] || isChip(part) || part.pads.length < 2 || part.kind === 'tp' || !keep(6203, pi, 0.8, part.x, part.y)) return;
     const [a, b] = part.pads;
     if (!used[a]) {
-      let best = -1, bd = 7;
+      let best = -1, bd = passiveReach;
       for (const q of parts) {
         if (!isChip(q)) continue;
         for (const k of q.pads) {

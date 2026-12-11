@@ -54,4 +54,4 @@ The calibrated tone is what a block lays down on average; where it stands, besid
 - `<image>-plan.png`, the picture's tone beside the board's plan (zones coloured as in the app's Plan view, deeper for fuller),
 - `<image>-squint.png`, the picture's tone beside the drawing's, both blurred to 3 mm,
 
-The lab repeats the render with `-no-pour` and `-structure` suffixes on the same layout. Each view has a JSON file with absolute plot costs, likeness, layout time, render time and ink by feature. The circuit-art option also exports a connection list with reference designators and terminal numbers. [Review commands](circuit-art-review.md)
+The lab repeats the render with `-no-pour` and `-structure` suffixes on the same layout. Each view has a JSON file with absolute plot costs, likeness, layout time, render time and ink by feature. Either `--routing-report` or `--circuits` also exports the placed assemblies and their connections by reference designator and terminal number. [Review commands](circuit-art-review.md)

@@ -97,7 +97,7 @@ export function boardScene(pic: Picture, set: Settings, note: (text: string) => 
     return { id: p.id, zone: ZONES.indexOf(PIN_KINDS[p.kind].zone!), x, y };
   });
   const routing = masks.board?.peak('routing') ?? set.routing;
-  const reserved = routing > 0 ? [mainValue(set, 'imageHighlight'), masksKey(set.imageMasks, ['imageHighlight'])] : null;
+  const reserved = routing > 0 ? [mainValue(set, 'imageHighlight'), masksKey(set.imageMasks, !circuits && routing > 4 ? ['imageHighlight', 'heightScale'] : ['imageHighlight'])] : null;
   const laidArt = boardArt(set, map, size, art);
   const layoutKey = keyOf(pic, keySet, LAYOUT) + JSON.stringify([circuits, reserved, laidArt ? ART_KEYS.map((k) => set[k]) : null, reportLinks]) + masksKey(set.imageMasks, [...READ_KEYS, ...LAYOUT_KEYS], true) + tint + pinsKey(set.imagePins);
   if (laid?.key !== layoutKey) {
@@ -200,13 +200,14 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
     return drawnTone(drawing.pens, target, quiet);
   };
   const populate = (): Board => {
-    const placed = place(hw, hh, plan, set, set.boardEdge, circuits ? { cam, flow, target, measure } : undefined, field, steer.pins, outcomes, art?.keep);
-    reseed(placed.parts, steer.pins, outcomes);
     // Use the same projected paper and pen footprint as the final render, including local cutoffs.
     const cutoff = steer.cutoffs ?? (set.imagePreserveSpace ? set.imageHighlight : null);
     const routing = field?.peak('routing') ?? set.routing;
     const space = cutoff !== null && routing > 0 ? new ImageSpace(target, cutoff, set.penWidth) : undefined;
     const paperClear = space && ((x: number, y: number) => !space.keeps(cam.sx(x, y), cam.sy(x, y, 0)));
+    const guidance = circuits ? { cam, flow, target, measure } : routing > 4 ? { cam, flow, target, strips: true, paperClear } : undefined;
+    const placed = place(hw, hh, plan, set, set.boardEdge, guidance, field, steer.pins, outcomes, art?.keep);
+    reseed(placed.parts, steer.pins, outcomes);
     const keepClear = circuits
       ? (x: number, y: number) => (toneAt(target, cam.sx(x, y), cam.sy(x, y, 0)) ?? 1) > 0.96
       : set.era > 0 && set.imagePreserveSpace && routing > 1 ? paperClear : undefined;

@@ -11,10 +11,10 @@ import { fixturePicture } from '../support/pictures';
 import { cross } from '../support/segments';
 
 type Barrier = 'none' | 'requested ground' | 'local routing off' | 'art' | 'reserved paper' | 'transparent gap' | 'bright image gap';
-type StripSettings = { routing?: number; flowStrength?: number; local?: ImageMask['values'] };
+type StripSettings = { routing?: number; flowStrength?: number; local?: ImageMask['values']; signalPins?: boolean };
 
 // The two chips face each other across a dark horizontal strip, with light board above and below.
-function strip(barrier: Barrier = 'none', { routing = 12, flowStrength = 1, local }: StripSettings = {}) {
+function strip(barrier: Barrier = 'none', { routing = 12, flowStrength = 1, local, signalPins = true }: StripSettings = {}) {
   const W = 24, H = 12, cell = 2.54;
   const hw = W * cell / 2, hh = H * cell / 2;
   const grid = { x0: -hw, y0: -hh, cell, W, H };
@@ -40,6 +40,10 @@ function strip(barrier: Barrier = 'none', { routing = 12, flowStrength = 1, loca
   const set = { ...REFERENCE_SETTINGS, routing, zoom: 3, contours: 1, buses: 1 };
   const parts: Part[] = [], pads: Pad[] = [];
   for (const x of [-15.24, 15.24]) addPart(parts, pads, { kind: 'gull', size: [...GULLS['SOIC-14']] }, x, 0, 1, set.seed, 1);
+  if (!signalPins) for (const pad of pads) {
+    const facing = parts[pad.part].x < 0 ? 1 : -1;
+    if (pad.out?.[0] === facing) pad.role = 'nc';
+  }
   const art = barrier === 'art' ? new ArtKeep([{ fill: null, rings: [], stroke: 'dark', width: 2, lines: [[0, -hh, 0, hh]] }], hw, hh, 0.5) : undefined;
   // This paper cut lies between routing grid centres near the right bank, beyond the middle where a strip is scored.
   const paper = barrier === 'reserved paper' ? (x: number) => Math.abs(x - 10.52) < 0.1 : undefined;
@@ -48,9 +52,19 @@ function strip(barrier: Barrier = 'none', { routing = 12, flowStrength = 1, loca
     { ...newMask('rect', [], 2 * hw, 2 * hh), pts: [0.5, 0.5, barrier === 'local routing off' ? 0.06 : 0.5, 0.5], feather: 0, values },
   ], set, grid, [1, 0, 0, 1, hw, hh], { w: 2 * hw, h: 2 * hh }) : undefined;
   const { traces, vias, routingReport } = route(hw, hh, parts, pads, [], plan, set, flow, [], undefined, masks, art, true, paper);
-  const { start, end, attempted } = routingReport!.corridors!;
-  return { traces, vias, pads, attempted, pairs: routingReport!.completed.slice(start, end) };
+  const { start, end, attempted, withoutPins, failedPairs } = routingReport!.corridors!;
+  return { traces, vias, pads, attempted, withoutPins, failedPairs, pairs: routingReport!.completed.slice(start, end) };
 }
+
+test('the report distinguishes missing pins from a failed top-side connection', () => {
+  const noPins = strip('none', { signalPins: false });
+  expect(noPins.withoutPins).toEqual([[0, 1]]);
+  expect(noPins.attempted).toBe(0);
+  const noPath = strip('reserved paper');
+  expect(noPath.withoutPins).toEqual([]);
+  expect(noPath.failedPairs.length).toBeGreaterThan(0);
+  expect(noPath.failedPairs).toHaveLength(noPath.attempted);
+});
 
 test('a dark strip carries connected signals from one facing pin bank to the other', () => {
   const board = strip();

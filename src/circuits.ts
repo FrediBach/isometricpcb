@@ -1,8 +1,10 @@
 /** Connected assemblies in their own board frame. Lengths are board millimetres. */
-import { axes, cellAt, type Part, type Plan, type Pad } from './board';
+import { axes, cellAt, POUR, type Part, type Plan, type Pad } from './board';
 import { footprint } from './footprints';
 import type { Target } from './image-read';
+import type { MaskField } from './image-masks';
 import type { Camera } from './camera';
+import type { ArtKeep } from './art';
 import type { Flow } from './route';
 import { straightRuns, strokePaths } from './strokes';
 import {
@@ -11,6 +13,8 @@ import {
   channelRecipes,
   bufferedBus,
   drivers,
+  rcStage,
+  rcChannels,
   crossing,
   bus,
   pitch,
@@ -31,7 +35,7 @@ type Rot = Part['rot'];
 type Box = [number, number, number, number];
 const turn = (rot: number) => (rot % 4) as Rot;
 
-/** Fit complete recipes and their routes before filling the rest of the board. */
+/** Fit complete recipes and reserve their routes together. */
 export function assemble(
   plan: Plan,
   cam: Camera,
@@ -44,20 +48,30 @@ export function assemble(
   parts: Part[],
   pads: Pad[],
   measure?: (groups: Assembly[]) => Float32Array,
-  rules?: PartRules
+  rules?: PartRules,
+  strips?: { masks?: MaskField; paperClear?: (x: number, y: number) => boolean; art?: ArtKeep }
 ): Assembly[] {
   const groups: Assembly[] = [];
   // The quarter turn that lays a part's length across the sheet, as the placer reads it.
   const across: 0 | 1 = Math.abs(cam.cb) >= Math.abs(cam.sb) ? 0 : 1;
-  const accepts = partMix(set);
+  const accepts = partMix(set, strips?.masks);
   const kept = partTypes(set.partsOff);
-  if (!set.routing) return groups;
+  if (strips ? (strips.masks?.peak('routing') ?? set.routing) <= 4 : !set.routing) return groups;
   const dark = (x: number, y: number) => {
+    if (strips) {
+      const c = cellAt(plan, x, y);
+      return c >= 0 && (plan.asked?.[c] ?? -1) < 0 &&
+        (strips.masks?.at('routing', x, y) ?? set.routing) > 4 && !strips.paperClear?.(x, y) && (flow.toneAt?.(x, y) ?? 1) < 0.68;
+    }
     const i = Math.floor((cam.sx(x, y) - target.x0) / target.cell),
       j = Math.floor((cam.sy(x, y, 0) - target.y0) / target.cell);
     const k = j * target.W + i;
     return i >= 0 && j >= 0 && i < target.W && j < target.H && target.weight[k] > 0.3 && target.tone[k] < 0.94;
   };
+  if (strips) {
+    placeOnStrips(plan, flow, parts, pads, fit, dark, set, cam);
+    return groups;
+  }
   // Distance to paper measures the width available on both flanks of a stroke.
   const { W, H, cell } = plan;
   const dist = new Float32Array(W * H);
@@ -122,6 +136,13 @@ export function assemble(
       const px = tx(s.x, s.y),
         py = ty(s.x, s.y),
         rr = turn(s.rot + rot);
+      if (strips) {
+        // Draw the whole bank's technology and density once, then check them at each component site.
+        const era = strips.masks?.at('era', px, py) ?? set.era;
+        const density = strips.masks?.at('density', px, py) ?? set.density;
+        if (era > hash(Math.round(x / pitch), Math.round(y / pitch), set.seed, 6743) ||
+            hash(Math.round(x / pitch), Math.round(y / pitch), set.seed, 6749) >= 0.5 + 0.5 * density) return false;
+      }
       if (kept && !kept(s.kind, s.size)) return false;
       // A recipe needs its own parts: one a rule turns away, by size, likelihood or turn, turns
       // the recipe away, and another of its turns is tried. Each is drawn once where the recipe would stand.
@@ -133,12 +154,25 @@ export function assemble(
       if (!free(px - cx, py - cy, px + cx, py + cy)) return false;
       if (boxes.some(([l, d, r, t]) => px + cx + 0.25 > l && px - cx - 0.25 < r && py + cy + 0.25 > d && py - cy - 0.25 < t)) return false;
       boxes.push([px - cx, py - cy, px + cx, py + cy]);
-      const shift = (f.h * set.heightScale * cam.ca) / cam.sa;
+      const scale = strips?.masks?.at('heightScale', px, py) ?? set.heightScale;
+      const shift = (f.h * scale * cam.ca) / cam.sa;
       // The footprint includes a clearance rim around the actual body and pads.
       const ix = Math.max(0, cx - 0.2),
         iy = Math.max(0, cy - 0.2);
       for (const z of [0, shift])
         for (const i of [-ix, 0, ix]) for (const j of [-iy, 0, iy]) if (!dark(px + i + z * cam.sb, py + j + z * cam.cb)) return false;
+      if (strips) {
+        // Scan the swept footprint, including raised bodies projected over a stroke's edge.
+        const step = Math.min(0.4, target.cell / cam.s);
+        const dx = shift * cam.sb, dy = shift * cam.cb;
+        const l = px - ix + Math.min(dx, 0), t = py - iy + Math.min(dy, 0);
+        const w = 2 * ix + Math.abs(dx), h = 2 * iy + Math.abs(dy);
+        if (strips.art?.hits(l, t, l + w, t + h)) return false;
+        const nx = Math.max(1, Math.ceil(w / step)), ny = Math.max(1, Math.ceil(h / step));
+        for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
+          if (!dark(l + w * i / nx, t + h * j / ny)) return false;
+        }
+      }
       sites.push({ ...s, x: px, y: py, rot: rr });
     }
     const corridors: Box[] = [];
@@ -147,27 +181,40 @@ export function assemble(
       for (let i = 0; i < w.pts.length; i += 2) pts.push(tx(w.pts[i], w.pts[i + 1]), ty(w.pts[i], w.pts[i + 1]));
       const h = w.bridge;
       const bridge: Wire['bridge'] = h ? [tx(h[0], h[1]), ty(h[0], h[1]), tx(h[2], h[3]), ty(h[2], h[3])] : undefined;
-      return { ...w, pts, bridge };
+      return { ...w, pts, bridge, width: strips ? w.width * set.traceWidth : w.width };
     });
     for (const { pts, width } of connections)
       for (let j = 2; j < pts.length; j += 2) {
         const dx = pts[j] - pts[j - 2],
           dy = pts[j + 1] - pts[j - 1];
-        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 0.8)),
+        const step = strips ? Math.min(0.4, target.cell / cam.s) : 0.8;
+        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / step)),
           r = width / 2 + 0.55;
         for (let i = 0; i <= steps; i++) {
           const px = pts[j - 2] + (dx * i) / steps,
             py = pts[j - 1] + (dy * i) / steps;
           const box: Box = [px - r, py - r, px + r, py + r];
           if (!dark(px, py) || !free(...box)) return false;
+          if (strips && dx * dx + dy * dy > 0) {
+            const h = width / (2 * Math.hypot(dx, dy));
+            if (!dark(px - dy * h, py + dx * h) || !dark(px + dy * h, py - dx * h)) return false;
+          }
           corridors.push(box);
         }
       }
+    // Leave two pitches for traces to escape existing pads before committing a strip that fits.
+    if (strips && sites.some(s => pads.some(p => (s.x - p.x) ** 2 + (s.y - p.y) ** 2 < (2 * pitch) ** 2))) return false;
     const first = parts.length;
     const placed = sites.map(put);
     for (const box of boxes) reserve(...box);
     for (const box of corridors) reserve(...box);
-    groups.push(bindRecipe(recipe, connections, placed, pads, first, rot));
+    const group = bindRecipe(recipe, connections, placed, pads, first, rot);
+    // Each resistor feeds the signal side of its shunt capacitor.
+    if (strips) {
+      group.onStrip = true;
+      for (const c of group.connections) pads[c.to].role = 'sig';
+    }
+    groups.push(group);
     return true;
   }
 
@@ -364,4 +411,72 @@ export function assemble(
   }
   for (const path of later) layRails(path);
   return groups;
+}
+
+/** Find open ground following a dark stroke with paper on both flanks and too few signal pads to connect across it. */
+function placeOnStrips(
+  plan: Plan, flow: Flow, parts: Part[], pads: Pad[],
+  fit: (recipe: Recipe, x: number, y: number, rot: Rot) => boolean,
+  dark: (x: number, y: number) => boolean, set: Settings, cam: Camera
+): void {
+  const toneAt = flow.toneAt;
+  if (!toneAt) return;
+  const candidates: { x: number; y: number; ux: number; uy: number; score: number }[] = [];
+  for (let c = 0; c < plan.zone.length; c++) {
+    if (plan.zone[c] !== POUR || flow.strength[c] < 0.2) continue;
+    const x = Math.round((plan.x0 + (c % plan.W + 0.5) * plan.cell) / pitch) * pitch;
+    const y = Math.round((plan.y0 + (Math.floor(c / plan.W) + 0.5) * plan.cell) / pitch) * pitch;
+    if (!dark(x, y)) continue;
+    const ux = flow.dx[c], uy = flow.dy[c];
+    // A flat dark plane has no bright banks. A thin edge has a bright bank on only one side.
+    let left = 0, right = 0, centre = 0, pour = 0;
+    for (const offset of [-4 * pitch, 0, 4 * pitch]) {
+      const px = x + ux * offset, py = y + uy * offset;
+      if (!dark(px, py)) { left = right = 0; break; }
+      centre += toneAt(px, py) ?? 1;
+      if (plan.zone[cellAt(plan, px, py)] === POUR) pour++;
+      for (const side of [-1, 1]) {
+        let light = 0;
+        for (let flank = 3; flank <= 6; flank++) {
+          const reach = side * flank * pitch;
+          light = Math.max(light, toneAt(px - uy * reach, py + ux * reach) ?? 1);
+        }
+        if (side < 0) left += light;
+        else right += light;
+      }
+    }
+    const flank = Math.min(left, right) / 3;
+    if (pour < 2 || flank < 0.6 || flank - centre / 3 < 0.25) continue;
+    let before = false, after = false, room = 24;
+    for (const part of parts) {
+      const dx = part.x - x, dy = part.y - y;
+      const distance = Math.hypot(Math.max(0, Math.abs(dx) - part.cx), Math.max(0, Math.abs(dy) - part.cy));
+      room = Math.min(room, distance);
+      if (room < 2 * pitch) break;
+      const along = dx * ux + dy * uy;
+      if (Math.abs(along) > 22 || Math.abs(dx * uy - dy * ux) > 4 || !part.pads.some(k => pads[k].role === 'sig' && pads[k].out)) continue;
+      if (along < 0) before = true;
+      else after = true;
+    }
+    if (room < 2 * pitch || (before && after)) continue;
+    candidates.push({ x, y, ux, uy, score: flank * flow.strength[c] * room });
+  }
+  candidates.sort((a, b) => b.score - a.score);
+  const made: { x: number; y: number }[] = [];
+  const gap = pitch / Math.SQRT2 - 0.2 * set.traceWidth;
+  const channels = gap >= 0.05 && gap * cam.sa * cam.s >= set.penWidth * 1.6 ? [3, 2, 1] : [1];
+  // Try a complete, readable bank over the longest span first. A single RC stage fits narrower strokes.
+  const shortlist = candidates.slice(0, 96);
+  for (const n of channels) for (const run of [12, 9, 6]) {
+    for (const { x, y, ux, uy } of shortlist) {
+      if (made.some(p => Math.hypot(p.x - x, p.y - y) < 12 * pitch)) continue;
+      const rot = Math.abs(ux) >= Math.abs(uy) ? 0 : 1;
+      const slope = rot === 0 ? uy / ux : -ux / uy, rise = Math.round(run * slope);
+      const ox = x - Math.round((rot === 0 ? run : -rise - (n - 1)) / 2) * pitch;
+      const oy = y - Math.round((rot === 0 ? rise + (n - 1) : run) / 2) * pitch;
+      const recipe = n === 1 ? rcStage(run, rise) : rcChannels(n, run, rise);
+      if ([0, -pitch, pitch].some(offset => fit(recipe, ox + rot * offset, oy + (1 - rot) * offset, rot))) made.push({ x, y });
+      if (made.length === 3) return;
+    }
+  }
 }

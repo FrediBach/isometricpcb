@@ -77,11 +77,14 @@ for (const image of sampleOnly || packages ? [] : images) {
     const laterPairs = completed.slice(end).map(names);
     const report = {
       attempted, completed: longPairs.length, blockedExitChecks, longPairs, laterCompleted: laterPairs.length, laterPairs,
-      corridors: { candidates: corridors.candidates, attempted: corridors.attempted, completed: corridorPairs.length, pairs: corridorPairs },
+      corridors: {
+        candidates: corridors.candidates, attempted: corridors.attempted, completed: corridorPairs.length, pairs: corridorPairs,
+        withoutPins: corridors.withoutPins.map(pair => pair.map(k => board.parts[k].ref)), failedPairs: corridors.failedPairs.map(names),
+      },
     };
     writeFileSync(path.join(outDir, image + '-routing.json'), JSON.stringify(report, null, 2));
   }
-  if (circuits) {
+  if (circuits || reportLinks) {
     const assemblies=board.assemblies.map(g=>({
       kind:g.kind,parts:g.parts.map(k=>board.parts[k].ref),ports:g.ports.map(terminal),
       nets:g.connections.map(c=>({signal:c.signal,from:terminal(c.from),to:terminal(c.to),net:board.pads[c.from].net,bridge:c.bridge}))

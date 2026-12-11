@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { bus, bufferedBus, drivers, crossing, localRecipes, topPaths } from '@/recipes';
+import { bus, bufferedBus, drivers, crossing, localRecipes, rcChannels, topPaths } from '@/recipes';
 import { sampleBoard } from '../../lab/samples';
 import { render } from '@/render';
 import { polylineLength } from '@/plot';
@@ -11,7 +11,7 @@ import { partCounts } from '@/part-mix';
 import { EXOTIC_TYPE_IDS, PART_TYPE_IDS, partType } from '@/part-types';
 import { strokePaths } from '@/strokes';
 
-const samples = [bus(4, 24, 8), crossing(12), drivers(16, 5), bufferedBus(4, 24, 8), ...localRecipes()];
+const samples = [bus(4, 24, 8), crossing(12), drivers(16, 5), bufferedBus(4, 24, 8), rcChannels(3, 6, 6), rcChannels(3, 6, -6), ...localRecipes()];
 
 test.each(samples)('$name reaches its intended pads and keeps other nets clear', (recipe) => {
   const { board } = sampleBoard(recipe, 2);

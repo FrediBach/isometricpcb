@@ -195,7 +195,7 @@ const EXOTIC_PLACES: Record<ExoticTypeId, { zones: number[]; per: number; most: 
  * part mix, heat sinks and rules for types of component for parts of the board. `pins` are placed first, each at the free spot
  * nearest it, and `outcomes` records which found room. Nothing is placed on ground `art` keeps.
  */
-export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean, guidance?: { cam: Camera; flow: Flow; target: Target; measure?: (placed: Placement) => Float32Array }, masks?: MaskField, pins: readonly PlacedPin[] = [], outcomes: PinOutcomes = {}, art?: ArtKeep): Placement {
+export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean, guidance?: { cam: Camera; flow: Flow; target: Target; strips?: boolean; paperClear?: (x: number, y: number) => boolean; measure?: (placed: Placement) => Float32Array }, masks?: MaskField, pins: readonly PlacedPin[] = [], outcomes: PinOutcomes = {}, art?: ArtKeep): Placement {
   const occ = new Occupancy(hw, hh);
   if (art) occ.keepOff(art);
   let rnd = sequence(set.seed * 7919 + 17);
@@ -265,7 +265,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     if (x0 < -hw + margin || x1 > hw - margin || y0 < -hh + margin || y1 > hh - margin) return null;
     if (!occ.free(x0, y0, x1, y1)) return null;
     if (allowed && share(x0, y0, x1, y1, allowed) < (opts.need ?? needAt(x, y))) return null;
-    if (guidance && !opts.pinned) {
+    if (guidance && !guidance.strips && !opts.pinned) {
       const { cam, target } = guidance;
       for (const z of [0, f.h * set.heightScale])
         for (const dx of [-cx + 0.2, 0, cx - 0.2])
@@ -732,7 +732,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     density = set.density;
   }
 
-  const assemblies = guidance
+  const makeAssemblies = () => guidance
     ? assemble(
         plan,
         guidance.cam,
@@ -745,9 +745,11 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         parts,
         pads,
         guidance.measure ? (groups) => guidance.measure!({ parts, pads, holes, fiducials, assemblies: groups }) : undefined,
-        rules
+        rules,
+        guidance.strips ? { masks, paperClear: guidance.paperClear, art } : undefined
       )
     : [];
+  const assemblies = guidance?.strips ? [] : makeAssemblies();
 
   // Connectors along the edges where the block behind them is busy.
   if (edge) {
@@ -1014,6 +1016,9 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     if (r < 0.25 * era && put({ kind: 'loop-tp', size: [] }, x, y, rot, [TRACES, POUR, PASSIVES])) return;
     put(r < 0.5 ? { kind: 'tp', size: [1.5] } : passive(rnd() < 0.5 ? RES : CAP), x, y, 0, [TRACES, POUR, PASSIVES]);
   });
+
+  // Once the ordinary components have sites, only a stroke still short of terminals needs a circuit.
+  if (guidance?.strips) assemblies.push(...makeAssemblies());
 
   // Designators in reading order, each letter counted on its own.
   const order = parts.map((_, i) => i).sort((a, b) => Math.round(parts[b].y / 6) - Math.round(parts[a].y / 6) || parts[a].x - parts[b].x);

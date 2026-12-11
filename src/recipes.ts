@@ -17,7 +17,7 @@ export type Recipe = { nets?: string[]; name: string; sites: Site[]; wires: Wire
 /** A connection binds actual board pads to an octilinear route reserved at placement. */
 export type Connection = { signal: string; from: number; to: number; pts: number[]; width: number; bridge?: [number, number, number, number] };
 /** Every connection in a placed assembly has its own reserved copper. */
-export type Assembly = { kind: string; parts: number[]; ports: number[]; connections: Connection[] };
+export type Assembly = { kind: string; parts: number[]; ports: number[]; connections: Connection[]; onStrip?: true };
 
 /** Top-side portions of a connection, ending at paired vias on a layer change. */
 export function topPaths(c: Pick<Connection, 'bridge' | 'pts'>): number[][] {
@@ -201,15 +201,28 @@ export function bindRecipe(recipe: Recipe, connections: Wire[], placed: Part[], 
   return { kind: recipe.name, parts: placed.map((_, i) => first + i), ports, connections: links };
 }
 
+/** A series resistor feeding a shunt capacitor along a component-grid run. */
+export function rcStage(length: number, rise: number, cls: '1206' | '0805' | '0603' = '0603'): Recipe {
+  const sites = [site('chip', [...CHIPS[cls], RES], 0, 0), site('chip', [...CHIPS[cls], CAP], length, rise)];
+  return { name: 'RC stage', sites, wires: [wire(sites, [0, 1], [1, 0])] };
+}
+
+/** A bank of parallel RC channels, one resistor and shunt capacitor on each line. */
+export function rcChannels(count: number, length: number, rise: number): Recipe {
+  const sites: Site[] = [], wires: Wire[] = [];
+  for (let j = 0; j < count; j++) {
+    sites.push(site('chip', [...CHIPS['0402'], RES], 0, j), site('chip', [...CHIPS['0402'], CAP], length, j + rise));
+    wires.push(wire(sites, [2 * j, 1], [2 * j + 1, 0]));
+  }
+  return { name: 'RC channels', sites, wires };
+}
+
 /** Low-profile circuits for the structural correction, tried in decreasing body size. */
 export function channelRecipes(): Recipe[] {
   const channels: Recipe[] = [];
   for (const cls of ['1206', '0805'] as const)
     for (const length of [5, 4, 3])
-      for (const rise of [0, 1, -1, 2, -2]) {
-        const sites = [site('chip', [...CHIPS[cls], RES], 0, 0), site('chip', [...CHIPS[cls], CAP], length, rise)];
-        channels.push({ name: 'RC stage', sites, wires: [wire(sites, [0, 1], [1, 0])] });
-      }
+      for (const rise of [0, 1, -1, 2, -2]) channels.push(rcStage(length, rise, cls));
   for (const cls of ['1206', '0805', '0603'] as const)
     for (const length of [4, 3, 2])
       for (const rise of [0, 1, -1, 2, -2]) {
@@ -260,15 +273,7 @@ export function channelRecipes(): Recipe[] {
   }
   for (const count of [3, 2, 1])
     for (const length of [10, 5, 3])
-      for (const rise of [0, length - 2, 2 - length]) {
-        const sites: Site[] = [],
-          wires: Wire[] = [];
-        for (let j = 0; j < count; j++) {
-          sites.push(site('chip', [...CHIPS['0402'], RES], 0, j), site('chip', [...CHIPS['0402'], CAP], length, j + rise));
-          wires.push(wire(sites, [2 * j, 1], [2 * j + 1, 0]));
-        }
-        channels.push({ name: 'RC channels', sites, wires });
-      }
+      for (const rise of [0, length - 2, 2 - length]) channels.push(rcChannels(count, length, rise));
   for (const cls of ['0805', '0603', '0402'] as const)
     for (const [run, rise] of [
       [2, 0],
