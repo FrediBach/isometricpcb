@@ -127,3 +127,29 @@ test('classic placement rebuilds when a mask changes projected component height'
     }
   }
 });
+
+test('dual-row chips at the end of a dark strip face a signal row along it, unless a rule turns them', () => {
+  const wall = fixturePicture('lines-wallpaper');
+  const wallSettings: Settings = { ...settings, image: wall.id, imageName: wall.name, zoom: 1, seed: 3 };
+  const { board } = boardScene(wall, wallSettings, undefined, false, undefined, true);
+  const turned = board.routingReport!.stripTurns!;
+  expect(turned.length).toBeGreaterThan(0);
+  for (const i of turned) {
+    const part = board.parts[i];
+    expect(['gull', 'dip', 'zif']).toContain(part.kind);
+    // Signal rows on two opposite sides only.
+    const outs = new Set(part.pads.map(k => board.pads[k].out).filter(o => o).map(o => `${Math.round(o![0])},${Math.round(o![1])}`));
+    expect(outs.size).toBe(2);
+  }
+  // Some turned chip ends a corridor lane.
+  const { start, end } = board.routingReport!.corridors!;
+  const laneParts = new Set(board.routingReport!.completed.slice(start, end).flat().map(k => board.pads[k].part));
+  expect(turned.some(i => laneParts.has(i))).toBe(true);
+  // A rule's turn for chips wins over the stroke's.
+  for (const turn of [0, 1]) {
+    const ruled = boardScene(wall, { ...wallSettings, partRules: [{ type: 'chips', chance: 1, least: 0, most: 99, turn }] }, undefined, false, undefined, true).board;
+    expect(ruled.routingReport!.stripTurns).toEqual([]);
+  }
+  // Below 400% Routing there are no strips, so nothing turns for one.
+  expect(boardScene(wall, { ...wallSettings, routing: 4 }, undefined, false, undefined, true).board.routingReport?.stripTurns ?? []).toEqual([]);
+}, 60000);

@@ -57,12 +57,9 @@ export function assemble(
   const accepts = partMix(set, strips?.masks);
   const kept = partTypes(set.partsOff);
   if (strips ? (strips.masks?.peak('routing') ?? set.routing) <= 4 : !set.routing) return groups;
+  const onStrip = strips && stripGround(plan, set, flow, strips.masks, strips.paperClear);
   const dark = (x: number, y: number) => {
-    if (strips) {
-      const c = cellAt(plan, x, y);
-      return c >= 0 && (plan.asked?.[c] ?? -1) < 0 &&
-        (strips.masks?.at('routing', x, y) ?? set.routing) > 4 && !strips.paperClear?.(x, y) && (flow.toneAt?.(x, y) ?? 1) < 0.68;
-    }
+    if (onStrip) return onStrip(x, y);
     const i = Math.floor((cam.sx(x, y) - target.x0) / target.cell),
       j = Math.floor((cam.sy(x, y, 0) - target.y0) / target.cell);
     const k = j * target.W + i;
@@ -425,6 +422,18 @@ export type BankStop = 'direction' | 'tone' | 'along' | 'flank' | 'part' | 'serv
 export type BankOutcome = 'placed' | 'fit' | 'spacing' | 'limit' | 'shortlist';
 /** The bank pass's account of each pour cell and candidate, in board mm, for the draw lab. */
 export type BankReport = { cells: { x: number; y: number; stop: BankStop }[]; candidates: { x: number; y: number; outcome: BankOutcome }[] };
+
+/**
+ * Whether a point is image-strip ground: on a cell the plan chose for itself rather than one a
+ * mask asked for, above 400% local Routing, not kept as paper, and darker than source tone 0.68.
+ */
+function stripGround(plan: Plan, set: Settings, flow: Flow, masks?: MaskField, paperClear?: (x: number, y: number) => boolean) {
+  return (x: number, y: number) => {
+    const c = cellAt(plan, x, y);
+    return c >= 0 && (plan.asked?.[c] ?? -1) < 0 &&
+      (masks?.at('routing', x, y) ?? set.routing) > 4 && !paperClear?.(x, y) && (flow.toneAt?.(x, y) ?? 1) < 0.68;
+  };
+}
 
 /** How far along a stroke the site search looks each way, board mm, and its step. */
 const STROKE_REACH = 32, STROKE_STEP = pitch / 2;

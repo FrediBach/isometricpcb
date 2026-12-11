@@ -15,7 +15,7 @@ import type { Settings } from './settings';
 import { partMix } from './part-mix';
 import { EXOTIC_TYPE_IDS, partTypes, type ExoticTypeId } from './part-types';
 import { PARTS, partRules, type PartSpec, type Refusal } from './part-rules';
-import { assemble, type BankReport } from './circuits';
+import { assemble, strokeAt, type BankReport } from './circuits';
 import type { Assembly } from './recipes';
 import type { Camera } from './camera';
 import { toneAt, type Target } from './image-read';
@@ -195,7 +195,7 @@ const EXOTIC_PLACES: Record<ExoticTypeId, { zones: number[]; per: number; most: 
  * part mix, heat sinks and rules for types of component for parts of the board. `pins` are placed first, each at the free spot
  * nearest it, and `outcomes` records which found room. Nothing is placed on ground `art` keeps.
  */
-export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean, guidance?: { cam: Camera; flow: Flow; target: Target; strips?: boolean; paperClear?: (x: number, y: number) => boolean; measure?: (placed: Placement) => Float32Array; bankReport?: BankReport }, masks?: MaskField, pins: readonly PlacedPin[] = [], outcomes: PinOutcomes = {}, art?: ArtKeep): Placement {
+export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean, guidance?: { cam: Camera; flow: Flow; target: Target; strips?: boolean; paperClear?: (x: number, y: number) => boolean; measure?: (placed: Placement) => Float32Array; bankReport?: BankReport; stripTurns?: number[] }, masks?: MaskField, pins: readonly PlacedPin[] = [], outcomes: PinOutcomes = {}, art?: ArtKeep): Placement {
   const occ = new Occupancy(hw, hh);
   if (art) occ.keepOff(art);
   let rnd = sequence(set.seed * 7919 + 17);
@@ -284,12 +284,80 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const sized = (s: Spec, x: number, y: number, pinned = false): Spec | null => (rules ? rules.sized(s, x, y) ?? (pinned ? s : null) : s);
   /** The quarter turn a part takes here for its type's rule: `rot`, or a quarter turn on from it. */
   const turned = (s: Spec, rot: Part['rot'], x: number, y: number): Part['rot'] => (rules ? rules.turned(s, rot, x, y, anchor ?? [x, y], readingTurn() as 0 | 1) : rot);
+  // Image-strip ground in nominal pour, where corridor lanes may run between chips: dark by the
+  // plan's cell, as the corridor pass reads it, or by the source, for thin strokes.
+  const strips = guidance?.strips ? guidance : null;
+  const onStrip = strips && ((x: number, y: number) => {
+    const c = cellAt(plan, x, y);
+    if (c < 0 || plan.zone[c] !== POUR || (plan.asked?.[c] ?? -1) >= 0 || (masks?.at('routing', x, y) ?? set.routing) <= 4 || strips.paperClear?.(x, y)) return false;
+    return (plan.weight[c] >= 0.15 && plan.tone[c] <= 0.68) || (strips.flow.toneAt?.(x, y) ?? 1) < 0.68;
+  });
+  // Dual-row chips turned to face a signal row along their stroke.
+  const alongStroke = new Set<Part>();
+  const strokeTurns = new Map<string, Part['rot'] | null>();
+  /**
+   * The quarter turn that faces a dual-row chip's signal rows along a dark strip beginning within
+   * 3 mm of its body and at least 10 mm long, as a corridor lane needs: `rot` or a quarter turn on
+   * from it, or null when there is no such strip or the chip already faces it. The strip runs with
+   * the picture's direction, as the corridor pass asks, or is a stroke longer than it is wide, as on
+   * transparent pictures, which give no direction.
+   */
+  const strokeTurn = (s: Spec, x: number, y: number, rot: Part['rot']): Part['rot'] | null => {
+    if (!onStrip || !strips || (s.kind !== 'gull' && s.kind !== 'dip' && s.kind !== 'zif')) return null;
+    const key = `${s.kind}:${s.size.join(',')}:${x}:${y}`;
+    let best = strokeTurns.get(key);
+    if (best === undefined) {
+      best = null;
+      const f = footprint(s.kind, s.size);
+      // Signal rows on the two long sides only: pins facing across the length, both ways.
+      const dual = f.pads.every((q) => !q.out || q.out[0] === 0) && f.pads.some((q) => q.out?.[1] === 1) && f.pads.some((q) => q.out?.[1] === -1);
+      const step = GRID / 2, start = Math.max(f.hl, f.hw) + 3, flow = strips.flow;
+      const rays: { run: number; ux: number; uy: number; at: number; along: number }[] = [];
+      for (let k = 0; dual && k < 32; k++) {
+        const a = (k * Math.PI) / 16, ux = Math.cos(a), uy = Math.sin(a);
+        // Diagonals face both rows' ways equally, so they ask for no turn.
+        if (Math.abs(Math.abs(ux) - Math.abs(uy)) < 0.05) continue;
+        let d = step;
+        while (d <= start && !onStrip(x + ux * d, y + uy * d)) d += step;
+        if (d > start) continue;
+        const from = d;
+        let along = 0, n = 0;
+        while (d - from < 45 && onStrip(x + ux * (d + step), y + uy * (d + step))) {
+          d += step;
+          const c = cellAt(plan, x + ux * d, y + uy * d);
+          along += flow.strength[c] * Math.max(0, (Math.abs(flow.dx[c] * ux + flow.dy[c] * uy) - 0.75) * 4);
+          n++;
+        }
+        if (d - from >= 10) rays.push({ run: d - from, ux, uy, at: from + (d - from) / 2, along: n ? along / n : 0 });
+      }
+      rays.sort((p, q) => q.run - p.run);
+      const contours = masks?.at('contours', x, y) ?? set.contours;
+      for (const r of rays) {
+        let ok = r.along >= 0.55 - 0.22 * contours;
+        if (!ok) {
+          const st = strokeAt(x + r.ux * r.at, y + r.uy * r.at, onStrip);
+          ok = st.width <= 16 && st.run >= 1.6 * st.width && Math.abs(st.ux * r.ux + st.uy * r.uy) > 0.9;
+        }
+        // The rows face ±b, which a turn of 0 lays along y.
+        if (ok) {
+          best = Math.abs(r.uy) > Math.abs(r.ux) ? 0 : 1;
+          break;
+        }
+      }
+      strokeTurns.set(key, best);
+    }
+    return best === null || best % 2 === rot % 2 ? null : (((rot + 1) % 4) as Part['rot']);
+  };
   /** Put a part down if it `fits`, in a size and turn its rule allows, or one of a likelier type in its place. */
   const put = (s0: Spec, x: number, y: number, rot0: Part['rot'], allowed: number[] | null, opts: PutOptions = {}): Part | null => {
     const s = opts.edge || opts.chosen ? s0 : sized(s0, x, y, opts.pinned);
     if (!s) return null;
-    const rot = opts.edge || opts.fixed ? rot0 : turned(s, rot0, x, y);
-    const f = fits(s, x, y, rot, allowed, opts);
+    let rot = opts.edge || opts.fixed ? rot0 : turned(s, rot0, x, y);
+    // Before the layout's turn, the one facing a stroke: unless a rule turns the part its own way.
+    const along = opts.edge || opts.fixed || opts.pinned ? null : strokeTurn(s, x, y, rot);
+    let f: Foot | null = null;
+    if (along !== null && turned(s, along, x, y) === along && (f = fits(s, x, y, along, allowed, opts))) rot = along;
+    else f = fits(s, x, y, rot, allowed, opts);
     if (!f) {
       if (refused !== 'chance' || !rules || !(opts.swap ?? filling)) return null;
       for (const other of rules.swaps(s, x, y, kept)) {
@@ -300,7 +368,12 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     }
     const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
     occ.take(x - cx, y - cy, x + cx, y + cy);
-    return addPart(parts, pads, s, x, y, rot, set.seed, fillAt(x, y), f);
+    const part = addPart(parts, pads, s, x, y, rot, set.seed, fillAt(x, y), f);
+    if (rot === along) {
+      alongStroke.add(part);
+      guidance?.stripTurns?.push(parts.length - 1);
+    }
+    return part;
   };
 
   const vary = sequence(set.seed * 7919 + VARY_SALT);
@@ -944,6 +1017,8 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         filling = false;
       }
   };
+  /** The sides at a chip's ends, for the block's turn `rot`, or its own where it was turned to face a stroke. */
+  const ends = (chip: Part, rot: Part['rot']): number[] => ((alongStroke.has(chip) ? chip.rot : rot) % 2 ? [1, 3] : [0, 2]);
   const fittedOnce = new Set<string>();
   rows([LOGIC, CORE], 11.43, 10.16, 5101, (x, y, rot, f) => {
     const pick = rnd();
@@ -974,7 +1049,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
           ? { kind: 'qfn', size: [rnd() < 0.5 ? 4 : 5, 0.9, 0.5, rnd() < 0.5 ? 4 : 5], ...spent(1) }
           : { kind: 'gull', size: [...GULLS[LOGIC_PARTS[Math.floor(rnd() * LOGIC_PARTS.length)]]], ...spent(1) };
     const chipPart = put(s, x, y, rot, [LOGIC, CORE]);
-    if (chipPart) beside(chipPart, passive(CAP), [LOGIC, CORE, PASSIVES], rot ? [1, 3] : [0, 2], 0.5);
+    if (chipPart) beside(chipPart, passive(CAP), [LOGIC, CORE, PASSIVES], ends(chipPart, rot), 0.5);
   });
 
   // Passives: arrays of resistors and capacitors, with the odd LED, bead, transistor and test point.
@@ -1007,7 +1082,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     else if (r >= 0.52 && r < 0.52 + 0.07 * (1 - era)) s = { kind: 'reflective-sensor', size: [] };
     else s = passive(r < 0.6 ? CAP : RES);
     const p = put(s, x, y, rot, [POUR, PASSIVES, LOGIC]);
-    if (p && (s.kind === 'gull' || s.kind === 'mic' || s.kind === 'drum-inductor')) beside(p, passive(CAP), [POUR, PASSIVES, LOGIC], rot ? [1, 3] : [0, 2], 0.5);
+    if (p && (s.kind === 'gull' || s.kind === 'mic' || s.kind === 'drum-inductor')) beside(p, passive(CAP), [POUR, PASSIVES, LOGIC], ends(p, rot), 0.5);
   });
   // A few lone test points and passives on the routing and pour.
   rows([TRACES, POUR], 9, 9, 5309, (x, y, rot, f) => {

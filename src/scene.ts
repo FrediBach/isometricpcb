@@ -207,7 +207,8 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
     const space = cutoff !== null && routing > 0 ? new ImageSpace(target, cutoff, set.penWidth) : undefined;
     const paperClear = space && ((x: number, y: number) => !space.keeps(cam.sx(x, y), cam.sy(x, y, 0)));
     const bankReport: BankReport | undefined = reportLinks ? { cells: [], candidates: [] } : undefined;
-    const guidance = circuits ? { cam, flow, target, measure } : routing > 4 ? { cam, flow, target, strips: true, paperClear, bankReport } : undefined;
+    const stripTurns: number[] | undefined = reportLinks ? [] : undefined;
+    const guidance = circuits ? { cam, flow, target, measure } : routing > 4 ? { cam, flow, target, strips: true, paperClear, bankReport, stripTurns } : undefined;
     const placed = place(hw, hh, plan, set, set.boardEdge, guidance, field, steer.pins, outcomes, art?.keep);
     reseed(placed.parts, steer.pins, outcomes);
     const keepClear = circuits
@@ -230,6 +231,7 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
       paperClear
     );
     if (routed.routingReport && bankReport) routed.routingReport.banks = bankReport;
+    if (routed.routingReport && stripTurns) routed.routingReport.stripTurns = stripTurns;
     const designate = field?.varies('designators') ? (x: number, y: number) => field.on('designators', x, y) : set.designators;
     const board = { ...base, ...placed, ...routed };
     return { ...board, pour: [], ...silkscreen(board, cam, boardName(set), set.seed, designate) };

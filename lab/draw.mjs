@@ -100,6 +100,12 @@ for (const image of sampleOnly || packages ? [] : images) {
         withoutPins, failedPairs: corridors.failedPairs.map(names),
       },
       banks: banks && { cells: tally(banks.cells.map(c => c.stop)), candidates: tally(banks.candidates.map(c => c.outcome)) },
+      // Dual-row chips turned to face along their stroke, and those that now end a corridor lane.
+      stripTurns: board.routingReport.stripTurns && (() => {
+        const refs = board.routingReport.stripTurns.map(k => board.parts[k].ref);
+        const inLanes = refs.filter(ref => corridorPairs.some(pair => pair.some(t => t.split('.')[0] === ref)));
+        return { refs, inLanes };
+      })(),
       multiPartNets: multiPartNets(board),
     };
     writeFileSync(path.join(outDir, image + '-routing.json'), JSON.stringify(report, null, 2));

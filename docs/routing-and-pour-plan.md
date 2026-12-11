@@ -183,7 +183,7 @@ The picture reader treats transparency like the margins of a fitted picture and 
    - Order and limit: rank strokes by how much dark length they leave unserved, so each target competes with the rest of the picture. Let the limit of three banks per board grow with the dark stroke area. Two or three banks cost the lettering 2.8–4.1 points of likeness with the pour visible and gained 1.6–2.4 with it hidden, so check each step against the five-point limit.
    - Designators: keep each bank’s designators clear of its own tracks.
    - Done when both targets carry strip copper at each of seeds 1–3, with no new package or track in the openings of A or R. [Connected assemblies](../src/circuits.ts) · [Recipes](../src/recipes.ts) · [Picture reading](../src/image-read.ts) · [Strip regressions](../test/unit/place-strips.test.ts)
-8. **Turn dual-row chips to face along their strip.** Where a dual-row chip stands at the end of a clear dark stroke through nominal pour, above 400% local Routing, try the quarter turn that faces a signal row along the stroke before the reading turn. A part rule’s turn, a pinned part and the edge connectors keep their own turns. The marking then reads along the stroke rather than across the sheet, so check legibility in the close-ups. At seeds 2–3 the logo diagonal has no chip at its far end, so this stage serves other strips. Done when fewer gull-wing ICs appear among the parts without a facing row, lanes rise where chips turned and `layout.test.ts` still passes. [Placement](../src/place.ts) · [Board rules](board-rules.md)
+8. **Turn dual-row chips to face along their strip — implemented; see its results.** Where a dual-row chip stands at the end of a clear dark stroke through nominal pour, above 400% local Routing, try the quarter turn that faces a signal row along the stroke before the reading turn. A part rule’s turn, a pinned part and the edge connectors keep their own turns. The marking then reads along the stroke rather than across the sheet, so check legibility in the close-ups. At seeds 2–3 the logo diagonal has no chip at its far end, so this stage serves other strips. Done when fewer gull-wing ICs appear among the parts without a facing row, lanes rise where chips turned and `layout.test.ts` still passes. [Placement](../src/place.ts) · [Board rules](board-rules.md)
 9. **Finish the plane around strip copper.** This completes stage 4. Do it after stages 6–8, and only where close-ups show hatch swamping a bundle. In the strip each bundle uses, test one change at a time: a lighter weight than crosshatch within a lane pitch of strip copper, the corridor clearance for bank tracks, or stitching held a lane pitch off strip copper. Each change lightens the stroke. At seed 1 the lettering has two points of pour-visible likeness left, and with the pour hidden the stitching outlines the letters. Apply any limit in every tuning pass, so tuning cannot move the lost tone elsewhere in the cell. Derive it from the layout so that showing the pour or recolouring pens never moves a part or a track. Measure hatch and outline separately. Done when each bundle can be followed in the close-ups with the pour visible and every fixture stays within the five-point limit. [Pour finishing](../src/scene.ts) · [Plane weights](../src/pour.ts) · [Clearance geometry](../src/render.ts)
 
 ### Results of stages 5 and 6
@@ -248,6 +248,33 @@ for seed in 1 2 3; do
   npm run draw -- --images astronaut,logo,typographic-art,lines-wallpaper --set seed=$seed,pour=true --routing-report --baseline stage5-base-s$seed --closeups '88,131,127;163,157,52' --name stage7-s$seed
 done
 ```
+
+### Results of stage 8
+
+Above 400% local Routing, a dual-row chip now takes the quarter turn that faces a signal row along a dark strip beginning within 3 mm of its body and running at least 10 mm, if it fits there. That covers two-sided gull-wing ICs, DIPs and ZIF sockets. The strip qualifies the way the corridor pass would rank it: dark pour that runs with the picture's direction. On transparent pictures, which give no direction, a stroke longer than it is wide qualifies instead. A narrower first version took strokes only, and turned almost nothing on the astronaut and the wallpaper, whose strips are broad dark ground. Diagonal strips ask for no turn, because either row faces them. A rule's turn, a pinned part and edge connectors keep their own turns. A turned chip's decoupling capacitor stays at its ends. [Placement](../src/place.ts) · [Regression](../test/unit/place-strips.test.ts)
+
+Totals over seeds 1–3, stage 7 → stage 8:
+
+| Drawing | Chips turned | Of them ending a lane | Corridor lanes completed | Gull-wing ICs with no facing row | Later pad pairs | Multi-part nets |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Astronaut | 20 | 10 | 17 → 31 | 34 → 9 | 1,885 → 1,910 | 1,194 → 1,212 |
+| Transparent logo | 12 | 3 | 6 → 7 | 11 → 4 | 167 → 158 | 137 → 139 |
+| Typographic Art | 3 | 0 | 1 → 1 | 1 → 1 | 31 → 27 | 52 → 48 |
+| Lines Wallpaper | 39 | 15 | 26 → 32 | 21 → 23 | 857 → 888 | 661 → 677 |
+
+Across the four fixtures, gull-wing ICs with no facing row fell from 67 to 37, and lanes rose on the astronaut, logo and wallpaper. The wallpaper's count did not fall. Turning one chip moves its capacitor and everything placed after it, and at seed 1 most of its ten such gulls were not turned. Its lanes still rose at seeds 2 and 3 and fell at seed 1 (13 → 10). The logo's later pad pairs fell 5.4%, all of it at seed 2 (59 → 50). The lettering's later pairs are too few to judge (12, 9 and 10 at stage 7).
+
+On the targets, the A at seed 2 now reaches 38 of the baseline's 260 hatch-only tiles (23 at stage 7), with 315 mm of strip copper (187). Seeds 1 and 3 keep their stage 7 figures. Against `e0c2b56`, its plane ink is down 15.5%, 10.0% and 9.6%, a median of 10.0%. The logo diagonal is no better. At seed 1 it has 45 mm of strip copper and reaches 7 of 30 tiles, but holds 464 mm of plane ink, against 424 mm at baseline. At seed 2 the rearrangement moved its stage 7 single stage away, and it has no strip copper. Seed 3 is unchanged, with none.
+
+Full-sheet likeness moved by at most 0.9 points from stage 7: the logo at seed 2 (38.0 → 37.1), and the lettering at seed 1 (52.7 → 51.8, 4.1 below its baseline of 55.9). Every fixture stays within the five-point limit. Pen lifts are within 2.4% of stage 7. Wallpaper layout took 8.1 s over the three seeds (8.3 s at stage 7), in one run each. Close-ups of two turned chips, the astronaut's U74 at seed 1 and the wallpaper's U7 at seed 3, each show two lanes leaving the facing row along the strip. At the lab's zoom, chip tops show as top hatch, not markings, so marking legibility on turned chips is unchecked. The layout's block turn already lays about half of all chips each way.
+
+```sh
+for seed in 1 2 3; do
+  npm run draw -- --images astronaut,logo,typographic-art,lines-wallpaper --set seed=$seed,pour=true --routing-report --baseline stage5-base-s$seed --closeups '88,131,127;163,157,52' --name stage8-s$seed
+done
+```
+
+Each `-routing.json` names the turned chips under `stripTurns`.
 
 ### A decision before stage 9
 

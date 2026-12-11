@@ -64,6 +64,8 @@ export type RoutingReport = {
   };
   /** The bank pass's account of each pour cell and candidate, filled by placement. */
   banks?: BankReport;
+  /** Indices of the dual-row chips placement turned to face a signal row along their stroke. */
+  stripTurns?: number[];
 };
 /**
  * Why a part offers no pins to a strip: no pin row faces the other part, the facing row has no
