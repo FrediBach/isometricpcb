@@ -14,6 +14,8 @@ import { Caption, FieldGroup, Hint, KeyGrid } from './fields';
 import { ZONE_COLOURS } from './zone-colours';
 import { RulePanel } from './rule-panel';
 import { neutralRule } from '../part-rules';
+import { SeedField } from './seed-field';
+import { SEED_MAX } from '../image-pins';
 
 const SHAPES: { shape: MaskShape; label: string; Icon: typeof CircleIcon }[] = [
   { shape: 'ellipse', label: 'Ellipse', Icon: CircleIcon },
@@ -124,7 +126,7 @@ export function MaskPanel({ map, selected, onSelect }: Props) {
       {masks.length > 0 && (
         <ul className="m-0 mb-2 list-none border-t p-0">
           {masks.map((m, i) => {
-            const changed = Object.keys(m.values).length + Number(!!m.tint) + (m.rules?.length ?? 0);
+            const changed = Object.keys(m.values).length + Number(!!m.tint) + (m.rules?.length ?? 0) + Number(!!m.seed);
             const summary = [m.zone && ZONE_INFO[m.zone].name, changed > 0 && `${changed} ${changed === 1 ? 'edit' : 'edits'}`].filter(Boolean).join(' · ');
             const on = m.id === selected;
             const name = `${SHAPE_NAME[m.shape]} ${i + 1}`;
@@ -250,6 +252,13 @@ function MaskSettings({ mask, index, count, update, shift, onDuplicate, onDone }
         </ToggleKey>
       </KeyGrid>
       <TintSettings tint={mask.tint} onChange={(tint, sliding) => update({ ...mask, tint }, sliding)} />
+      <AreaSeed
+        seed={mask.seed}
+        onChange={(seed) => {
+          const { seed: _old, ...rest } = mask;
+          update(seed ? { ...rest, seed } : rest);
+        }}
+      />
       <Caption className="mt-4">Local settings</Caption>
       <Hint>Each setting follows the drawing until you change it here. Reset a setting to follow the drawing again.</Hint>
       {GROUPS.map(({ caption, keys }) => {
@@ -351,6 +360,27 @@ function TintSettings({ tint, onChange }: { tint?: SourceTint; onChange: (tint?:
       </div>
       <Dial label="Tint amount" value={tint.amount} min={0} max={1} step={0.01} display={FORMAT.imageColour(tint.amount)} onChange={(amount) => onChange({ ...tint, amount }, true)} />
       <Hint>The tint colours the source before the board is laid out. See it in the image well or with Image on in the preview.</Hint>
+    </div>
+  );
+}
+
+/** A seed of the mask's own, which chooses the parts inside it again while the rest of the board keeps its own. */
+function AreaSeed({ seed, onChange }: { seed?: number; onChange: (seed?: number) => void }) {
+  if (!seed) return (
+    <div className="mt-1">
+      <button type="button" className={TEXT_BUTTON} onClick={() => onChange(1 + Math.floor(Math.random() * SEED_MAX))}>
+        Re-roll parts here
+      </button>
+    </div>
+  );
+  return (
+    <div className="mt-3 mb-3 border-y py-2">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <Caption>Own seed</Caption>
+        <button type="button" className={TEXT_BUTTON} onClick={() => onChange()}>Use the drawing’s seed</button>
+      </div>
+      <SeedField seed={seed} label="Mask seed" onChange={onChange} />
+      <Hint>Parts where the mask applies at least half are chosen again from this seed. The rest of the board keeps its layout.</Hint>
     </div>
   );
 }

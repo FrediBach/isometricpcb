@@ -14,10 +14,11 @@ import { apply, compose, type PictureMap } from './image-map';
 
 /**
  * What a pin asks of the layout: a block under its circle (`zone`), a part near it (`part`), a
- * connector on the edge nearest it (`edge`), a mounting hole (`hole`), or a seed of its own for
- * the part under it (`seed`).
+ * connector on the edge nearest it (`edge`), a mounting hole (`hole`), a change to the part under
+ * it once the board is laid out (`change`: take it away, turn it or put another in its place), or
+ * a seed of its own for the part under it (`seed`).
  */
-export type PinStage = 'zone' | 'part' | 'edge' | 'hole' | 'seed';
+export type PinStage = 'zone' | 'part' | 'edge' | 'hole' | 'change' | 'seed';
 
 /** What a kind of pin makes and the stage that makes it. */
 export type PinKind = {
@@ -34,6 +35,7 @@ export type PinKind = {
 const PART_HINT = 'Try a spot with more room, or lower Part density there with an image mask.';
 const EDGE_HINT = 'Try another stretch of the edge, clear of the mounting holes and other connectors.';
 const BLOCK_HINT = 'The circle may be smaller than the block needs: make it larger.';
+const CHANGE_HINT = 'Move the pin onto a part. Parts of a circuit drawn along a stroke can’t be changed.';
 
 const kinds = {
   bareBoard: { label: 'Bare board', stage: 'zone', zone: 'bare', note: 'The board under the circle stays bare: solder mask with the odd trace passing.', hint: BLOCK_HINT },
@@ -102,6 +104,9 @@ const kinds = {
   edgeHeader: { label: 'Edge header', stage: 'edge', note: 'An eight-pin header along the edge nearest the pin, a little in from it.', hint: EDGE_HINT },
 
   hole: { label: 'Mounting hole', stage: 'hole', note: 'A 3.2 mm mounting hole with its plated ring, and a keep-out round it.', hint: 'Try a spot clear of parts, at least 4 mm in from the edge.' },
+  removePart: { label: 'Remove part', stage: 'change', note: 'Takes the part under the pin off the board and leaves its ground bare. Parts placed with it, such as its capacitors, stay.', hint: CHANGE_HINT },
+  turnPart: { label: 'Turn part', stage: 'change', note: 'Turns the part under the pin about its middle, or as near its middle as there is room.', hint: 'Move the pin onto a part with room to turn. Connectors on the edge keep facing out, and parts of a circuit drawn along a stroke keep their turn.' },
+  swapPart: { label: 'Swap part', stage: 'change', note: 'Puts the part chosen below in place of the part under the pin, as near where it stood as there is room.', hint: 'The new part needs more room than the old one left: remove a neighbour with another pin, or choose a smaller part.' },
   seed: { label: 'Seed', stage: 'seed', note: 'Its own seed for the part right under the pin: its markings and the variety in its looks. Other seeds leave it as it is.', hint: 'Move the pin onto a part.' },
 } satisfies Record<string, PinKind>;
 
@@ -120,7 +125,7 @@ export const PIN_GROUPS: { caption: string; kinds: PinKindId[] }[] = [
   { caption: 'Connectors on the edge', kinds: ['usbc', 'usba', 'rj45', 'jack', 'terminal', 'sdslot', 'jst', 'ffc', 'edgeHeader', 'edgeButton'] },
   { caption: 'On the board', kinds: ['coax', 'header', 'testLoop', 'hole'] },
   { caption: 'Exotic', kinds: ['valve', 'nixies', 'vfd', 'airVariable', 'coreMemory', 'airCoil', 'bareDie', 'dekatrons', 'relay', 'crystalDetector', 'ferriteRod', 'spiderwebCoil', 'eprom', 'waferSwitch', 'reedSwitch', 'humiditySensor', 'filamentLamp', 'potCore'] },
-  { caption: 'Variation', kinds: ['seed'] },
+  { caption: 'The part under the pin', kinds: ['removePart', 'turnPart', 'swapPart', 'seed'] },
 ];
 
 /** A pin on the picture. */
@@ -139,6 +144,10 @@ export type ImagePin = {
   off: boolean;
   /** Seed pins: the seed for the part under the pin, 1–`SEED_MAX`. */
   seed?: number;
+  /** Turn pins: how many quarter turns anticlockwise the part under the pin takes, 1–3. */
+  turn?: number;
+  /** Swap pins: the kind of part pin whose part takes the place of the one under the pin. */
+  swap?: PinKindId;
 };
 
 /** The largest seed, as the Seed section takes it. */
@@ -156,6 +165,12 @@ export const PIN_FEATHER_MAX = 0.3;
 export const isBlock = (kind: PinKindId) => PIN_KINDS[kind].stage === 'zone';
 /** Whether a kind keeps to the edge of the board. */
 export const isEdge = (kind: PinKindId) => PIN_KINDS[kind].stage === 'edge';
+/** Whether a kind acts on the part already under it rather than asking for something new. */
+export const isOnPart = (kind: PinKindId) => PIN_KINDS[kind].stage === 'change' || PIN_KINDS[kind].stage === 'seed';
+/** The kinds a swap pin can put in a part's place: every kind of part pin. */
+export const SWAP_KINDS = PIN_KIND_IDS.filter((k) => PIN_KINDS[k].stage === 'part');
+/** What a new swap pin puts down. */
+const SWAP_NEW: PinKindId = 'logicChip';
 
 /** The point on the edge of a rectangle ([x0, y0, x1, y1]) nearest a point, and the outward direction there. */
 export function edgePoint(rect: readonly number[], x: number, y: number): { x: number; y: number; nx: number; ny: number } {
@@ -231,7 +246,15 @@ export const activePins = (pins: readonly ImagePin[] | undefined) => (pins ?? []
  * A pin placed on the board, board mm. An edge pin stands on the board's edge nearest it, and
  * `out` is the way out of the board there.
  */
-export type PlacedPin = { id: string; kind: PinKindId; x: number; y: number; out?: [number, number]; seed?: number };
+export type PlacedPin = { id: string; kind: PinKindId; x: number; y: number; out?: [number, number]; seed?: number; turn?: number; swap?: PinKindId };
+
+/** What a pin of a kind carries besides its place: a seed pin's seed, a turn pin's turn, a swap pin's part. */
+function extras(p: Pick<ImagePin, 'kind' | 'seed' | 'turn' | 'swap'>): Pick<ImagePin, 'seed' | 'turn' | 'swap'> {
+  if (p.kind === 'seed') return { seed: p.seed ?? 1 };
+  if (p.kind === 'turnPart') return { turn: p.turn ?? 1 };
+  if (p.kind === 'swapPart') return { swap: p.swap ?? SWAP_NEW };
+  return {};
+}
 
 /** The pins on the board. Edge pins are left out when the board runs past the drawing: they have no edge to keep to. */
 export function placePins(pins: readonly ImagePin[] | undefined, map: PictureMap): PlacedPin[] {
@@ -244,14 +267,14 @@ export function placePins(pins: readonly ImagePin[] | undefined, map: PictureMap
       if (!map.edge) continue;
       const e = edgePoint(boardRect(map.edge), x, y);
       out.push({ id: p.id, kind: p.kind, x: e.x, y: e.y, out: [e.nx, e.ny] });
-    } else out.push({ id: p.id, kind: p.kind, x, y, ...(p.kind === 'seed' ? { seed: p.seed ?? 1 } : {}) });
+    } else out.push({ id: p.id, kind: p.kind, x, y, ...extras(p) });
   }
   return out;
 }
 
 /** A cache key for the layout: every pin it reads and where it stands. */
 export function pinsKey(pins: readonly ImagePin[] | undefined): string {
-  const out = activePins(pins).map((p) => [p.id, p.kind, p.x, p.y, ...(isBlock(p.kind) ? [p.r, p.feather] : []), ...(p.kind === 'seed' ? [p.seed ?? 1] : [])]);
+  const out = activePins(pins).map((p) => [p.id, p.kind, p.x, p.y, ...(isBlock(p.kind) ? [p.r, p.feather] : []), ...Object.values(extras(p))]);
   return out.length ? JSON.stringify(out) : '';
 }
 
@@ -271,11 +294,9 @@ export function newPinId(pins: readonly ImagePin[]): string {
   return `p${n}`;
 }
 
-/** A new pin of a kind at a point of the picture, by default its middle. A seed pin takes `seed`. */
+/** A new pin of a kind at a point of the picture, by default its middle. A seed pin takes `seed`, a turn pin a quarter turn, a swap pin a logic chip. */
 export function newPin(kind: PinKindId, pins: readonly ImagePin[], x = 0.5, y = 0.5, seed = 1): ImagePin {
-  const pin: ImagePin = { id: newPinId(pins), kind, x, y, r: PIN_RADIUS_NEW, feather: 0, off: false };
-  if (kind === 'seed') pin.seed = seed;
-  return pin;
+  return { id: newPinId(pins), kind, x, y, r: PIN_RADIUS_NEW, feather: 0, off: false, ...extras({ kind, seed }) };
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -298,7 +319,12 @@ export function validPins(raw: unknown): ImagePin[] {
       r: finite(r.r) ? Math.max(PIN_RADIUS[0], Math.min(PIN_RADIUS[1], r.r)) : PIN_RADIUS_NEW,
       feather: finite(r.feather) ? Math.max(0, Math.min(PIN_FEATHER_MAX, r.feather)) : 0,
       off: r.off === true,
-      ...(kind === 'seed' ? { seed: finite(r.seed) ? Math.max(1, Math.min(SEED_MAX, Math.round(r.seed))) : 1 } : {}),
+      ...extras({
+        kind,
+        seed: finite(r.seed) ? Math.max(1, Math.min(SEED_MAX, Math.round(r.seed))) : undefined,
+        turn: finite(r.turn) ? Math.max(1, Math.min(3, Math.round(r.turn))) : undefined,
+        swap: SWAP_KINDS.find((k) => k === r.swap),
+      }),
     });
   }
   return out;

@@ -92,17 +92,34 @@ export function addPart(
   const i = parts.length;
   const seed = Math.floor(hash(Math.round(x * 100), Math.round(y * 100), boardSeed, 4021) * 1e9);
   const part: Part = { kind: s.kind, ref: '', x, y, rot, cx, cy, h: f.h, seed, size: s.size, sink: s.sink, pads: [], fill };
-  const [ux, uy, vx, vy] = axes(rot);
   for (const p of f.pads) {
-    const px = x + ux * p.a + vx * p.b,
-      py = y + uy * p.a + vy * p.b;
-    const [hx, hy] = rot % 2 ? [p.hb, p.ha] : [p.ha, p.hb];
-    const out = p.out ? ([ux * p.out[0] + vx * p.out[1], uy * p.out[0] + vy * p.out[1]] as [number, number]) : undefined;
     part.pads.push(pads.length);
-    pads.push({ x: px, y: py, hx, hy, round: p.round, net: 0, part: i, role: p.role, out });
+    pads.push({ ...padAt(p, x, y, rot), round: p.round, net: 0, part: i, role: p.role });
   }
   parts.push(part);
   return part;
+}
+
+/** Where a footprint's pad lies on the board for a part at (x, y) turned `rot`: its middle, half sizes and way out. */
+function padAt(p: Foot['pads'][number], x: number, y: number, rot: Part['rot']): Pick<Pad, 'x' | 'y' | 'hx' | 'hy' | 'out'> {
+  const [ux, uy, vx, vy] = axes(rot);
+  const [hx, hy] = rot % 2 ? [p.hb, p.ha] : [p.ha, p.hb];
+  const out = p.out ? ([ux * p.out[0] + vx * p.out[1], uy * p.out[0] + vy * p.out[1]] as [number, number]) : undefined;
+  return { x: x + ux * p.a + vx * p.b, y: y + uy * p.a + vy * p.b, hx, hy, out };
+}
+
+/** How far from a pin the part it acts on may stand, mm, beyond its courtyard. */
+export const UNDER_REACH = 1.5;
+
+/** The part under a point: the one whose courtyard holds it, nearest its middle, else the nearest courtyard within `UNDER_REACH`; −1 for none. */
+export function partUnder(parts: readonly Part[], x: number, y: number): number {
+  let best = -1, bs = Infinity;
+  parts.forEach((p, i) => {
+    const out = Math.max(0, Math.abs(x - p.x) - p.cx, Math.abs(y - p.y) - p.cy);
+    const score = out > 0 ? UNDER_REACH + out : Math.hypot(x - p.x, y - p.y) / 1e3;
+    if (out <= UNDER_REACH && score < bs) [best, bs] = [i, score];
+  });
+  return best;
 }
 
 /** Processors from the largest down, with the side of the square each needs. */
@@ -183,6 +200,8 @@ const EDGE_TRIES = 8;
 
 /** How far from its pin a pinned part may stand, mm, beyond its own half size. */
 const PIN_REACH = 6;
+/** How far a turn pin's part may move to find room to turn, mm. */
+const TURN_REACH = 3;
 /** Salt for each pin's own stream of choices, so a pin changes nothing else the board chose. */
 const PIN_SALT = 6151;
 /** Salt for the stream that picks each part's variant: another look for the same kind of part. */
@@ -197,6 +216,8 @@ const SITE_SALT = 6211, PATCH_SALT = 6207, EDGE_SALT = 6205;
 const ORDER_SALT = 6209;
 /** Salts for the Layout style's choices: a tile's or block's turn, a block repeating one part, a section's technology, and connectors inside the board. */
 const ALIGN_SALT = 6217, REPEAT_SALT = 6221, TECH_SALT = 6229, INNER_SALT = 6233;
+/** Salt for the seed a mask gives the parts in its area, so a mask's seed 7 lays out its area unlike the board's seed 7. */
+const AREA_SALT = 6239;
 /** Extra clearance round each part at the airiest Spacing, mm, beyond what its courtyard keeps. */
 const AIRY = 1.2;
 /** A 4 × 4 ordered dither: the sites a repeating block keeps form a regular array, however full it is. */
@@ -278,6 +299,13 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     era = masks.at('era', x, y);
   };
   const sinksAt = (x: number, y: number) => (masks ? masks.on('heatsinks', x, y) : set.heatsinks);
+  // Masks with a seed of their own choose the parts in their area again (`ImageMask.seed`).
+  const seeded = !!masks?.seeded;
+  /** The seed each choice at a position draws from: a mask's own where one gives its area a seed, else the board's. */
+  const seedAt = (x: number, y: number): number => {
+    const own = seeded ? masks!.seedAt(x, y) : undefined;
+    return own === undefined ? set.seed : Math.floor(hash(own, AREA_SALT) * 1e9);
+  };
 
   const zoneAt = (x: number, y: number) => {
     const c = cellAt(plan, x, y);
@@ -327,9 +355,10 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const aged = (scale = 1): boolean => {
     if (!(era > 0)) return false;
     const r = rnd();
-    if (groups > 0 && hash(Math.round(atX * 10), Math.round(atY * 10), set.seed, TECH_SALT) < groups) {
+    const seed = groups > 0 ? seedAt(atX, atY) : set.seed;
+    if (groups > 0 && hash(Math.round(atX * 10), Math.round(atY * 10), seed, TECH_SALT) < groups) {
       const b = blockAt(atX, atY);
-      if (b >= 0) return hash(b, set.seed, TECH_SALT + 1) < era * scale;
+      if (b >= 0) return hash(b, seed, TECH_SALT + 1) < era * scale;
     }
     return r < era * scale;
   };
@@ -471,7 +500,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     }
     const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
     occ.take(x - cx, y - cy, x + cx, y + cy);
-    const part = addPart(parts, pads, s, x, y, rot, set.seed, fillAt(x, y), f);
+    const part = addPart(parts, pads, s, x, y, rot, seedAt(x, y), fillAt(x, y), f);
     if (rot === along) {
       alongStroke.add(part);
       guidance?.stripTurns?.push(parts.length - 1);
@@ -481,12 +510,12 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
 
   let vary = sequence(set.seed * 7919 + VARY_SALT);
   /**
-   * Give what is placed next streams of its own, from where it stands, so that what is chosen here
-   * doesn't hang on how many choices were made before it elsewhere: a slider then changes the board
-   * a little at a time rather than drawing it all again.
+   * Give what is placed next streams of its own, from where it stands and the `seed` there, so that
+   * what is chosen here doesn't hang on how many choices were made before it elsewhere: a slider
+   * then changes the board a little at a time rather than drawing it all again.
    */
-  const own = (...at: number[]) => {
-    const s = Math.floor(hash(...at, set.seed) * 1e9);
+  const own = (seed: number, ...at: number[]) => {
+    const s = Math.floor(hash(...at, seed) * 1e9);
     rnd = sequence(s);
     vary = sequence(s + VARY_SALT);
   };
@@ -850,6 +879,9 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     });
   };
 
+  /** A pin's own stream of choices, from where it stands, so a pin changes nothing else the board chose. */
+  const pinStream = (pin: PlacedPin) => sequence(set.seed * 7919 + Math.floor(hash(Math.round(pin.x * 100), Math.round(pin.y * 100), PIN_SALT) * 1e6));
+
   // Pins first, so what was asked for has the room it needs, each at the free spot nearest it.
   if (pins.length) {
     const main = rnd;
@@ -857,7 +889,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       const stage = PIN_KINDS[pin.kind].stage;
       if (stage !== 'part' && stage !== 'edge' && stage !== 'hole') continue;
       // Each pin draws its choices from a stream of its own.
-      rnd = sequence(set.seed * 7919 + Math.floor(hash(Math.round(pin.x * 100), Math.round(pin.y * 100), PIN_SALT) * 1e6));
+      rnd = pinStream(pin);
       here(pin.x, pin.y);
       outcomes[pin.id] = stage === 'edge' ? pinEdge(pin) : stage === 'hole' ? pinHole(pin) : pinPart(pin);
     }
@@ -956,7 +988,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     ];
     for (const e of edges) {
       if (set.connectorEdges && !set.connectorEdges.includes(sideOf(e.normal))) continue;
-      own(e.rot, EDGE_SALT);
+      own(set.seed, e.rot, EDGE_SALT);
       let t = -e.half + 8 + rnd() * 6;
       while (t < e.half - 8) {
         const bx = e.normal[0] * (e.reach - 5) + e.along[0] * t, by = e.normal[1] * (e.reach - 5) + e.along[1] * t;
@@ -1047,7 +1079,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const coreZones = [CORE, POWER, LOGIC];
   for (const patch of patches(CORE)) {
     here(patch.x, patch.y);
-    own(patch.cells[0], CORE, PATCH_SALT);
+    own(seedAt(patch.x, patch.y), patch.cells[0], CORE, PATCH_SALT);
     let placedHere = 0;
     const area = patch.cells.length * plan.cell * plan.cell;
     for (const proc of PROCESSORS) {
@@ -1068,7 +1100,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
 
   // Power: regulators with their inductors and capacitors, or banks of capacitors.
   for (const patch of patches(POWER)) {
-    own(patch.cells[0], POWER, PATCH_SALT);
+    own(seedAt(patch.x, patch.y), patch.cells[0], POWER, PATCH_SALT);
     const area = patch.cells.length * plan.cell * plan.cell;
     const tries = Math.max(1, Math.round((area / 120) * (0.4 + patch.dark)));
     for (let n = 0; n < tries * 3; n++) {
@@ -1146,7 +1178,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       if (done.some(([x, y]) => Math.hypot(x - site.x, y - site.y) < INNER_APART)) continue;
       tries++;
       here(site.x, site.y);
-      own(Math.round(site.x * 10), Math.round(site.y * 10), INNER_SALT);
+      own(seedAt(site.x, site.y), Math.round(site.x * 10), Math.round(site.y * 10), INNER_SALT);
       const r = rnd(), old = aged();
       const s: Spec = !old && r < 0.4 ? { kind: 'ffc', size: [] } : r < 0.75 ? variant({ kind: 'header', size: [6 + 2 * Math.floor(rnd() * 8), 2] }, old) : { kind: 'jst', size: [2 + Math.floor(rnd() * 5)] };
       const rot = Math.floor(rnd() * 4) as Part['rot'];
@@ -1207,7 +1239,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
 
   const align = set.alignment ?? 0;
   /** The turn a whole block takes: its own, or with Alignment near Tidy the board's, which reads across the sheet. */
-  const patchTurn = (b: number): Part['rot'] => (hash(b, set.seed, ALIGN_SALT + 1) < Math.max(0, -2 * align - 1) ? readingTurn() : hash(b, set.seed, ALIGN_SALT) < 0.5 ? 0 : 1);
+  const patchTurn = (b: number, seed: number): Part['rot'] => (hash(b, seed, ALIGN_SALT + 1) < Math.max(0, -2 * align - 1) ? readingTurn() : hash(b, seed, ALIGN_SALT) < 0.5 ? 0 : 1);
   /**
    * With Alignment towards Follow the image, the turn that lays a part's length along the picture's
    * lines at a site, for a share of sites that grows with the dial and how clear the lines are
@@ -1215,7 +1247,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
    */
   const lineTurn = (x: number, y: number, salt: number): Part['rot'] | null => {
     const c = cellAt(plan, x, y);
-    if (align <= 0 || !lines || c < 0 || hash(Math.round(x * 10), Math.round(y * 10), set.seed, salt, ALIGN_SALT) >= align * Math.min(1, 2 * lines.strength[c])) return null;
+    if (align <= 0 || !lines || c < 0 || hash(Math.round(x * 10), Math.round(y * 10), seedAt(x, y), salt, ALIGN_SALT) >= align * Math.min(1, 2 * lines.strength[c])) return null;
     return Math.abs(lines.dx[c]) >= Math.abs(lines.dy[c]) ? 0 : 1;
   };
   /**
@@ -1227,16 +1259,17 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const blockTurn = (x: number, y: number, salt: number): Part['rot'] => {
     const c = cellAt(plan, x, y);
     const block = Math.floor((c % plan.W) / 6) * 977 + Math.floor(c / plan.W / 6);
-    const mine: Part['rot'] = hash(block, set.seed, salt + 1) < 0.5 ? 0 : 1;
+    const seed = seedAt(x, y);
+    const mine: Part['rot'] = hash(block, seed, salt + 1) < 0.5 ? 0 : 1;
     if (align === 0 || c < 0) return mine;
-    if (align < 0) return hash(block, set.seed, ALIGN_SALT + 2) < Math.min(1, -2 * align) ? patchTurn(patchOf[c]) : mine;
+    if (align < 0) return hash(block, seed, ALIGN_SALT + 2) < Math.min(1, -2 * align) ? patchTurn(patchOf[c], seed) : mine;
     return lineTurn(x, y, salt) ?? mine;
   };
   /** A passive's turn in a row: a quarter on from the chips', or along the picture's lines where the site follows them. */
   const passiveTurn = (x: number, y: number, salt: number, rot: Part['rot']): Part['rot'] => lineTurn(x, y, salt) ?? (((rot + 1) % 2) as Part['rot']);
   const repetition = set.repetition ?? 0;
   /** The block a site repeats one part over, by its first cell, or −1: a share of logic and passive blocks, as Repetition asks. */
-  const repeats = (c: number): number => (repetition > 0 && c >= 0 && (plan.zone[c] === LOGIC || plan.zone[c] === PASSIVES) && hash(patchOf[c], set.seed, REPEAT_SALT) < repetition ? patchOf[c] : -1);
+  const repeats = (c: number, seed: number): number => (repetition > 0 && c >= 0 && (plan.zone[c] === LOGIC || plan.zone[c] === PASSIVES) && hash(patchOf[c], seed, REPEAT_SALT) < repetition ? patchOf[c] : -1);
 
   /** Plan cells of strip ground no further than `half` board mm from its edge: the strokes corridor lanes follow, not broad dark ground. */
   const narrowStrips = (strip: (x: number, y: number) => boolean, half: number): Uint8Array => {
@@ -1309,7 +1342,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       const gone = new Set<Part>();
       for (const p of fillers) {
         const miss = -missAt(drawn, p.x, p.y) - PART_MISS;
-        if (miss > 0 && hash(Math.round(p.x * 10), Math.round(p.y * 10), set.seed, TUNE_SALT, pass) < miss / 0.3) gone.add(p);
+        if (miss > 0 && hash(Math.round(p.x * 10), Math.round(p.y * 10), seedAt(p.x, p.y), TUNE_SALT, pass) < miss / 0.3) gone.add(p);
       }
       if (gone.size) {
         drop(gone);
@@ -1323,7 +1356,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
           // strip ground is left open for the lanes the router runs along it between chips.
           if (!inZones(mask, zoneAt(x, y)) || (masks ? masks.on('pour', x, y) : set.pour) || lanes?.[cellAt(plan, x, y)]) continue;
           const miss = missAt(drawn, x, y);
-          if (miss > PART_MISS) spots.push({ x: snap(x), y: snap(y), miss: miss + 0.05 * hash(Math.round(x * 10), Math.round(y * 10), set.seed, TUNE_SALT) });
+          if (miss > PART_MISS) spots.push({ x: snap(x), y: snap(y), miss: miss + 0.05 * hash(Math.round(x * 10), Math.round(y * 10), seedAt(x, y), TUNE_SALT) });
         }
       spots.sort((a, b) => b.miss - a.miss);
       const visits = new Map<number, number>();
@@ -1341,7 +1374,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         if (budget <= 0) break;
         if (!occ.free(x - 0.6, y - 0.6, x + 0.6, y + 0.6)) continue;
         here(x, y);
-        own(Math.round(x * 10), Math.round(y * 10), TUNE_SALT, pass);
+        own(seedAt(x, y), Math.round(x * 10), Math.round(y * 10), TUNE_SALT, pass);
         const f = fillAt(x, y), z = zoneAt(x, y);
         // Where it missed most and chips belong, a small chip; else a passive, the bigger the darker.
         const s: Spec = miss > 0.3 && z >= LOGIC && rnd() < 0.5
@@ -1374,7 +1407,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const rows = (zones: number[], pitchX0: number, pitchY0: number, salt: number, make: (x: number, y: number, rot: Part['rot'], fill: number, rep: number, prot: Part['rot']) => void) => {
     const mask = zoneMask(zones);
     const pitchX = pitchX0 * spacing, pitchY = pitchY0 * spacing;
-    const sites: { x: number; y: number; f: number; at: number; rep: number }[] = [];
+    const sites: { x: number; y: number; f: number; at: number; rep: number; seed: number }[] = [];
     let row = 0;
     for (let y = -hh + pitchY / 2; y < hh; y += pitchY, row++) {
       let col = 0;
@@ -1383,21 +1416,22 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         here(x, y);
         const f = fillAt(x, y);
         const i = Math.round(x * 10), j = Math.round(y * 10);
-        const rep = repeats(cellAt(plan, x, y));
-        if (rep >= 0 ? (BAYER[(row & 3) * 4 + (col & 3)] + 0.5) / 16 > keepAt(patchFill.get(rep)!) : hash(i, j, set.seed, salt) > keepAt(f)) continue;
-        sites.push({ x, y, f, at: hash(i, j, set.seed, salt, ORDER_SALT), rep });
+        const seed = seedAt(x, y);
+        const rep = repeats(cellAt(plan, x, y), seed);
+        if (rep >= 0 ? (BAYER[(row & 3) * 4 + (col & 3)] + 0.5) / 16 > keepAt(patchFill.get(rep)!) : hash(i, j, seed, salt) > keepAt(f)) continue;
+        sites.push({ x, y, f, at: hash(i, j, seed, salt, ORDER_SALT), rep, seed });
       }
     }
     // Visited in an order of their own, so the few parts a board has only so many of fall anywhere on it.
     sites.sort((a, b) => a.at - b.at);
     const main = rnd, mainVary = vary;
-    for (const { x, y, f, rep } of sites) {
+    for (const { x, y, f, rep, seed } of sites) {
       here(x, y);
       // Each site draws its choices from streams of its own; in a repeating block, the block's.
-      if (rep >= 0) own(rep, salt, REPEAT_SALT);
-      else own(Math.round(x * 10), Math.round(y * 10), salt, SITE_SALT);
+      if (rep >= 0) own(seed, rep, salt, REPEAT_SALT);
+      else own(seed, Math.round(x * 10), Math.round(y * 10), salt, SITE_SALT);
       filling = true;
-      const rot = rep >= 0 ? patchTurn(rep) : blockTurn(x, y, salt);
+      const rot = rep >= 0 ? patchTurn(rep, seed) : blockTurn(x, y, salt);
       make(snap(x), snap(y), rot, rep >= 0 ? patchFill.get(rep)! : f, rep, rep >= 0 ? (((rot + 1) % 2) as Part['rot']) : passiveTurn(x, y, salt, rot));
       filling = false;
     }
@@ -1438,7 +1472,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     // A repeating block is a bank of one passive, resistors or capacitors, in one size.
     const r = rep >= 0 ? 0.14 + 0.86 * rnd() : rnd();
     if (rep < 0 && r >= 0.14 && r < 0.14 + 0.06 * era && few({ kind: 'photoresistor', size: [] }, x, y, rot, [PASSIVES, LOGIC])) return;
-    const cls = rep >= 0 ? (r < 0.57 ? RES : CAP) : hash(Math.round(y * 3), set.seed, 5207) < 0.5 ? RES : CAP;
+    const cls = rep >= 0 ? (r < 0.57 ? RES : CAP) : hash(Math.round(y * 3), seedAt(x, y), 5207) < 0.5 ? RES : CAP;
     const s: Spec = r < 0.03 ? transistor() : r < 0.06 ? { kind: 'tp', size: [1.5] } : passive(r < 0.1 ? LED : r < 0.14 ? BEAD : cls, rnd() < 0.5 * upAt(f) && chip !== '0805' ? UP[chip] : paler(chip, f));
     filler(put(s, x, y, prot, [PASSIVES, LOGIC]));
   });
@@ -1481,6 +1515,71 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   // Once the ordinary components have sites, only a stroke still short of terminals needs a circuit.
   if (guidance?.strips) assemblies.push(...makeAssemblies());
   if (tune) tuneFillers(tune);
+
+  /** Turn a part by `by` quarter turns about its middle, or the nearest spot with room, its pads with it. */
+  const turnPart = (p: Part, by: number): boolean => {
+    const rot = ((p.rot + by) % 4) as Part['rot'];
+    const s: Spec = { kind: p.kind, size: p.size, sink: p.sink };
+    occ.release(p.x - p.cx, p.y - p.cy, p.x + p.cx, p.y + p.cy);
+    let at: [number, number] | null = null;
+    let f: Foot | null = fits(s, p.x, p.y, rot, null, { pinned: true });
+    if (f) at = [p.x, p.y];
+    else near(p.x, p.y, TURN_REACH, (x, y) => !!(f = fits(s, x, y, rot, null, { pinned: true })) && !!(at = [x, y]));
+    if (!f || !at) {
+      occ.take(p.x - p.cx, p.y - p.cy, p.x + p.cx, p.y + p.cy);
+      return false;
+    }
+    const foot: Foot = f;
+    const [x, y] = at;
+    const [cx, cy] = rot % 2 ? [foot.hw, foot.hl] : [foot.hl, foot.hw];
+    occ.take(x - cx, y - cy, x + cx, y + cy);
+    foot.pads.forEach((q, k) => Object.assign(pads[p.pads[k]], padAt(q, x, y, rot)));
+    Object.assign(p, { x, y, rot, cx, cy });
+    return true;
+  };
+  /** Put a swap pin's part in the place of `p`, or `p` back where it stood when the new part finds no room. */
+  const swapPart = (pin: PlacedPin, p: Part): boolean => {
+    const old = { ...p };
+    drop(new Set([p]));
+    fillers.delete(p);
+    rnd = pinStream(pin);
+    vary = sequence(Math.floor(rnd() * 1e9) + VARY_SALT);
+    here(p.x, p.y);
+    if (pinPart({ ...pin, kind: pin.swap ?? 'logicChip', x: p.x, y: p.y })) return true;
+    const back = addPart(parts, pads, old, old.x, old.y, old.rot, set.seed, old.fill ?? 0);
+    Object.assign(back, { ...old, pads: back.pads });
+    occ.take(old.x - old.cx, old.y - old.cy, old.x + old.cx, old.y + old.cy);
+    return false;
+  };
+  // Pins that change the part under them, on the board as laid out: first those that take a part
+  // away, so a part swapped in has the room they leave, then swaps, then turns, so a part swapped
+  // in can be turned too. A part of a circuit drawn along a stroke keeps its place: its copper is
+  // already laid.
+  const changes = pins.filter((pin) => PIN_KINDS[pin.kind].stage === 'change');
+  if (changes.length) {
+    const main = rnd, mainVary = vary;
+    for (const kind of ['removePart', 'swapPart', 'turnPart'] as const)
+      for (const pin of changes) {
+        if (pin.kind !== kind) continue;
+        const i = partUnder(parts, pin.x, pin.y);
+        const p = parts[i];
+        if (!p || assemblies.some((g) => g.parts.includes(i))) {
+          outcomes[pin.id] = false;
+          continue;
+        }
+        if (kind === 'removePart') {
+          drop(new Set([p]));
+          fillers.delete(p);
+          outcomes[pin.id] = true;
+        } else if (kind === 'swapPart') outcomes[pin.id] = swapPart(pin, p);
+        // A connector on the edge keeps facing out of it.
+        else outcomes[pin.id] = !p.face && turnPart(p, pin.turn ?? 1);
+      }
+    rnd = main;
+    vary = mainVary;
+    era = set.era;
+    density = set.density;
+  }
 
   // Designators in reading order, each letter counted on its own.
   const order = parts.map((_, i) => i).sort((a, b) => Math.round(parts[b].y / 6) - Math.round(parts[a].y / 6) || parts[a].x - parts[b].x);

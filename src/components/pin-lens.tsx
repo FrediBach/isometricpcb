@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MinusIcon, PlusIcon } from 'lucide-react';
 import { apply, scaleOf } from '../image-map';
-import { edgeOnSheet, isBlock, isEdge, PIN_KINDS, pinName } from '../image-pins';
+import { edgeOnSheet, isBlock, isEdge, isOnPart, PIN_KINDS, pinName } from '../image-pins';
 import type { PinEditing } from './pin-layer';
 
 /** The lens's side on screen, px. */
@@ -15,8 +15,8 @@ const ARM = 0.1;
 
 /**
  * Where the lens looks, sheet mm: the pin's point (on the board's edge for a connector), the span
- * it frames at first, and a block pin's circle. It frames a block pin's whole circle, a seed pin's
- * part and its neighbours, and the parts round anything else.
+ * it frames at first, and a block pin's circle. It frames a block pin's whole circle, the part
+ * under a pin that changes or reseeds it and its neighbours, and the parts round anything else.
  */
 function frameOf({ pins, selected, map }: PinEditing): { cx: number; cy: number; framing: number; ring: number } {
   const pin = pins.find((p) => p.id === selected);
@@ -27,7 +27,7 @@ function frameOf({ pins, selected, map }: PinEditing): { cx: number; cy: number;
   // Sheet mm per picture pixel, on average: on the board a circle is seen as an ellipse.
   const short = Math.min(map.w, map.h) * scaleOf(map.toSheet);
   if (isBlock(pin.kind)) return { cx: sx, cy: sy, framing: 2.4 * (pin.r + pin.feather / 2) * short, ring: pin.r * short };
-  return { cx: sx, cy: sy, framing: pin.kind === 'seed' ? 10 : PIN_KINDS[pin.kind].stage === 'hole' ? 16 : 24, ring: 0 };
+  return { cx: sx, cy: sy, framing: isOnPart(pin.kind) ? 10 : PIN_KINDS[pin.kind].stage === 'hole' ? 16 : 24, ring: 0 };
 }
 
 type Props = {

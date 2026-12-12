@@ -1,12 +1,12 @@
-import { useState } from 'react';
-import { EyeIcon, EyeOffIcon, ShuffleIcon, Trash2Icon } from 'lucide-react';
+import { EyeIcon, EyeOffIcon, Trash2Icon } from 'lucide-react';
+import { Segmented } from '@/components/ui/segmented';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { useSettings } from '../app/settings-context';
-import { useNativeChange } from '../app/use-native-change';
-import { isBlock, isEdge, pinName, PIN_GROUPS, PIN_KINDS, PIN_FEATHER_MAX, PIN_RADIUS, PINS_MAX, SEED_MAX, type ImagePin, type PinKindId, type PinOutcomes } from '../image-pins';
+import { isBlock, isEdge, pinName, PIN_GROUPS, PIN_KINDS, PIN_FEATHER_MAX, PIN_RADIUS, PINS_MAX, SWAP_KINDS, type ImagePin, type PinKindId, type PinOutcomes } from '../image-pins';
 import { Hint, SliderField } from './fields';
 import { PIN_ICONS } from './pin-icons';
+import { SeedField } from './seed-field';
 
 const TEXT_BUTTON = 'rounded-sm text-[12px] underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-40';
 const ICON_BUTTON = 'grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-3.5';
@@ -49,7 +49,7 @@ export function PinPanel({ selected, onSelect, onAdd, outcomes, edge }: Props) {
 
   return (
     <div>
-      <Hint className="mt-0">Pin a part or block to a spot on the image. You can also pin a mounting hole or give a part its own seed.</Hint>
+      <Hint className="mt-0">Pin a part or block to a spot on the image. You can also pin a mounting hole, or remove, turn, swap or reseed the part under a pin.</Hint>
       {pins.length > 0 && (
         <ul className="m-0 mb-2 list-none border-t p-0">
           {pins.map((p) => {
@@ -134,46 +134,45 @@ function PinSettings({ pin, name, made, edge, update, onDone }: PinSettingsProps
           <SliderField label="Edge softness" value={pin.feather} min={0} max={PIN_FEATHER_MAX} step={0.005} display={`${Math.round((pin.feather / PIN_FEATHER_MAX) * 100)}%`} hint="Increase to blend the block into its surroundings." onChange={(feather) => update({ ...pin, feather }, true)} />
         </>
       )}
-      {pin.kind === 'seed' && <SeedField seed={pin.seed ?? 1} onChange={(seed) => update({ ...pin, seed })} />}
+      {pin.kind === 'seed' && <SeedField seed={pin.seed ?? 1} label="Pin seed" onChange={(seed) => update({ ...pin, seed })} />}
+      {pin.kind === 'turnPart' && (
+        <Segmented aria-label="Turn by" value={String(pin.turn ?? 1)} onValueChange={(v) => update({ ...pin, turn: Number(v) })} className="mb-2.5 flex w-full"
+          items={[{ value: '1', label: '90°' }, { value: '2', label: '180°' }, { value: '3', label: '270°' }]} />
+      )}
+      {pin.kind === 'swapPart' && <SwapField kind={pin.swap ?? 'logicChip'} onChange={(swap) => update({ ...pin, swap })} />}
       <Hint className="mt-0">Click the drawing or drag the symbol to move the pin. The arrow keys nudge it. Press Done to finish.</Hint>
     </div>
   );
 }
 
-/** A seed pin's number, typed in or shuffled. */
-function SeedField({ seed, onChange }: { seed: number; onChange: (seed: number) => void }) {
-  const [draft, setDraft] = useState(String(seed));
-  const apply = (v: number) => {
-    setDraft(String(v));
-    onChange(v);
-  };
-  const input = useNativeChange<HTMLInputElement>((el) => {
-    const v = Math.round(Number(el.value));
-    apply(Number.isFinite(v) && v > 0 ? Math.min(SEED_MAX, v) : 1);
-  });
+/** The part a swap pin puts in place of the one under it, from the kinds of part pin. */
+function SwapField({ kind, onChange }: { kind: PinKindId; onChange: (kind: PinKindId) => void }) {
   return (
-    <div className="mb-2.5 flex h-9 items-stretch overflow-hidden rounded-md border border-input bg-card focus-within:border-foreground/40 focus-within:ring-3 focus-within:ring-ring/30">
-      <span className="micro self-center pl-3">No.</span>
-      <input
-        ref={input}
-        type="number"
-        min={1}
-        max={SEED_MAX}
-        step={1}
-        aria-label="Pin seed"
-        className="readout min-w-0 flex-1 bg-transparent px-2 text-[14px] outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-      />
-      <button
-        type="button"
-        onClick={() => apply(1 + Math.floor(Math.random() * SEED_MAX))}
-        className="m-1 flex items-center gap-1.5 rounded-[4px] border border-input bg-background px-2.5 text-[13px] font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
-      >
-        <ShuffleIcon className="size-3.5" />
-        Shuffle
-      </button>
+    <div className="mb-2.5 flex items-center justify-between gap-2 text-[13px]">
+      <span>Put in its place</span>
+      <Select value={kind} onValueChange={(v) => onChange(v as PinKindId)}>
+        <SelectTrigger aria-label="Put in its place" className="h-8 bg-card"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {PIN_GROUPS.map((g) => {
+            const kinds = g.kinds.filter((k) => SWAP_KINDS.includes(k));
+            if (!kinds.length) return null;
+            return (
+              <SelectGroup key={g.caption}>
+                <SelectLabel>{g.caption}</SelectLabel>
+                {kinds.map((k) => {
+                  const Icon = PIN_ICONS[k];
+                  return (
+                    <SelectItem key={k} value={k}>
+                      <Icon aria-hidden />
+                      {PIN_KINDS[k].label}
+                    </SelectItem>
+                  );
+                })}
+              </SelectGroup>
+            );
+          })}
+        </SelectContent>
+      </Select>
     </div>
   );
 }

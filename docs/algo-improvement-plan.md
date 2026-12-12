@@ -52,6 +52,8 @@ To keep the panel manageable, B2–B5 could sit together in one folded "Layout s
 2. **Re-roll an area:** a mask value with its own seed. This only stays local once A4 is done.
 3. **Board types:** presets such as Dev board, Audio, Power supply, Retro computer, Phone and Synth module, each setting the block mix, rules, technology, connectors and repetition. These can start as plain settings presets with no engine change.
 
+*Status, December 2026:* C1–C3 are in. **Remove part**, **Turn part** (90°, 180° or 270°) and **Swap part** (for any part pin's part) are pins under *The part under the pin*, beside the seed pin; they act on the board as placed and tuned, removes first, then swaps, then turns, and leave every other part where it was. A mask can **Re-roll parts here** with a seed of its own (`ImageMask.seed`), which the fillers, processor and power patches, inner connectors and tuning read through `MaskField.seedAt()`; edge connectors, exotic parts, pins and routing keep the drawing's seed. **Board type** at the top of Components applies one of seven presets (`src/board-types.ts`) in one undoable change, and shows *Custom* once a setting is moved. With none of them used, every board is as it was. See [board-rules.md](board-rules.md#placement).
+
 **D. Larger changes for later:**
 - Score a few legal spots per part instead of taking the first. Score on the tone it adds, alignment with its neighbours, distance to the parts it is wired to, and how much of other parts its raised body hides from the camera.
 - Place common sub-circuits as one unit, reusing `recipes.ts`: an op-amp channel, an LED-and-resistor row, a USB input with its protection parts.

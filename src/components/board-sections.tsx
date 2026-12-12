@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ShuffleIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { circuitPreview, FORMAT } from '../app/model';
 import { useSettings } from '../app/settings-context';
 import { useNativeChange } from '../app/use-native-change';
@@ -9,6 +10,7 @@ import { isExotic, type ComponentTypeId } from '../part-rules';
 import { EXOTIC_TYPE_IDS, EXOTIC_TYPES, PART_TYPE_IDS, PART_TYPES, validExoticTypes, validPartTypes } from '../part-types';
 import { EDGE_SIDES, MIX_KEYS, type EdgeSide, type MixKey, type Settings } from '../settings';
 import { ZONE_INFO, ZONES } from '../board';
+import { BOARD_TYPES, boardTypeOf, boardTypeValues, type BoardTypeValues } from '../board-types';
 import { BoolSetting, FieldLock, NumberSetting } from './controls';
 import { Caption, FieldGroup, FoldingSection, Hint, Key, KeyGrid } from './fields';
 import { RulePanel } from './rule-panel';
@@ -33,12 +35,11 @@ export function BoardViewSection() {
 }
 
 /** The mix of parts the board receives and the layout variation used to place them. */
-export function ComponentsSection({ onSeed, resets }: { onSeed: (seed: number) => void; resets: number }) {
+export function ComponentsSection({ onSeed, onBoardType, resets }: { onSeed: (seed: number) => void; onBoardType: (values: BoardTypeValues) => void; resets: number }) {
   const { set, change } = useSettings();
   const off = new Set(set.partsOff);
   const exotic = new Set(set.exotics);
   const standard = PART_TYPE_IDS.length - off.size;
-  const enabled = standard + exotic.size;
 
   function idle(type: ComponentTypeId) {
     if (isExotic(type)) return exotic.has(type) ? undefined : 'Enable this type under Exotic components for automatic placement.';
@@ -46,7 +47,8 @@ export function ComponentsSection({ onSeed, resets }: { onSeed: (seed: number) =
   }
 
   return (
-    <FoldingSection index={4} title="Components" summary={`${enabled} ${enabled === 1 ? 'type' : 'types'} · Seed ${set.seed}`}>
+    <FoldingSection index={4} title="Components" summary={`${boardTypeOf(set)?.label ?? 'Custom'} · Seed ${set.seed}`}>
+      <BoardTypeMenu onChoose={onBoardType} />
       <NumberSetting name="era" label="Component technology" hint="Move towards through-hole for older packages with legs that pass through the board." />
       <NumberSetting name="density" label="Part density" hint="Adjust how tightly parts are packed across the image." />
       <NumberSetting name="blockSize" label="Block size" hint="Smaller blocks follow finer image detail. Larger blocks group parts into broader areas." />
@@ -91,6 +93,30 @@ export function ComponentsSection({ onSeed, resets }: { onSeed: (seed: number) =
         </FieldGroup>
       </div>
     </FoldingSection>
+  );
+}
+
+/** Presets for the kind of board: each sets the block mix, technology, Layout style, connectors and rules at once. */
+function BoardTypeMenu({ onChoose }: { onChoose: (values: BoardTypeValues) => void }) {
+  const { set } = useSettings();
+  const type = boardTypeOf(set);
+  return (
+    <>
+      <div className="mb-2 flex items-center justify-between gap-2 text-[13px]">
+        <span>Board type</span>
+        <Select value={type?.id ?? 'custom'} onValueChange={(id) => {
+          const t = BOARD_TYPES.find((o) => o.id === id);
+          if (t) onChoose(boardTypeValues(t));
+        }}>
+          <SelectTrigger aria-label="Board type" className="h-8 bg-card"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {!type && <SelectItem value="custom" disabled>Custom</SelectItem>}
+            {BOARD_TYPES.map((t) => <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      <Hint>{type ? `${type.note} Adjust any setting below to make it your own.` : 'Your own mix. Choose a board type to start again from a preset of the block mix, technology, layout style, connectors and component rules.'}</Hint>
+    </>
   );
 }
 

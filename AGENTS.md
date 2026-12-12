@@ -26,7 +26,7 @@ node lab/view.mjs test/out/<case>.svg   # paint a finished SVG to PNG
 - `src/scene.ts`: the pipeline and its caches (`LOOK` settings re-read the picture, `LAYOUT` settings lay the board out again, the rest only redraw it), and `onBoard()`, which lays the picture on the board in perspective.
 - `src/board.ts`: the `Board`, `Plan`, `Part`, `Pad`, `Trace`, `Via` types; zones; the board's size and outline.
 - `src/zones.ts`: the plan, matching each cell's zone and fill to the picture. `src/materials.ts`: each zone's calibrated tone, written by the calibration lab.
-- `src/place.ts`: placement. `src/footprints.ts`: every kind of part's pads, courtyard, height and designator letter.
+- `src/place.ts`: placement, and the pins that change the part under them. `src/board-types.ts`: board-type presets. `src/footprints.ts`: every kind of part's pads, courtyard, height and designator letter.
 - `src/route.ts`: the octilinear router, vias, buses, stitching. `src/silk.ts`: silkscreen.
 - `src/art.ts`: board art: an SVG read without a DOM, laid on the board, and the ground it keeps (`ArtKeep`) that placement, routing and lettering stay off. `src/app/art-store.ts`, `use-artwork.ts`, `components/art-well.tsx`: storing and placing it.
 - `src/tune.ts`: drawing, measuring and tuning the pour. `src/pour.ts`: the pour's planes (weights, traced zones, clearances, outlines, hatch angles).

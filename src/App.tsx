@@ -11,6 +11,7 @@ import { useArtwork } from './app/use-artwork';
 import { AboutDialog } from './components/about-dialog';
 import { ArtworkSection, ImageSection, MasksSection, PensSection, PinsSection, ResetSettings, SheetSection, ToneSection } from './components/sections';
 import { BoardViewSection, ComponentsSection, CopperSection, LineworkSection } from './components/board-sections';
+import type { BoardTypeValues } from './board-types';
 import { SettingsActions } from './components/settings-actions';
 import { SettingsGroup } from './components/fields';
 import { Preview, Stats, Toolbar, type Overlay, type Zoom } from './components/stage';
@@ -220,6 +221,12 @@ export function App() {
     schedule(0);
   }
 
+  /** A board type's settings, all in one change that Undo steps back. */
+  function setBoardType(values: BoardTypeValues): void {
+    commit({ ...live.current, ...values });
+    schedule(0);
+  }
+
   function openPlot(): void {
     setPlotSeen(true);
     setPlotOpen(true);
@@ -318,7 +325,7 @@ export function App() {
       </SettingsGroup>
       <SettingsGroup title="Board layout">
         <BoardViewSection />
-        <ComponentsSection onSeed={setSeed} resets={resets} />
+        <ComponentsSection onSeed={setSeed} onBoardType={setBoardType} resets={resets} />
         <CopperSection />
       </SettingsGroup>
       <SettingsGroup title="Local edits">

@@ -13,6 +13,7 @@ import { apply, type Affine } from './image-map';
 import type { Grid } from './image-tone';
 import type { Settings } from './settings';
 import { validRules, type ComponentTypeId, type PartRule, type RuleValues } from './part-rules';
+import { SEED_MAX } from './image-pins';
 
 /** Settings a mask can set for its part of the picture, in the order the panel lists them. */
 export const MASK_KEYS = [
@@ -71,6 +72,12 @@ export type ImageMask = {
   /** Rules for types of component inside it, over the drawing's own. */
   rules?: PartRule[];
   tint?: SourceTint;
+  /**
+   * A seed of its own for the parts inside it, 1–`SEED_MAX`: where the mask applies at least half,
+   * the layout draws its choices from this rather than the drawing's seed, so the parts there are
+   * chosen again while the rest of the board stays as it was.
+   */
+  seed?: number;
 };
 
 /** Widest feather, as a share of the picture's shorter side. */
@@ -127,16 +134,19 @@ export function mainValue(set: Settings, key: MaskKey): number {
 export const isSwitch = (k: MaskKey): k is MaskSwitch => (MASK_SWITCHES as readonly MaskKey[]).includes(k);
 
 /** Masks that take part in the drawing. */
-export const activeMasks = (masks: readonly ImageMask[] | undefined) => (masks ?? []).filter((m) => !m.off && m.amount > 0 && (m.zone || Object.keys(m.values).length > 0 || !!m.rules?.length || (m.tint?.amount ?? 0) > 0));
+export const activeMasks = (masks: readonly ImageMask[] | undefined) => (masks ?? []).filter((m) => !m.off && m.amount > 0 && (steers(m) || (m.tint?.amount ?? 0) > 0));
+/** Whether a mask changes the layout or the drawing: a block, settings, rules or a seed. */
+const steers = (m: ImageMask) => !!m.zone || Object.keys(m.values).length > 0 || !!m.rules?.length || !!m.seed;
 
-/** A cache key for the masks that change `keys`, with their blocks and rules for components too when `zones` is set: both steer the layout. */
+/** A cache key for the masks that change `keys`, with their blocks, rules for components and seeds too when `zones` is set: all three steer the layout. */
 export function masksKey(masks: readonly ImageMask[] | undefined, keys: readonly MaskKey[], zones = false): string {
   const out: unknown[] = [];
   for (const m of activeMasks(masks)) {
     const values = keys.filter((k) => m.values[k] !== undefined).map((k) => [k, m.values[k]]);
     const zone = zones ? m.zone : undefined;
     const rules = zones && m.rules?.length ? m.rules : undefined;
-    if (values.length || zone || rules) out.push([m.shape, m.pts, m.angle, m.round, m.feather, m.amount, m.invert, values, zone, rules]);
+    const seed = zones ? m.seed : undefined;
+    if (values.length || zone || rules || seed) out.push([m.shape, m.pts, m.angle, m.round, m.feather, m.amount, m.invert, values, zone, rules, seed]);
   }
   return out.length ? JSON.stringify(out) : '';
 }
@@ -293,7 +303,7 @@ export class MaskField {
 
   constructor(masks: readonly ImageMask[], private readonly set: Settings, readonly grid: Grid, toPx: Affine, picture: { w: number; h: number }, circles: readonly ZoneCircle[] = []) {
     const short = Math.min(picture.w, picture.h);
-    this.weights = activeMasks(masks).filter((m) => m.zone || Object.keys(m.values).length > 0 || m.rules?.length).map((mask) => ({
+    this.weights = activeMasks(masks).filter(steers).map((mask) => ({
       mask,
       w: maskWeights(mask, maskOutline(mask, picture.w, picture.h), Math.max(0, Math.min(FEATHER_MAX, mask.feather)) * short, grid, toPx),
     }));
@@ -307,6 +317,23 @@ export class MaskField {
   /** Whether any mask changes `key`. */
   varies(key: MaskKey): boolean {
     return this.weights.some((m) => m.mask.values[key] !== undefined);
+  }
+
+  /** Whether any mask gives its area a seed of its own. */
+  get seeded(): boolean {
+    return this.weights.some((m) => m.mask.seed);
+  }
+
+  /** The seed of the last mask with one that applies at least half at a position, or undefined where the drawing's holds. */
+  seedAt(x: number, y: number): number | undefined {
+    let out: number | undefined;
+    let c = -1;
+    for (const { mask, w } of this.weights) {
+      if (!mask.seed) continue;
+      if (c < 0) c = this.cell(x, y);
+      if (w[c] >= 0.5) out = mask.seed;
+    }
+    return out;
   }
 
   /** The types of component some mask has a rule for. */
@@ -474,6 +501,7 @@ export function validMasks(raw: unknown): ImageMask[] {
     const rules = validRules(r.rules);
     out.push({
       ...(rules.length ? { rules } : {}),
+      ...(finite(r.seed) && r.seed >= 1 ? { seed: Math.min(SEED_MAX, Math.round(r.seed)) } : {}),
       ...(typeof r.zone === 'string' && (ZONES as readonly string[]).includes(r.zone) ? { zone: r.zone as Zone } : {}),
       ...(tint && typeof tint.colour === 'string' && /^#[\da-f]{6}$/i.test(tint.colour) ? {
         tint: { colour: tint.colour, mode: TINT_MODES.find((mode) => mode === tint.mode) ?? 'Colour', amount: clamp(tint.amount, 0, 1, 0.5) },

@@ -12,7 +12,7 @@ import { Camera } from './camera';
 import { readImage, toneAt, type Lay, type Target } from './image-read';
 import type { Grid } from './image-tone';
 import type { Picture } from './picture';
-import { place, type PartTuning, type Placement } from './place';
+import { partUnder, place, type PartTuning, type Placement } from './place';
 import type { BankReport } from './circuits';
 import { route, type Flow } from './route';
 import { boardName, REFERENCE_SETTINGS, type Settings } from './settings';
@@ -301,13 +301,7 @@ const SEED_PIN = 7307;
 function reseed(parts: Board['parts'], pins: readonly PlacedPin[], outcomes: PinOutcomes): void {
   for (const pin of pins) {
     if (pin.kind !== 'seed') continue;
-    // The part whose courtyard holds the pin, nearest centre first, else the nearest courtyard within reach.
-    let best = -1, bs = Infinity;
-    parts.forEach((p, i) => {
-      const out = Math.max(0, Math.abs(pin.x - p.x) - p.cx, Math.abs(pin.y - p.y) - p.cy);
-      const score = out > 0 ? SEED_REACH + out : Math.hypot(pin.x - p.x, pin.y - p.y) / 1e3;
-      if (out <= SEED_REACH && score < bs) [best, bs] = [i, score];
-    });
+    const best = partUnder(parts, pin.x, pin.y);
     outcomes[pin.id] = best >= 0;
     if (best < 0) continue;
     const p = parts[best];
@@ -316,9 +310,6 @@ function reseed(parts: Board['parts'], pins: readonly PlacedPin[], outcomes: Pin
     p.own = true;
   }
 }
-
-/** How far from a seed pin its part may stand, mm. */
-const SEED_REACH = 1.5;
 
 /** How many times a board is drawn and laid out again to match its image. */
 const TUNE_PASSES = 3;
