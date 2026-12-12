@@ -9,10 +9,7 @@ export type SegmentedItem<T extends string> = {
   title?: string
 }
 
-/**
- * A row of mutually exclusive options set into a recessed slot, like the
- * selector switches on a Braun receiver. Exactly one option is always on.
- */
+/** A bank of switches with one position always selected. */
 function Segmented<T extends string>({
   value,
   onValueChange,
@@ -33,7 +30,7 @@ function Segmented<T extends string>({
       onValueChange={(v) => v && onValueChange(v as T)}
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex h-9 items-stretch gap-0.5 rounded-md bg-muted p-[3px] shadow-[inset_0_1px_2px_rgb(0_0_0/0.06)]",
+        "inline-flex h-9 items-stretch gap-0.5 rounded-lg border bg-muted p-0.5",
         className
       )}
     >
@@ -43,7 +40,7 @@ function Segmented<T extends string>({
           value={item.value}
           aria-label={item.title}
           title={item.title}
-          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[4px] px-2.5 text-[12px] font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-[0_0_0_1px_var(--border),0_1px_1px_rgb(0_0_0/0.06)] [&_svg]:size-3.5 [&_svg]:shrink-0"
+          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-sm px-2 text-[12px] font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:bg-card/60 hover:text-foreground focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-ring/60 data-[state=on]:bg-primary data-[state=on]:text-primary-foreground dark:data-[state=on]:bg-live [&_svg]:size-3.5 [&_svg]:shrink-0"
         >
           {item.label}
         </ToggleGroupPrimitive.Item>

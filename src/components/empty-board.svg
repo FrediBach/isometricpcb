@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 480 266" fill="none" stroke-linejoin="round">
+  <defs>
+    <path id="pcb" d="M7 0h196l7 7v151l-7 7H7l-7-7V7Z"/>
+    <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse">
+      <path stroke="#0d302b" stroke-width="2" d="M0 0v5"/>
+    </pattern>
+    <g id="mount">
+      <circle r="9" stroke="#f4f7f4" stroke-width="1.5"/>
+      <circle r="6.5" fill="#efb965"/>
+      <circle r="4" fill="#0d302b"/>
+      <path d="M-3 2q3-4 6 0q-3 4-6 0" fill="#f4f7f4"/>
+    </g>
+    <g id="pad">
+      <circle r="4" fill="#efb965"/>
+      <circle r="1.8" fill="#0d302b"/>
+    </g>
+    <g id="pair">
+      <use xlink:href="#pad"/>
+      <use xlink:href="#pad" x="11"/>
+    </g>
+    <g id="pins">
+      <path stroke="#efb965" stroke-width="13" stroke-dasharray="4.6 3.4" d="M0 0v64"/>
+      <path stroke="#0d302b" stroke-width="5" stroke-dasharray="4.6 3.4" opacity=".6" d="M4 0v64"/>
+    </g>
+    <g id="resistor">
+      <rect x="-2" y="-2" width="22" height="12" rx="1.5" stroke="#f4f7f4" stroke-width="1.3"/>
+      <path fill="#0d302b" d="M0 1h18v7H0z"/>
+      <path fill="#f4f7f4" d="M0 0h18v6H0z"/>
+      <path fill="#0d302b" d="M4 0h10v6H4z"/>
+    </g>
+  </defs>
+
+  <!-- Construction lines beyond the edges of the board. -->
+  <g stroke="#086f58" stroke-width="1.2" opacity=".36">
+    <path d="m18 130 232-127M185 5l270 148M218 256l242-133M20 95l296 163" stroke-dasharray="4 6"/>
+    <path d="M70 40h12m-6-6v12m307-6h12m-6-6v12M81 207h12m-6-6v12m284-5h12m-6-6v12"/>
+  </g>
+  <use xlink:href="#pcb" transform="matrix(1 .55 -1 .55 207 47)" fill="url(#hatch)" opacity=".23"/>
+  <path d="M58 116v11l196 108h14l151-83v-11" fill="#0d302b" stroke="#0d302b" stroke-width="2"/>
+  <path d="M268 225v9l151-83v-9" fill="#086f58"/>
+  <g transform="matrix(1 .55 -1 .55 216 23)">
+    <use xlink:href="#pcb" fill="#086f58" stroke="#0d302b" stroke-width="2.5"/>
+    <path d="M29 5h152m24 23v109m-24 23h-43m-96 0H29M5 137V28" stroke="#f4f7f4" opacity=".65" stroke-width="1.5"/>
+    <use xlink:href="#mount" x="15" y="15"/>
+    <use xlink:href="#mount" x="195" y="15"/>
+    <use xlink:href="#mount" x="15" y="150"/>
+    <use xlink:href="#mount" x="195" y="150"/>
+
+    <!-- Tracks, plated holes and the contacts on the near edge. -->
+    <g stroke="#efb965" stroke-width="2.2">
+      <path d="M62 46H45L33 34H16m46 20H41L31 44H16m46 18H36l-8-8H16m46 16H28L16 82v10m46-14H32l-6 6v8m36-6h-20l-6 6m26 2H46l-5 5v16m21-13H51v13"/>
+      <path d="M66 39V23l-8-8H43m31 24V25L64 15m18 24V15m8 24V15m8 24V15m8 24V15m8 24V26l11-11m-3 24V29l8-8h20"/>
+      <path d="M130 46h13l7-7h30M130 54h17l5-5h28M130 62h21l3-3h26M130 70h50M130 78h50M130 86h19l5 5h26M130 94h15l7 7h28M130 102h9l9 9h32"/>
+      <path d="M66 109v18l-12 12v12m20-42v20l-10 10v12m18-42v22l-8 8v12m16-42v24l-6 6v12m14-42v26l-4 4v12m12-42v28l-2 2v12m10-42v42m8-42v14l12 12v14"/>
+    </g>
+    <g fill="#efb965">
+      <path d="M16 30v29m27-44h18m63 0h17m-7 135h-11" stroke="#efb965" stroke-width="5" stroke-dasharray="6 4"/>
+      <path d="M50 153h67" stroke="#efb965" stroke-width="19" stroke-dasharray="7 3"/>
+    </g>
+    <use xlink:href="#pad" x="16" y="92"/>
+    <use xlink:href="#pad" x="26" y="92"/>
+    <use xlink:href="#pad" x="36" y="92"/>
+    <use xlink:href="#pad" x="41" y="117"/>
+    <use xlink:href="#pad" x="51" y="117"/>
+    <use xlink:href="#pad" x="134" y="149"/>
+    <use xlink:href="#pad" x="150" y="21"/>
+    <rect x="171" y="32" width="29" height="86" rx="3" stroke="#f4f7f4" stroke-width="1.6"/>
+    <g transform="translate(180 39)">
+      <use xlink:href="#pair"/>
+      <use xlink:href="#pair" y="10"/>
+      <use xlink:href="#pair" y="20"/>
+      <use xlink:href="#pair" y="30"/>
+      <use xlink:href="#pair" y="41"/>
+      <use xlink:href="#pair" y="51"/>
+      <use xlink:href="#pair" y="61"/>
+      <use xlink:href="#pair" y="71"/>
+    </g>
+    <use xlink:href="#resistor" x="16" y="104"/>
+    <use xlink:href="#resistor" x="16" y="119"/>
+    <use xlink:href="#resistor" x="74" y="12"/>
+    <use xlink:href="#resistor" x="100" y="12"/>
+    <use xlink:href="#resistor" x="149" y="125"/>
+    <use xlink:href="#resistor" x="149" y="140"/>
+    <path stroke="#f4f7f4" stroke-width="1.8" d="M48 49V36l6-6h9m65 0h13v13m0 65v11h-11m-71 0H48v-10"/>
+    <circle cx="50" cy="32" r="2" fill="#f4f7f4"/>
+
+    <!-- The package sits above the pads. The pictogram marks the image input. -->
+    <use xlink:href="#pins" x="54" y="44"/>
+    <use xlink:href="#pins" transform="translate(136 44) scale(-1 1)"/>
+    <use xlink:href="#pins" transform="translate(64 34) rotate(90) scale(1 -1)"/>
+    <use xlink:href="#pins" transform="translate(64 116) rotate(-90)"/>
+  </g>
+  <path d="M166 101v15l70 39v-15z" fill="#0d302b"/>
+  <path d="M236 140v15l70-39v-15z" fill="#0d302b"/>
+  <g transform="matrix(1 .55 -1 .55 236 63)">
+    <path fill="#0d302b" stroke="#f4f7f4" stroke-width="2" d="M0 0h70v70H0z"/>
+    <circle cx="7" cy="7" r="2.5" fill="#efb965"/>
+    <g stroke="#f4f7f4" stroke-width="2.7">
+      <rect x="15" y="17" width="40" height="36" rx="4"/>
+      <path d="m15 44 10-10 9 9 9-11 12 12"/>
+    </g>
+    <circle cx="35" cy="27" r="4" fill="#efb965"/>
+  </g>
+</svg>

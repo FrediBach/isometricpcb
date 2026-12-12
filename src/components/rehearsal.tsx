@@ -187,7 +187,7 @@ function RehearsalLayer({ tl, cursor, sheet, pens, mono, penWidth, travel }: Lay
     const cw = Math.round(w * fit);
     const ch = Math.round(h * fit);
     const k = cw / sheet[0];
-    const signal = getComputedStyle(document.documentElement).getPropertyValue('--fb-accent').trim() || '#c74728';
+    const signal = getComputedStyle(document.documentElement).getPropertyValue('--signal').trim() || '#086f58';
     const colour = (pen: number) => (mono ? MONO_INK : (pens[pen] ?? MONO_INK));
     const canvases = [back.current!, ink.current!, top.current!];
 

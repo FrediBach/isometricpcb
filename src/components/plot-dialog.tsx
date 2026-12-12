@@ -10,7 +10,7 @@ import { metres, minutes, MONO_INK, num, slug } from '../app/model';
 import type { RenderResult } from '../app/renderer';
 import { usePlotter, type Job, type Plotter } from '../app/use-plotter';
 import { bedSize, DEFAULT_SETUP, gcodeFile, layersOf, outline, penDown, penUp, type PenLayer, type PlotterSetup } from '../gcode';
-import { SliderField } from './fields';
+import { SectionHeading, SliderField } from './fields';
 import { measure } from '../plot';
 import { panelCount, panelLabel, panelName, panelSvg, type Layout } from '../panels';
 import { PenDot } from './title-block';
@@ -187,9 +187,8 @@ function SheetPicker({ layout, panel, locked, onPanel }: { layout: Layout; panel
 function Step({ index, title, dim, children }: { index: number; title: string; dim?: boolean; children: ReactNode }) {
   return (
     <section className={cn('border-t pb-5 first:border-t-0', dim && 'opacity-60')}>
-      <h3 className="m-0 flex items-baseline gap-2.5 pt-4 pb-3 font-normal">
-        <span className="readout text-[11px] text-muted-foreground">{String(index).padStart(2, '0')}</span>
-        <span className="text-[13px] font-semibold tracking-[-0.005em]">{title}</span>
+      <h3 className="m-0 pt-4 pb-3 font-normal">
+        <SectionHeading index={index} title={title} />
       </h3>
       {children}
     </section>

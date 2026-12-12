@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
-import { CircleHelpIcon, ImageIcon } from 'lucide-react';
+import { CircleHelpIcon, ImagePlusIcon, UploadIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
@@ -19,9 +19,6 @@ type Props = {
   onFile: (file: File) => void;
   onFocus: (focus: Focus) => void;
 };
-
-const KEY =
-  'flex items-center gap-1.5 rounded-[4px] border border-input bg-background px-3 py-1.5 text-[13px] font-medium transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:shadow-[inset_0_1px_2px_rgb(0_0_0/0.1)]';
 
 /** Arrow keys move the crop by this share of the drawing area; with Shift, by more. */
 const NUDGE = 0.02;
@@ -72,16 +69,17 @@ function useCrop(rect: Rect, size: { w: number; h: number } | null, fit: Setting
 function Prompt({ status, onChoose, onSample }: { status: PictureStatus; onChoose: () => void; onSample: () => void }) {
   const text = status === 'loading' ? 'Reading the image…' : status === 'missing' ? 'Choose the image used for this drawing to restore it here.' : 'Drop an image here';
   return (
-    <div className="absolute inset-0 grid place-items-center p-4 text-center">
+    <div className="absolute inset-0 grid place-items-center p-3 text-center">
       <div className="flex flex-col items-center gap-2.5">
-        <ImageIcon aria-hidden className="size-5 text-muted-foreground/70" />
-        <p className="m-0 text-xs leading-relaxed text-pretty text-muted-foreground">{text}</p>
+        <ImagePlusIcon aria-hidden className="size-7 text-primary" strokeWidth={1.5} />
+        <p className="m-0 text-[13px] font-medium text-pretty">{text}</p>
         {status !== 'loading' && (
           <>
-            <button type="button" className={KEY} onClick={onChoose}>
+            <Button type="button" className="h-9 px-4 text-[13px]" onClick={onChoose}>
+              <UploadIcon aria-hidden />
               Choose image…
-            </button>
-            <button type="button" className="text-[12px] text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={onSample}>
+            </Button>
+            <button type="button" className="text-xs font-medium text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary" onClick={onSample}>
               Try a sample photograph
             </button>
           </>
@@ -181,7 +179,8 @@ export function ImageWell({ picture, rect, fit, focus, onFile, onFocus }: Props)
           onKeyDown={crop.onKeyDown}
           className={cn(
             'relative w-full touch-none overflow-hidden rounded-md border border-input bg-card outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50',
-            over && 'border-foreground/50 bg-muted',
+            !pic && 'min-h-48 border-dashed border-primary/55',
+            over && 'border-primary bg-secondary ring-2 ring-primary/50',
             crop.movable && (crop.dragging ? 'cursor-grabbing' : 'cursor-grab'),
           )}
           style={{ aspectRatio: `${rect[2] - rect[0]} / ${rect[3] - rect[1]}` }}

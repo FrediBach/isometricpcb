@@ -9,17 +9,27 @@ import { cn } from '@/lib/utils';
 export function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mt-5">
-      <h2 className="micro mb-2 font-semibold tracking-[0.1em]">{title}</h2>
+      <h2 className="micro mb-1 flex items-center gap-3 tracking-[0.12em] text-primary">
+        {title}
+        <span aria-hidden className="flex flex-1 items-center text-primary/40">
+          <span className="h-px flex-1 bg-current" />
+          <svg width="36" height="14" fill="none" stroke="currentColor">
+            <path d="M0 7.5h4l4-4h21" />
+            <circle cx="32" cy="3.5" r="2.5" />
+          </svg>
+        </span>
+      </h2>
       {children}
     </section>
   );
 }
 
-function Heading({ index, title }: { index: number; title: string }) {
+/** Numbered headings label folds in the panel and steps in the plot dialogue. */
+export function SectionHeading({ index, title }: { index: number; title: string }) {
   return (
-    <span className="flex shrink-0 items-baseline gap-2.5">
-      <span aria-hidden className="readout text-[11px] text-muted-foreground">{String(index).padStart(2, '0')}</span>
-      <span className="text-[13px] font-semibold tracking-[-0.005em]">{title}</span>
+    <span className="flex shrink-0 items-center gap-2.5">
+      <span aria-hidden className="readout grid h-5 min-w-6 place-items-center rounded-sm bg-muted text-[11px] font-medium text-muted-foreground group-data-[state=open]:bg-primary group-data-[state=open]:text-primary-foreground">{String(index).padStart(2, '0')}</span>
+      <span className="text-[14px] font-semibold tracking-[-0.015em]">{title}</span>
     </span>
   );
 }
@@ -32,10 +42,10 @@ export function FoldingSection({ index, title, summary, defaultOpen = false, kee
   const [open, setOpen] = useState(defaultOpen);
   const summaryId = useId();
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="border-t">
+    <Collapsible open={open} onOpenChange={setOpen} className="border-b last:border-b-0">
       <h3 className="m-0">
-        <CollapsibleTrigger aria-label={title} aria-describedby={!open && summary ? summaryId : undefined} className="group -mx-1.5 flex min-h-12 w-[calc(100%+12px)] items-center gap-3 rounded-md px-1.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-          <Heading index={index} title={title} />
+        <CollapsibleTrigger aria-label={title} aria-describedby={!open && summary ? summaryId : undefined} className="group -mx-1.5 flex min-h-12 w-[calc(100%+12px)] items-center gap-2 rounded-md px-1.5 text-left outline-none hover:bg-muted/65 focus-visible:ring-3 focus-visible:ring-ring/50">
+          <SectionHeading index={index} title={title} />
           <span id={summaryId} className="readout min-w-0 flex-1 truncate text-right text-[11px] text-muted-foreground group-data-[state=open]:invisible">{summary}</span>
           <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground group-data-[state=open]:rotate-180" />
         </CollapsibleTrigger>
@@ -93,7 +103,7 @@ export function SliderField({ label, value, display, min, max, step, ticks, hint
         <span id={id} className="text-[13px]">
           {label}
         </span>
-        <span className="flex items-center gap-1"><output className="readout text-foreground">{display}</output>{accessory}</span>
+        <span className="flex items-center gap-1"><output className="readout font-medium text-primary">{display}</output>{accessory}</span>
       </div>
       <Slider className="mt-0.5" aria-labelledby={id} aria-describedby={hintId} aria-valuetext={display} value={[value]} min={min} max={max} step={step} ticks={ticks} onValueChange={([v]) => onChange(v)} />
       {hint && <Hint id={hintId} className="mt-1">{hint}</Hint>}

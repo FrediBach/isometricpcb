@@ -1,49 +1,46 @@
 # Design system
 
-Isometric PCB's interface follows Dieter Rams' principles: *less, but better*. The UI is an instrument for making a drawing. It stays quiet so the drawing on paper is the only thing with presence.
+Isometric PCB takes its colours and markings from a printed circuit board. The drawing sits on its own paper, framed by deep green solder mask. A pale settings panel keeps long sessions and dense groups of controls easy to read.
 
-Built on [shadcn/ui](https://ui.shadcn.com) (Radix + Tailwind v4). Tokens live in [`src/index.css`](src/index.css); components in [`src/components/ui`](src/components/ui) are owned and adjusted here.
+The interface uses [shadcn/ui](https://ui.shadcn.com), Radix and Tailwind v4. Tokens live in [`src/index.css`](src/index.css). The project owns the [shared controls](src/components/ui).
 
 ## Principles
 
-1. **Colour signals function.** Neutral greys everywhere; the accent only where something acts or is live: the primary action, the drawing lamp, focus rings. The pen colours are data, not decoration.
-2. **Words and numbers are set differently.** Inter for words. IBM Plex Mono for readouts, coordinates, indices and micro labels, like the legend on a technical drawing (`readout` and `micro` utilities).
-3. **Hairlines, not borders.** 1px rules in `--border`. Radii are soft and consistent (`--radius` 6px).
-4. **Controls look like instruments.** Sliders are tuning dials with a printed scale and a needle. On/off settings are keys with a status lamp. Exclusive choices are selector switches set in a recessed slot. Pen colours are round dials.
-5. **The panel is a record.** Sections are numbered like fields on a drawing, and a folded section shows a summary of its settings.
-6. **Texture only with meaning.** The stage's perforated dot grid marks the work surface.
+1. **Let the drawing lead.** A fine grid of drill points marks the work surface. Keep traces and pads in the interface clear of the artwork.
+2. **Label controls like a silkscreen.** Use Inter for words and IBM Plex Mono for readings, coordinates, indices and small captions. The `readout` and `micro` utilities set these styles.
+3. **Keep detail at the edges.** Use hairline rules, small radii (5px by default) and a single routed line beside each settings group.
+4. **Make state legible in shape and colour.** A key’s empty ring fills when pressed. Selected positions in a switch have a solid background. Open sections have a filled number and an upturned chevron. Closed sections show a summary.
+5. **Reserve gold for small details.** Use it for contacts, the product mark and the primary action on dark surfaces. On pale surfaces, green gives controls and focus marks stronger contrast.
 
 ## Tokens
 
-The palette is taken from [fredibach.com](https://fredibach.com): five colours. Every other shade is mixed from them in CSS (`color-mix`), so nothing leaves the palette.
+Five colours define the interface. CSS `color-mix` supplies the lighter and darker shades.
 
-| Primitive | Value | Semantic tokens |
+| Primitive | Value | Use |
 | --- | --- | --- |
-| `--fb-paper` | `#f2f1eb` | `--background`, `--paper`, `--primary-foreground` |
-| `--fb-ink` | `#252722` | `--foreground`, `--primary`, `--stage` |
-| `--fb-muted` | `#55584f` | `--muted-foreground` |
-| `--fb-rule` | `#9e9e94` | `--input` (control outlines); mixed 50% with paper for `--border` hairlines |
-| `--fb-accent` | `#c74728` | `--signal`, `--ring`, `--destructive` |
+| `--mask` | `#0d302b` | Dark toolbar, stage and base for text and rules |
+| `--silk` | `#f4f7f4` | Panel background and light lettering |
+| `--trace` | `#086f58` | Selected controls, readouts, focus and actions on light surfaces |
+| `--contact` | `#efb965` | Gold details, focus and actions on dark surfaces |
+| `--fault` | `#ad3e32` | Errors and destructive actions |
 
-Derived: `--card` (paper lightened toward white), `--muted`/`--accent` (7% ink in paper), toolbar background (ink deepened 20%).
+The `.dark` class remaps the same semantic tokens for the masthead, toolbar, plan legend and progress card. In particular, `--signal` changes from green to gold and `--live` changes from green to mint.
 
-`.dark` remaps the same tokens for anthracite surfaces (the toolbar), so shadcn components adapt without new variants.
+Paper and pens belong to the drawing. The backing for transparent SVGs and their snapshot thumbnails stays at `--paper` (`#f2f1eb`). A custom SVG background and the pen colours come from the drawing settings.
 
 ## Components
 
-System parts in [`src/components/ui`](src/components/ui):
-
 | Component | Use |
 | --- | --- |
-| `Slider` | Tuning dial: hairline track, ink range, printed scale (`ticks`), 4px needle that lights in the signal colour while moving |
-| `ToggleKey` | On/off key with a lamp: filled ink when on, an empty ring when off |
-| `Segmented` | Selector switch for 2–4 exclusive options (zoom, orientation) |
-| `Button` variant `signal` | The one primary action (Download SVG) |
-| `Select`, `Dialog`, `Collapsible` | shadcn, themed through tokens |
+| `Slider` | Thin track with printed ticks and a round pad. Its centre turns gold on keyboard focus or while dragging. |
+| `ToggleKey` | On/off key with an empty ring when off and a filled lamp when on |
+| `Segmented` | Selector switch for exclusive options such as zoom or orientation |
+| `Button` variant `signal` | Primary action such as Download SVG |
+| `Select`, `Dialog`, `Collapsible` | Shared controls themed through tokens |
 
-App patterns include `FoldingSection` (index number, title, folded summary and chevron), `FieldGroup` (a fold within a section), `SliderField` (label, mono readout, dial and note), `KeyGrid`, `Caption` and `Hint`. [Field components](src/components/fields.tsx)
+App patterns include `FoldingSection` (index number, title, folded summary and chevron), `FieldGroup` (a fold within a section), `SliderField` (label, mono readout, slider and note), `KeyGrid`, `Caption` and `Hint`. [Field components](src/components/fields.tsx)
 
-Composed fields (the seed) put the input and its action key inside one frame instead of side by side. Below the last section, a hairline row says whether any setting differs from the defaults, with a Reset to defaults text button; it asks once (Cancel, or Reset in the signal colour) and keeps the picture and the board art.
+Composed fields (the seed) put the input and its action key inside one frame instead of side by side. Below the last section, a hairline row says whether any setting differs from the defaults, with a Reset to defaults text button; it asks once (Cancel, or Reset in the error colour) and keeps the picture and the board art.
 
 Four headings organise the numbered sections in the order of making a drawing.
 
@@ -51,6 +48,8 @@ Four headings organise the numbered sections in the order of making a drawing.
 - **Board layout** starts with **Board view** for the camera and board outline. **Components** covers placement, the seed and the choice of parts. The component lists fold with counts so a user can reach the rules without passing every switch. **Traces & copper** groups routing, trace geometry and ground pour.
 - **Local edits** brings together **Image masks** for changes within a shape, **Placement pins** for specific parts and blocks, and **Board artwork** for a supplied SVG. The art well shows the artwork over the faded picture so it can be positioned before choosing its layer, size, rotation, stroke width and fill.
 - **Drawing & output** holds **Linework & light**, **Sheet layout** and **Pens**. Lettering sits with the silkscreen controls. Each output section starts with the choices that affect the controls below it, such as pen mode before palette.
+
+Before the first drawing, a fitted single sheet shows a [small isometric board](src/components/empty-board.svg) and a prompt to choose an image. The illustration belongs to the interface and stays out of the exported SVG. The footer shows the current pens in plot order until the drawing has statistics.
 
 On narrow screens the settings and drawing stack. A sticky bar jumps to **Preview** or returns to the last visible control used in **Settings**.
 
@@ -66,7 +65,7 @@ While a drawing is made, a progress card sits over the stage ([`src/components/d
 
 The stats footer is a plot sheet: per-pen bars show each pen's share of plot time. They are coloured by pen and always labelled by pen name, so colour is never the only cue. Each pen's name is a key: choosing it shows that pen alone on the preview and dims the other rows; choosing it again shows every pen.
 
-**Rehearse** plays the plot on the sheet before it starts. The drawing fades to a faint ghost of what is still to come, and the strokes are drawn over it in plot order, pen by pen and sheet by sheet, in their pen colours. Pen-up travel shows as faint signal-coloured lines under the ink, and the pen as a signal-coloured ring, filled while it is down, with a dashed line behind it while it travels. A light transport bar docks under the stage, above the stats footer: Back to the start and Play keys, a mono readout of the sheet, pen and stroke, and the clock against the total, then the scrubber. The scrubber is a strip coloured by pen in plot order, with a gap at each pen change and a taller mark where a new sheet starts, the part still to come veiled, a printed scale in minutes and the slider needle. A selector switch sets the speed (×10 to ×1,500; it starts at the slowest one that plays the plot in about a minute) and a **Travel** key hides the travel lines. With one pen chosen in the footer, the rehearsal plays that pen alone. While a pen plots over USB, the same layer follows the plotter: the play keys give way to a lit *Following the plotter* label, and the scrubber shows where the plot stands but cannot be moved.
+**Rehearse** plays the plot on the sheet before it starts. The drawing fades to a faint ghost of what is still to come, and the strokes are drawn over it in plot order, pen by pen and sheet by sheet, in their pen colours. Pen-up travel shows as faint signal-coloured lines under the ink, and the pen as a signal-coloured ring, filled while it is down, with a dashed line behind it while it travels. A light transport bar docks under the stage, above the stats footer: Back to the start and Play keys, a mono readout of the sheet, pen and stroke, and the clock against the total, then the scrubber. The scrubber is a strip coloured by pen in plot order, with a gap at each pen change and a taller mark where a new sheet starts, the part still to come veiled, a printed scale in minutes and a narrow playhead. A selector switch sets the speed (×10 to ×1,500; it starts at the slowest one that plays the plot in about a minute) and a **Travel** key hides the travel lines. With one pen chosen in the footer, the rehearsal plays that pen alone. While a pen plots over USB, the same layer follows the plotter: the play keys give way to a lit *Following the plotter* label, and the scrubber shows where the plot stands but cannot be moved.
 
 **Snapshots** docks a filmstrip under the stage, like the rehearsal's transport bar. At its left, a micro *Snapshots* heading with a mono count out of 24, a **Keep** key and an **Import** text key; then the kept drawings, newest first, each a thumbnail on its paper with a mono caption of when it was kept and its likeness. With none kept, a line says what keeping is for. Choosing a thumbnail outlines it in ink and lays the kept drawing over the sheet, sheet millimetre on sheet millimetre, on paper of its own; choosing it again stops comparing. A selector switch sets how: **Wipe** shows the kept drawing left of a signal-coloured hairline with a round knob, dragged or moved with the arrow keys, and **Blink** shows the two in turn, 0.8 s each. Dark micro tags name each side (*Kept 19:34*, *Now*) in the sheet's top corners. Beside the strip, a hairline column reads *Kept … against now*: a mono table of likeness, ink, lifts and time, kept, now and the change, and the settings that differ in the panel's words, *before → after*. Below them **Restore** (one change that Undo steps back; off when nothing differs), **Export** and a **Remove** text key. Squint blurs the kept drawing too; Rehearse hides it.
 

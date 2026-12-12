@@ -13,7 +13,7 @@ export function PenDot({ color, size = 12, className }: { color: string; size?: 
 /** One cell of the title block. A `live` cell holds a control, which does its own clipping so its hover and focus marks show. */
 function Fact({ label, title, live, children }: { label: string; title?: string; live?: boolean; children: ReactNode }) {
   return (
-    <div className="min-w-0 px-3.5 pt-2.5 pb-3">
+    <div className="min-w-0 px-3.5 py-2.5">
       <dt className="micro">{label}</dt>
       <dd className={`m-0 mt-1 text-sm font-semibold tracking-[-0.01em] ${live ? 'min-w-0' : 'truncate'}`} title={title}>
         {children}
@@ -140,15 +140,23 @@ export function TitleBlock({ onPalette }: { onPalette: (pens: Settings['pens']) 
   const several = views ? set.views.length > 1 : set.panelCols * set.panelRows > 1;
   const count = views ? `${set.views.length} views` : `${set.panelCols} × ${set.panelRows}`;
   return (
-    <header className="mb-5 overflow-hidden rounded-lg border border-input bg-card">
-      <div className="flex items-center gap-3 px-3.5 py-3">
-        <img src="/logo.svg" alt="" width={40} height={40} className="flex-none" />
-        <div className="min-w-0">
-          <h1 className="m-0 text-xl leading-tight font-semibold tracking-[-0.025em]">Isometric PCB</h1>
-          <p className="m-0 mt-0.5 text-xs text-muted-foreground">Any picture, as a circuit board in 3D for pen plotters</p>
+    <header>
+      <div className="dark -mx-5 mb-4 flex min-h-17 items-center gap-3 overflow-hidden bg-background pl-5 text-foreground max-[900px]:-mx-4 max-[900px]:pl-4">
+        <img src="/logo.svg" alt="" width={44} height={44} className="flex-none" />
+        <div className="shrink-0">
+          <h1 className="m-0 text-[21px] leading-tight font-semibold tracking-[-0.035em]">Isometric <span className="text-contact">PCB</span></h1>
+          <p className="m-0 mt-0.5 text-xs text-muted-foreground">Circuit board art for pen plotters</p>
         </div>
+        <svg aria-hidden className="ml-auto min-w-0 text-live" width="104" height="60" viewBox="0 0 104 60" preserveAspectRatio="xMaxYMid meet" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <path opacity=".4" d="M104 10H67L53 24H35m69-6H71L53 36H13m91-10H75L53 48H31"/>
+          <g className="stroke-contact">
+            <circle cx="32" cy="24" r="3" />
+            <circle cx="10" cy="36" r="3" />
+            <circle cx="28" cy="48" r="3" />
+          </g>
+        </svg>
       </div>
-      <dl className="m-0 grid grid-cols-[1.25fr_1fr] border-t border-input [&>*:nth-child(-n+2)]:border-b [&>*:nth-child(odd)]:border-r">
+      <dl className="m-0 grid grid-cols-[1.2fr_1fr] rounded-lg border bg-card [&>*:nth-child(-n+2)]:border-b [&>*:nth-child(odd)]:border-r">
         <Fact label="Board" live>
           <BoardName />
         </Fact>

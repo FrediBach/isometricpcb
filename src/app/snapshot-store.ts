@@ -163,7 +163,7 @@ export async function thumbnail(svg: string, sheet: [number, number]): Promise<s
     canvas.width = Math.max(1, Math.round(sheet[0] * k));
     canvas.height = Math.max(1, Math.round(sheet[1] * k));
     const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--fb-paper').trim() || '#f2f1eb';
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim() || '#f2f1eb';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     const webp = canvas.toDataURL('image/webp', 0.82);

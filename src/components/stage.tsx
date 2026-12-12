@@ -9,6 +9,8 @@ import { usePlotActivity } from '../app/plot-activity';
 import type { RenderResult, RenderStatus } from '../app/renderer';
 import type { Placed } from '../image-fit';
 import { panelCount, panelOrigin, type Layout } from '../panels';
+import { PEN_NAMES } from '../settings';
+import emptyBoard from './empty-board.svg';
 import { DrawingProgress } from './drawing-progress';
 import { PlanLayer, PlanLegend } from './plan-layer';
 import type { PlanView } from '../worker';
@@ -31,6 +33,7 @@ export type Zoom = 'fit' | '0.5' | '1' | '2';
  */
 export type Views = { overlay: boolean; squint: boolean; plan: boolean; rehearse: boolean; snapshots: boolean };
 
+const VIEW_KEY = 'w-auto grow justify-center @max-[1060px]:gap-1.5 @max-[1060px]:px-1.5 @max-[440px]:px-1 @max-[440px]:text-xs @max-[370px]:col-span-2 @max-[370px]:nth-[n+4]:col-span-3';
 const TEXT_BUTTON = 'rounded-sm text-[13px] text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50';
 
 type ToolbarProps = {
@@ -49,16 +52,39 @@ type ToolbarProps = {
   look?: { views: Views; onView: (view: keyof Views, on: boolean) => void };
 };
 
+/** A short lamp label leaves room for the keys. Always announce the full drawing status. */
+function DrawingStatus({ status, canDownload }: Pick<ToolbarProps, 'status' | 'canDownload'>) {
+  const ready = status.state === 'idle' && canDownload;
+  const label = { idle: ready ? 'Ready' : 'Idle', working: 'Busy', error: 'Error' }[status.state];
+  const message = status.text || label;
+  return (
+    <span role="status" title={message} className={cn('readout @container/status flex min-w-12 flex-1 items-center gap-2 text-[11px] text-muted-foreground @[900px]:justify-end', status.state === 'error' && 'text-destructive')}>
+      <span
+        aria-hidden
+        className={cn(
+          'size-1.5 shrink-0 rounded-full transition-colors',
+          status.state === 'working' && 'bg-signal motion-safe:[animation:lamp_1s_ease-in-out_infinite]',
+          status.state === 'idle' && (ready ? 'bg-live' : 'bg-muted-foreground/60'),
+          status.state === 'error' && 'bg-destructive',
+        )}
+      />
+      <span className="truncate @max-[210px]/status:sr-only">{message}</span>
+      <span aria-hidden className="@[210px]/status:hidden">{label}</span>
+    </span>
+  );
+}
+
+/** Preview controls and the export action share the dark strip above the sheet. */
 export function Toolbar({ zoom, onZoom, full, onFull, status, canDownload, sheets, onDownload, onAbout, look }: ToolbarProps) {
   return (
-    <div className="dark flex h-14 items-center gap-4 border-b border-black/40 bg-background px-[18px] text-foreground @max-[960px]:h-auto @max-[960px]:flex-wrap @max-[960px]:gap-3 @max-[960px]:px-4 @max-[960px]:py-2.5">
-      <div className="flex items-center gap-3 @max-[960px]:flex-wrap @max-[960px]:gap-2">
-        <span className="micro">Preview</span>
+    <div className="dark flex min-h-17 flex-wrap items-center gap-x-2 gap-y-2 border-b bg-background px-3 py-2.5 text-foreground @[1060px]:gap-x-3 @[1060px]:px-5">
+      <div className="flex items-center gap-2 @max-[640px]:w-full">
+        <span className="micro mr-1 @min-[640px]:@max-[1060px]:hidden @max-[325px]:hidden">Preview</span>
         <Segmented
           aria-label="Preview zoom"
           value={zoom}
           onValueChange={onZoom}
-          className="h-8"
+          className="h-8 font-mono @max-[640px]:grow"
           items={[
             { value: 'fit', label: 'Fit' },
             { value: '0.5', label: '50%' },
@@ -76,46 +102,36 @@ export function Toolbar({ zoom, onZoom, full, onFull, status, canDownload, sheet
         >
           {full ? <Minimize2Icon /> : <Maximize2Icon />}
         </Button>
-        {look && (
-          <>
-            <ToggleKey pressed={look.views.overlay} onPressedChange={(on) => look.onView('overlay', on)} className="w-auto" title="Lay the image over the drawing, to see how they line up">
-              Image
-            </ToggleKey>
-            <ToggleKey pressed={look.views.squint} onPressedChange={(on) => look.onView('squint', on)} className="w-auto" title="Blur the drawing, to see the light and dark it makes from a step away">
-              Squint
-            </ToggleKey>
-            <ToggleKey pressed={look.views.plan} onPressedChange={(on) => look.onView('plan', on)} className="w-auto" title="Colour the drawing by the blocks the board was laid out in, to see why it is populated as it is">
-              Plan
-            </ToggleKey>
-            <ToggleKey pressed={look.views.rehearse} onPressedChange={(on) => look.onView('rehearse', on)} className="w-auto" title="Play the plot on the sheet in plot order, pen by pen, before you start it; while a pen plots, follow it">
-              Rehearse
-            </ToggleKey>
-            <ToggleKey pressed={look.views.snapshots} onPressedChange={(on) => look.onView('snapshots', on)} className="w-auto" title="Keep drawings you like, and compare the one on show with them">
-              Snapshots
-            </ToggleKey>
-          </>
-        )}
       </div>
-      <span role="status" className={cn('readout flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground', status.state === 'error' && 'text-destructive')}>
-        <span
-          aria-hidden
-          className={cn(
-            'size-1.5 shrink-0 rounded-full transition-colors',
-            status.state === 'working' && 'bg-signal shadow-[0_0_6px_var(--signal)] [animation:lamp_1s_ease-in-out_infinite]',
-            status.state === 'idle' && 'bg-muted-foreground/40',
-            status.state === 'error' && 'bg-destructive',
-          )}
-        />
-        <span className="truncate">{status.text || (status.state === 'idle' && canDownload ? 'Ready' : '')}</span>
-      </span>
-      <div className="flex-1" />
-      <button type="button" onClick={onAbout} className={TEXT_BUTTON}>
-        About
-      </button>
-      <Button variant="signal" size="lg" className="h-9 rounded-md px-3.5" disabled={!canDownload} onClick={onDownload} title={sheets > 1 ? `A ZIP of ${sheets} SVG files, one for each sheet` : undefined}>
-        <DownloadIcon data-icon="inline-start" />
-        {sheets > 1 ? `Download ${sheets} SVGs` : 'Download SVG'}
-      </Button>
+      {look && (
+        <div className="flex flex-wrap gap-1 @min-[640px]:border-l @min-[640px]:pl-2.5 @min-[1060px]:gap-1.5 @min-[1060px]:pl-4 @max-[900px]:grow @max-[640px]:w-full @max-[370px]:grid @max-[370px]:grid-cols-6">
+          <ToggleKey pressed={look.views.overlay} onPressedChange={(on) => look.onView('overlay', on)} className={VIEW_KEY} title="Lay the image over the drawing, to see how they line up">
+            Image
+          </ToggleKey>
+          <ToggleKey pressed={look.views.squint} onPressedChange={(on) => look.onView('squint', on)} className={VIEW_KEY} title="Blur the drawing, to see the light and dark it makes from a step away">
+            Squint
+          </ToggleKey>
+          <ToggleKey pressed={look.views.plan} onPressedChange={(on) => look.onView('plan', on)} className={VIEW_KEY} title="Colour the drawing by the blocks the board was laid out in, to see why it is populated as it is">
+            Plan
+          </ToggleKey>
+          <ToggleKey pressed={look.views.rehearse} onPressedChange={(on) => look.onView('rehearse', on)} className={VIEW_KEY} title="Play the plot on the sheet in plot order, pen by pen, before you start it; while a pen plots, follow it">
+            Rehearse
+          </ToggleKey>
+          <ToggleKey pressed={look.views.snapshots} onPressedChange={(on) => look.onView('snapshots', on)} className={VIEW_KEY} title="Keep drawings you like, and compare the one on show with them">
+            Snapshots
+          </ToggleKey>
+        </div>
+      )}
+      <div className="flex min-w-min flex-1 items-center gap-2.5 @min-[640px]:@max-[900px]:basis-full @[1060px]:gap-3">
+        <DrawingStatus status={status} canDownload={canDownload} />
+        <button type="button" onClick={onAbout} className={TEXT_BUTTON}>
+          About
+        </button>
+        <Button variant="signal" size="lg" className="h-9 rounded-md px-3.5 disabled:opacity-60 @max-[960px]:px-2" disabled={!canDownload} onClick={onDownload} title={sheets > 1 ? `A ZIP of ${sheets} SVG files, one for each sheet` : undefined}>
+          <DownloadIcon data-icon="inline-start" />
+          {sheets > 1 ? `Download ${sheets} SVGs` : 'Download SVG'}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -227,7 +243,7 @@ export function Preview({ result, sheet, layout, zoom, pens, mono, status, overl
   return (
     <div className="flex min-h-0 flex-col">
       <div className="relative min-h-0 flex-1">
-        <div ref={viewport} className={cn('perforated absolute inset-0', zoom === 'fit' ? 'grid place-items-center overflow-hidden' : 'grid place-items-start overflow-auto p-6')}>
+        <div ref={viewport} className={cn('drill-grid absolute inset-0', zoom === 'fit' ? 'grid place-items-center overflow-hidden' : 'grid place-items-start overflow-auto p-6')}>
           <div
             ref={paper}
             title={result && pinning && !masking ? 'Click to move the selected pin here' : undefined}
@@ -239,6 +255,7 @@ export function Preview({ result, sheet, layout, zoom, pens, mono, status, overl
             )}
           >
             {several && <Sheets layout={layout} sheet={sheet} />}
+            {!result && <EmptySheet several={several} compare={compare} masking={masking} pinning={pinning} zoom={zoom} status={status} />}
             <div ref={ink} className="relative size-full" style={inkStyle(squint, rehearsing)} />
             <CompareLayer compare={rehearsing ? null : compare} filter={inkStyle(squint, false).filter} />
             {rehearsing && <Rehearsal result={result} solo={solo} pens={pens} mono={mono} penWidth={penWidth} dock={dock} />}
@@ -251,6 +268,18 @@ export function Preview({ result, sheet, layout, zoom, pens, mono, status, overl
       </div>
       <div ref={setDock} />
       {below}
+    </div>
+  );
+}
+
+/** Only a blank fitted sheet can show the guide. Leave editors and comparisons clear. */
+function EmptySheet({ several, compare, masking, pinning, zoom, status }: Pick<PreviewProps, 'compare' | 'masking' | 'pinning' | 'zoom' | 'status'> & { several: boolean }) {
+  if (several || compare || masking || pinning || zoom !== 'fit' || status.state !== 'idle') return null;
+  return (
+    <div className="empty-preview pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+      <img src={emptyBoard} alt="" />
+      <p className="font-semibold tracking-tight">Start with an image</p>
+      <p className="mt-1.5 text-sm text-muted-foreground">Choose a file or try the sample to preview your board.</p>
     </div>
   );
 }
@@ -386,6 +415,8 @@ function PlotButton({ disabled, onPlot }: { disabled: boolean; onPlot: () => voi
 
 type StatsProps = {
   result: RenderResult | null;
+  pens: string[];
+  mono: boolean;
   look: string;
   onPlot: () => void;
   /** The pen shown alone, and choosing one; choosing it again shows every pen. */
@@ -393,29 +424,43 @@ type StatsProps = {
   onSolo: (pen: number | null) => void;
 };
 
-export function Stats({ result, look, onPlot, solo, onSolo }: StatsProps) {
-  const likeness = result?.likeness?.look === look ? result.likeness : undefined;
-  const rows = result ? result.stats.pens.map((p, i) => ({ p, i })).filter(({ p }) => p.lifts > 0) : [];
-  const total = result?.stats.seconds || 1;
-  const th = 'micro pb-2 text-left font-normal';
-  const td = 'py-[5px] pr-3 align-middle';
-  const scene = result
-    ? [
-        `${Math.round(result.size[0])} × ${Math.round(result.size[1])} mm`,
-        `${num(result.counts.parts)} parts`,
-        `${num(result.counts.pads)} pads`,
-        `${num(result.counts.traces)} traces`,
-        `${num(result.counts.vias)} vias`,
-      ].join(', ')
-    : '';
+export function Stats({ result, pens, mono, look, onPlot, solo, onSolo }: StatsProps) {
+  if (!result) {
+    return (
+      <footer className="flex flex-wrap items-center gap-4 border-t bg-card px-5 py-3.5 text-[13px] @max-[720px]:px-4">
+        <span className="micro @max-[720px]:mr-auto">Pen order</span>
+        <ol className="mr-auto flex flex-wrap gap-x-5 gap-y-2 @max-[720px]:order-last @max-[720px]:w-full @max-[720px]:gap-x-3 @max-[720px]:text-xs @max-[440px]:grid @max-[440px]:grid-cols-3">
+          {(mono ? [MONO_INK] : pens).map((color, i) => (
+            <li key={PEN_NAMES[i]} className="flex items-center gap-1.5">
+              <PenDot color={color} size={10} />
+              {mono ? 'Black' : PEN_NAMES[i]}
+            </li>
+          ))}
+        </ol>
+        <PlotButton disabled onPlot={onPlot} />
+      </footer>
+    );
+  }
+  const likeness = result.likeness?.look === look ? result.likeness : undefined;
+  const rows = result.stats.pens.map((p, i) => ({ p, i })).filter(({ p }) => p.lifts > 0);
+  const total = result.stats.seconds || 1;
+  const th = 'micro pb-2 text-left text-primary';
+  const td = 'py-[5px] pr-3 align-middle @max-[440px]:pr-1.5 @max-[360px]:pr-1 last:pr-0';
+  const scene = [
+    `${Math.round(result.size[0])} × ${Math.round(result.size[1])} mm`,
+    `${num(result.counts.parts)} parts`,
+    `${num(result.counts.pads)} pads`,
+    `${num(result.counts.traces)} traces`,
+    `${num(result.counts.vias)} vias`,
+  ].join(', ');
 
   return (
-    <footer className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-x-10 gap-y-2 border-t bg-background px-[22px] pt-3.5 pb-3 text-[13px] @max-[680px]:grid-cols-1 @max-[680px]:px-4">
-      <table className="w-full border-collapse">
+    <footer className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-x-10 gap-y-2 overflow-auto border-t bg-card px-5 pt-3.5 pb-3 text-[13px] @max-[680px]:grid-cols-1 @max-[680px]:px-4 min-[901px]:max-h-[42vh]">
+      <table className="w-full border-collapse @max-[360px]:text-xs @max-[360px]:[&_.readout]:text-[11px]">
         <thead>
-          <tr className="border-b border-foreground/70">
-            <th className={th}>Pen, in plot order</th>
-            <th className={cn(th, 'w-[28%]')}>
+          <tr className="border-b border-primary/45">
+            <th className={th}>Pen<span className="@max-[440px]:sr-only">, in plot order</span></th>
+            <th className={cn(th, 'w-[28%] @max-[440px]:w-[15%]')}>
               <span className="sr-only">Share of plot time</span>
             </th>
             <th className={cn(th, 'text-right')}>Ink</th>
@@ -426,7 +471,7 @@ export function Stats({ result, look, onPlot, solo, onSolo }: StatsProps) {
         <tbody>
           {rows.map(({ p, i }) => {
             const share = p.seconds / total;
-            const color = result!.mono ? MONO_INK : p.color;
+            const color = result.mono ? MONO_INK : p.color;
             const alone = solo === i;
             return (
               <tr key={i} className={cn('border-b transition-opacity', solo !== null && !alone && 'opacity-40')}>
@@ -439,8 +484,8 @@ export function Stats({ result, look, onPlot, solo, onSolo }: StatsProps) {
                     className="-mx-1 flex items-center gap-2 rounded-sm px-1 text-left outline-none hover:underline hover:underline-offset-4 focus-visible:ring-3 focus-visible:ring-ring/50"
                   >
                     <PenDot color={color} />
-                    <span className="readout w-3 text-[11px] text-muted-foreground">{result!.mono ? '' : i + 1}</span>
-                    {result!.mono ? 'Black' : p.name}
+                    <span className="readout w-3 text-[11px] text-muted-foreground">{result.mono ? '' : i + 1}</span>
+                    {result.mono ? 'Black' : p.name}
                   </button>
                 </td>
                 <td className={td} title={`${Math.round(share * 100)}% of plot time`}>
@@ -455,76 +500,70 @@ export function Stats({ result, look, onPlot, solo, onSolo }: StatsProps) {
             );
           })}
         </tbody>
-        {result && (
-          <tfoot>
-            <tr>
-              <td className={cn(td, 'pt-2 font-semibold')} colSpan={2}>
-                All pens
-              </td>
-              <td className={cn(td, 'readout pt-2 text-right font-medium')}>{metres(result.stats.ink)}</td>
-              <td className={cn(td, 'readout pt-2 text-right font-medium')}>{num(result.stats.lifts)}</td>
-              <td className={cn(td, 'readout pt-2 pr-0 text-right font-medium')}>{minutes(result.stats.seconds)}</td>
-            </tr>
-          </tfoot>
-        )}
+        <tfoot>
+          <tr>
+            <td className={cn(td, 'pt-2 font-semibold')} colSpan={2}>
+              All pens
+            </td>
+            <td className={cn(td, 'readout pt-2 text-right font-medium')}>{metres(result.stats.ink)}</td>
+            <td className={cn(td, 'readout pt-2 text-right font-medium')}>{num(result.stats.lifts)}</td>
+            <td className={cn(td, 'readout pt-2 pr-0 text-right font-medium')}>{minutes(result.stats.seconds)}</td>
+          </tr>
+        </tfoot>
       </table>
       <dl className="m-0 self-start">
-        {result && (
-          <>
-            <div className="micro flex justify-between border-b border-foreground/70 pb-2">
-              <span>Optimised for the plotter</span>
-            </div>
-            <div className="grid grid-cols-[96px_1fr] items-baseline gap-3 border-b py-1.5">
-              <dt className="text-muted-foreground">Pen travel</dt>
-              <dd className="readout m-0 flex items-baseline justify-between gap-2 text-[12px]">
-                <span>
-                  <span className="text-muted-foreground">{metres(result.stats.rawTravel)} → </span>
-                  {metres(result.stats.travel)}
-                </span>
-                <span className="text-muted-foreground">{pct(result.stats.rawTravel, result.stats.travel)}</span>
-              </dd>
-            </div>
-            <div className="grid grid-cols-[96px_1fr] items-baseline gap-3 border-b py-1.5">
-              <dt className="text-muted-foreground">Pen lifts</dt>
-              <dd className="readout m-0 flex items-baseline justify-between gap-2 text-[12px]">
-                <span>
-                  <span className="text-muted-foreground">{num(result.stats.rawLifts)} → </span>
-                  {num(result.stats.lifts)}
-                </span>
-                <span className="text-muted-foreground">{pct(result.stats.rawLifts, result.stats.lifts)}</span>
-              </dd>
-            </div>
-            <div className="grid grid-cols-[96px_1fr] items-baseline gap-3 border-b py-1.5">
-              <dt className="text-muted-foreground">Board</dt>
-              <dd className="m-0 text-pretty">{scene}</dd>
-            </div>
-            {likeness && (
-              <div className="grid grid-cols-[96px_1fr] items-baseline gap-3 border-b py-1.5">
-                <dt className="text-muted-foreground">Likeness</dt>
-                <dd
-                  className="readout m-0 flex items-baseline justify-between gap-2 text-[12px]"
-                  title="How closely the drawing, seen from a step away, matches the image's light, dark and colour through these pens: 0 is no better than blank paper, 100 a perfect match."
-                >
-                  <span>
-                    {Math.round(Math.max(0, likeness.score) * 100)}
-                    <span className="text-muted-foreground"> of 100</span>
-                  </span>
-                  <span className="text-muted-foreground">ΔE {likeness.dE[1].toFixed(3)}</span>
-                </dd>
-              </div>
-            )}
-            <div className="grid grid-cols-[96px_1fr] items-baseline gap-3 py-1.5">
-              <dt className="text-muted-foreground">Drawn in</dt>
-              <dd className="readout m-0 text-[12px]">{(result.ms / 1000).toFixed(1)} s</dd>
-            </div>
-          </>
+        <div className="micro flex justify-between border-b border-primary/45 pb-2 text-primary">
+          <span>Optimised for the plotter</span>
+        </div>
+        <div className="grid grid-cols-[96px_1fr] items-baseline gap-3 border-b py-1.5">
+          <dt className="text-muted-foreground">Pen travel</dt>
+          <dd className="readout m-0 flex items-baseline justify-between gap-2 text-[12px]">
+            <span>
+              <span className="text-muted-foreground">{metres(result.stats.rawTravel)} → </span>
+              {metres(result.stats.travel)}
+            </span>
+            <span className="text-muted-foreground">{pct(result.stats.rawTravel, result.stats.travel)}</span>
+          </dd>
+        </div>
+        <div className="grid grid-cols-[96px_1fr] items-baseline gap-3 border-b py-1.5">
+          <dt className="text-muted-foreground">Pen lifts</dt>
+          <dd className="readout m-0 flex items-baseline justify-between gap-2 text-[12px]">
+            <span>
+              <span className="text-muted-foreground">{num(result.stats.rawLifts)} → </span>
+              {num(result.stats.lifts)}
+            </span>
+            <span className="text-muted-foreground">{pct(result.stats.rawLifts, result.stats.lifts)}</span>
+          </dd>
+        </div>
+        <div className="grid grid-cols-[96px_1fr] items-baseline gap-3 border-b py-1.5">
+          <dt className="text-muted-foreground">Board</dt>
+          <dd className="m-0 text-pretty">{scene}</dd>
+        </div>
+        {likeness && (
+          <div className="grid grid-cols-[96px_1fr] items-baseline gap-3 border-b py-1.5">
+            <dt className="text-muted-foreground">Likeness</dt>
+            <dd
+              className="readout m-0 flex items-baseline justify-between gap-2 text-[12px]"
+              title="How closely the drawing, seen from a step away, matches the image's light, dark and colour through these pens: 0 is no better than blank paper, 100 a perfect match."
+            >
+              <span>
+                {Math.round(Math.max(0, likeness.score) * 100)}
+                <span className="text-muted-foreground"> of 100</span>
+              </span>
+              <span className="text-muted-foreground">ΔE {likeness.dE[1].toFixed(3)}</span>
+            </dd>
+          </div>
         )}
+        <div className="grid grid-cols-[96px_1fr] items-baseline gap-3 py-1.5">
+          <dt className="text-muted-foreground">Drawn in</dt>
+          <dd className="readout m-0 text-[12px]">{(result.ms / 1000).toFixed(1)} s</dd>
+        </div>
       </dl>
       <div className="col-span-full flex items-end justify-between gap-4">
         <p className="m-0 text-[11.5px] text-muted-foreground">
-          {result && `Times are estimates at ${result.speed} mm/s drawing, twice that for pen-up moves, plus 0.3 s per pen lift. Plot the pens top to bottom; choose one to see it alone.`}
+          Times are estimates at {result.speed} mm/s drawing, twice that for pen-up moves, plus 0.3 s per pen lift. Plot the pens top to bottom; choose one to see it alone.
         </p>
-        <PlotButton disabled={!result} onPlot={onPlot} />
+        <PlotButton disabled={false} onPlot={onPlot} />
       </div>
     </footer>
   );

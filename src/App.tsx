@@ -389,7 +389,7 @@ export function App() {
               onKeep={() => result && void snaps.keep(result, live.current, picture.current(), artwork.current())} />
           )}
         />
-        {!full && <Stats result={result} look={scoreLook(set)} onPlot={openPlot} solo={solo} onSolo={setSolo} />}
+        {!full && <Stats result={result} pens={set.pens} mono={set.mono} look={scoreLook(set)} onPlot={openPlot} solo={solo} onSolo={setSolo} />}
       </Workspace>
 
       <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />

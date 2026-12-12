@@ -2,11 +2,7 @@ import * as React from "react"
 import { cn } from "cn"
 import { Slider as SliderPrimitive } from "radix-ui"
 
-/**
- * A single-value slider in the manner of a radio tuning dial: a hairline
- * track with a printed scale beneath it and a slim needle as the pointer.
- * The needle lights up in the signal colour while it is being moved.
- */
+/** A trace with a printed scale and a round pad to set the value. */
 function Slider({
   className,
   ticks = 10,
@@ -25,11 +21,10 @@ function Slider({
       )}
       {...props}
     >
-      {/* Printed scale. The needle is 4px wide and Radix keeps it inside the
-          track, so the scale is inset by half a needle to line up exactly. */}
+      {/* Radix keeps the pad inside the track. Inset the ticks by its radius. */}
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-x-[2px] top-1/2 mt-[5px] flex h-[5px] justify-between"
+        className="pointer-events-none absolute inset-x-[6px] top-1/2 mt-[7px] flex h-[5px] justify-between"
       >
         {Array.from({ length: ticks + 1 }, (_, i) => (
           <span
@@ -43,11 +38,11 @@ function Slider({
       </span>
       <SliderPrimitive.Track
         data-slot="slider-track"
-        className="relative h-px grow bg-input"
+        className="relative h-0.5 grow rounded-full bg-input/65"
       >
         <SliderPrimitive.Range
           data-slot="slider-range"
-          className="absolute -top-px h-[3px] bg-foreground"
+          className="absolute h-full rounded-full bg-primary"
         />
       </SliderPrimitive.Track>
       <SliderPrimitive.Thumb
@@ -56,7 +51,7 @@ function Slider({
         aria-labelledby={ariaLabelledBy}
         aria-describedby={ariaDescribedBy}
         aria-valuetext={ariaValueText}
-        className="relative block h-[18px] w-1 shrink-0 rounded-[1px] bg-foreground ring-ring/30 transition-[background-color,box-shadow] outline-none after:absolute after:-inset-x-3 after:-inset-y-1.5 group-hover/slider:ring-4 focus-visible:bg-signal focus-visible:ring-4 active:bg-signal"
+        className="relative block size-3 shrink-0 rounded-full border-[3px] border-primary bg-card ring-ring/25 transition-[background-color,box-shadow] outline-none after:absolute after:-inset-3 group-hover/slider:ring-4 focus-visible:bg-contact focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:bg-contact"
       />
     </SliderPrimitive.Root>
   )
