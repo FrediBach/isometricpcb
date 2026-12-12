@@ -50,7 +50,7 @@ type Masks = { board: Uint8Array; inner: Uint8Array; copper: Uint8Array; clear: 
 /** A board of the stack as one drawing sees it: its camera, settings and masks, and its copper as rings. */
 type Drawn = Level & {
   B: Build;
-  /** The settings masks vary over this board (the main board's only, for now). */
+  /** The settings masks vary over this board, in its frame. */
   local?: MaskField;
   holeRings: number[][];
   padRings: number[][];
@@ -102,7 +102,7 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
     return {
       ...L,
       B: LB,
-      local: li === 0 ? scene.masks?.board : undefined,
+      local: li === 0 ? scene.masks?.board : L.deck?.field,
       holeRings: b.holes.map((h) => circle(h.x, h.y, h.r, segments(LB, h.r))),
       padRings,
       viaRings: b.vias.map((v) => circle(v.x, v.y, v.d / 2, Math.max(8, segments(LB, v.d / 2)))),

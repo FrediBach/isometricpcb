@@ -94,7 +94,7 @@ The toolbar's lamp keys lay views over the preview (`components/stage.tsx`); `ap
 
 - **Image**: the picture at half strength where it lies: on the board in perspective (an affine map of its corners onto the board's, in sheet mm), or flat on the sheet without the board's edge.
 - **Squint**: the drawing blurred by 1.5 mm, to show its tone from a step away.
-- **Plan**: the board's blocks multiplied into the paper (`components/plan-layer.tsx`), from the plan the worker sends with each drawing (`PlanView`: the zone grid and where its corners land on the sheet), with a legend card listing each block, what it holds and its share of the board.
+- **Plan**: the board's blocks multiplied into the paper (`components/plan-layer.tsx`), from the plan the worker sends with each drawing (`PlanView`: the zone grid and where its corners land on the sheet, and each deck's at its height, clipped to its outline), with a legend card listing each block, what it holds and its share of the board.
 
 - **Rehearse**: the plot played on the sheet, or a running one followed (`components/rehearsal.tsx`, below).
 - **Snapshots**: the filmstrip of kept drawings, and the one chosen laid over the sheet to compare (`components/snapshots.tsx`, below).

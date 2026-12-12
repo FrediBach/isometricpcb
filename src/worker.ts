@@ -13,14 +13,18 @@ import { coverage, likeness, type Likeness } from './image-tone';
 import { topPaths } from './recipes';
 import { partCounts } from './part-mix';
 import { boardScene } from './scene';
-import { ZONES, type Board, type Zone } from './board';
+import { ZONES, type Board, type Plan, type Zone } from './board';
+import type { Camera } from './camera';
 import type { PinOutcomes } from './image-pins';
 import { readSvg, type ArtSource } from './art';
 
 /** Strokes and ink (mm) per tally name (`traces`, `tops`) in a drawing. */
 export type Features = Record<string, [strokes: number, ink: number]>;
 /** The board's plan for the preview's Plan view: its grid of zones and where it lies on the sheet. */
-export type PlanView = { W: number; H: number; zone: Uint8Array; corners: [number, number][]; shares: Record<Zone, number>; sizes: [number, number, number]; traceMm: number; longestTraceMm: number; circuits?: { groups: number; connections: number; changes: number; paths: string } };
+/** One board's plan on the sheet: its cells' zones, row by row from its near edge, and where its plan's corners fall, far left first. */
+export type BoardPlan = { W: number; H: number; zone: Uint8Array; corners: [number, number][] };
+/** The plan view: the main board's plan, each deck's at its height clipped to its outline (sheet mm, as SVG path data), and the main board's measures. */
+export type PlanView = BoardPlan & { decks?: (BoardPlan & { outline: string })[]; shares: Record<Zone, number>; sizes: [number, number, number]; traceMm: number; longestTraceMm: number; circuits?: { groups: number; connections: number; changes: number; paths: string } };
 
 /**
  * Draw a sheet (with the picture if the worker hasn't been sent it yet), or score the last
@@ -135,8 +139,14 @@ self.onmessage = async (e: MessageEvent<Job>) => {
     const p = board.plan;
     const shares = Object.fromEntries(ZONES.map((z) => [z, 0])) as Record<Zone, number>;
     for (let k = 0; k < p.zone.length; k++) shares[ZONES[p.zone[k]]] += 1 / p.zone.length;
-    const [x0, y0, x1, y1] = [p.x0, p.y0, p.x0 + p.W * p.cell, p.y0 + p.H * p.cell];
-    const corners: [number, number][] = [[x0, y1], [x1, y1], [x1, y0], [x0, y0]].map(([x, y]) => [cam.sx(x, y), cam.sy(x, y, 0)]);
+    const main = boardPlan(p, cam);
+    // Each deck's plan at its height, through its own camera, clipped to its outline.
+    const decks = board.decks?.map((d) => {
+      const c = cam.deck(d.x, d.y, d.z), r = d.board.outline;
+      let outline = '';
+      for (let i = 0; i < r.length; i += 2) outline += (i ? 'L' : 'M') + c.sx(r[i], r[i + 1]).toFixed(2) + ' ' + c.sy(r[i], r[i + 1], 0).toFixed(2);
+      return { ...boardPlan(d.board.plan, c), outline: outline + 'Z' };
+    });
     const groups = board.assemblies ?? [];
     const paths = groups
       .flatMap((g) =>
@@ -159,7 +169,6 @@ self.onmessage = async (e: MessageEvent<Job>) => {
         }
       : undefined;
 
-    const zone = p.zone.slice();
     let tinted: Blob | undefined;
     if (scene.tinted) {
       tinted = tintedPngs.get(scene.tinted) ?? (await png(scene.tinted));
@@ -167,8 +176,15 @@ self.onmessage = async (e: MessageEvent<Job>) => {
     }
     const ink = features(filed);
     const longestTraceMm = board.traces.reduce((max, trace) => Math.max(max, polylineLength(trace.pts)), 0);
-    post({ id, kind: 'done', projection: boardProjection(cam), title: drawing.title, titleVisible: drawing.titleVisible, svg: planned.svg, stats: planned.stats, counts: drawing.counts, features: ink, ms: performance.now() - t0, likeness: score(set) ?? undefined, size: [board.hw * 2, board.hh * 2], plan: { W: p.W, H: p.H, zone, corners, shares, sizes: partCounts(board.parts), traceMm: ink.traces?.[1] ?? 0, longestTraceMm, circuits }, pins: board.pins, stack: board.stack, tinted }, [zone.buffer]);
+    post({ id, kind: 'done', projection: boardProjection(cam), title: drawing.title, titleVisible: drawing.titleVisible, svg: planned.svg, stats: planned.stats, counts: drawing.counts, features: ink, ms: performance.now() - t0, likeness: score(set) ?? undefined, size: [board.hw * 2, board.hh * 2], plan: { ...main, ...(decks?.length ? { decks } : {}), shares, sizes: partCounts(board.parts), traceMm: ink.traces?.[1] ?? 0, longestTraceMm, circuits }, pins: board.pins, stack: board.stack, tinted }, [main.zone.buffer, ...(decks ?? []).map((d) => d.zone.buffer)]);
   } catch (err) {
     post({ id, kind: 'error', text: err instanceof Error ? err.message : String(err) });
   }
 };
+
+/** A board's plan as the plan view draws it, through the board's camera: a copy of its zones, and its corners on the sheet. */
+function boardPlan(p: Plan, cam: Camera): BoardPlan {
+  const [x0, y0, x1, y1] = [p.x0, p.y0, p.x0 + p.W * p.cell, p.y0 + p.H * p.cell];
+  const corners = [[x0, y1], [x1, y1], [x1, y0], [x0, y0]].map(([x, y]): [number, number] => [cam.sx(x, y), cam.sy(x, y, 0)]);
+  return { W: p.W, H: p.H, zone: p.zone.slice(), corners };
+}

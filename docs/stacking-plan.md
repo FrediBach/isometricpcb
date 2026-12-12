@@ -7,7 +7,7 @@ Three principles hold throughout:
 - **Plausible first.** A deck never stands over parts that could not be under it. Each deck has a function that decides what it carries. Its connector and standoffs meet the board below at the same place.
 - **Everything on the picture acts on the board that shows there.** Masks, pins and likeness are read on the sheet, so a deck carries the part of the picture that falls on it.
 
-Status: ✅ done, ⏳ in progress, ☐ not started. Phases 0–3 are built; phase 4 is in part. [What was built](#what-was-built) records where the build left this plan.
+Status: ✅ done, ⏳ in progress, ☐ not started. Phases 0–4 are built; phase 5 is for later. [What was built](#what-was-built) records where the build left this plan.
 
 ## Words
 
@@ -343,11 +343,15 @@ The eight functions: settings over the drawing's, the types they carry, anchors 
 
 Stacking headers, mezzanine, castellated, edge card; chamfered, round, card and notched shapes; the outline keep; castellations and their fillets; `LOD.screw` and `LOD.castellation`.
 
-### Phase 4: the rest of the layout and the interface ⏳
+### Phase 4: the rest of the layout and the interface ✅
 
 The link as a connector and a hub to the router; deck names; the footprint outline on the parent's silkscreen; pins and masks acting on decks through the cover map; the Plan view per deck; docs.
 
-Done: deck names, footprint outlines, the docs, and the link's pins fanning out to the router as a header's do. Still to do: the link as the carrier's hub, pins and masks acting on decks, and the Plan view per deck.
+All of it is done:
+- A deck's link halves are nodes of the router's tree, with long lines to the main processor. On a board with no processor of 40 pins or more, as under a processor module, the link is the main hub.
+- Pins and block pins dropped where a deck shows move onto it, through its camera (`pinOnDeck()`); an edge pin goes to the deck's nearest edge. Their outcomes are reported on the main board.
+- Each deck has a `MaskField` of its own (`Deck.field`), mapped from its top face to the sheet to the picture, mixing from the deck's settings. Placement, routing, tuning and drawing read it.
+- The Plan view and the draw lab's plan draw each deck's plan at its height, over the ground it covers.
 
 ### Phase 5: later ☐
 

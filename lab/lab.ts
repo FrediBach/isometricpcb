@@ -17,6 +17,8 @@ import { remapTarget, TARGET_CELL, toneAt } from '@/image-read';
 import { blur, coverage, inked, likeness, oklab } from '@/image-tone';
 import { paint } from './png';
 import { readSvg } from '@/art';
+import { pointInRing } from '@/geo';
+import type { Board } from '@/board';
 
 /** A picture from a PNG file. */
 export function pictureFile(file: string, name: string): Picture {
@@ -64,13 +66,17 @@ export function drawView(scene: Scene, closeups: [number, number, number][]): Re
 /** Zone colours for the plan view, bare to power. */
 const ZONE_RGB = [[250, 250, 250], [214, 150, 100], [240, 210, 120], [160, 210, 140], [110, 160, 220], [150, 90, 200], [200, 60, 60]];
 
-/** The target's tone on the left and the board's plan over the sheet on the right, 2 px per mm. */
+/**
+ * The target's tone on the left and the board's plan over the sheet on the right, 2 px per mm;
+ * each deck's plan at its height over what it covers.
+ */
 function planPng(scene: Scene): Buffer {
-  const { cam, target: t, board } = scene;
+  const { cam, target: t } = scene;
   const [W0, H0] = cam.sheet;
   const ppm = 2, W = Math.round(W0 * ppm), H = Math.round(H0 * ppm);
   const png = new PNG({ width: W * 2, height: H });
-  const p = board.plan;
+  // Every board of the stack with its camera, the top deck first.
+  const boards: { board: Board; cam: typeof cam }[] = [...(scene.board.decks ?? []).map((d) => ({ board: d.board, cam: cam.deck(d.x, d.y, d.z) })).reverse(), { board: scene.board, cam }];
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const sx = (x + 0.5) / ppm, sy = (y + 0.5) / ppm;
@@ -79,7 +85,13 @@ function planPng(scene: Scene): Buffer {
       const g = Math.round(tone * 255);
       const a = (y * W * 2 + x) * 4;
       png.data.set([g, g, g, 255], a);
-      const [bx, by] = cam.ground(sx, sy);
+      let board = scene.board, bx = 0, by = 0;
+      for (const L of boards) {
+        [bx, by] = L.cam.ground(sx, sy);
+        board = L.board;
+        if (L.board === scene.board || pointInRing(bx, by, L.board.outline)) break;
+      }
+      const p = board.plan;
       const i = Math.floor((bx - p.x0) / p.cell), j = Math.floor((by - p.y0) / p.cell);
       const inside = Math.abs(bx) < board.hw && Math.abs(by) < board.hh && i >= 0 && j >= 0 && i < p.W && j < p.H;
       const c = inside ? ZONE_RGB[p.zone[j * p.W + i]] : [255, 255, 255];
@@ -87,7 +99,7 @@ function planPng(scene: Scene): Buffer {
       const b = (y * W * 2 + W + x) * 4;
       png.data.set([Math.round(255 - (255 - c[0]) * f), Math.round(255 - (255 - c[1]) * f), Math.round(255 - (255 - c[2]) * f), 255], b);
     }
-  for(const g of board.assemblies ?? []) for(const c of g.connections) for(const pts of topPaths(c)) {
+  for(const g of scene.board.assemblies ?? []) for(const c of g.connections) for(const pts of topPaths(c)) {
     for(let i=2;i<pts.length;i+=2) {
       const ax=cam.sx(pts[i-2],pts[i-1])*ppm,ay=cam.sy(pts[i-2],pts[i-1],0)*ppm;
       const bx=cam.sx(pts[i],pts[i+1])*ppm,by=cam.sy(pts[i],pts[i+1],0)*ppm;

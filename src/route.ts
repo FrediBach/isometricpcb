@@ -16,6 +16,7 @@ import { hash, sequence } from './rng';
 import type { Settings } from './settings';
 import type { ArtKeep } from './art';
 import type { BankReport } from './circuits';
+import { LINK_PART_KINDS } from './stack';
 
 /** Direction steps of the octilinear grid, counter-clockwise from +x. */
 const DX = [1, 1, 0, -1, -1, -1, 0, 1];
@@ -1365,6 +1366,17 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     isHub[i] = 1;
     hubs.push(i);
   }
+  // A deck's link carries a board's traffic to the deck. On a board with no processor of its own,
+  // as a carrier under a processor module is, the link stands in as its main hub, the largest first;
+  // elsewhere it talks to the main processor, as a connector does.
+  const isLink = (i: number) => LINK_PART_KINDS.has(parts[i].kind);
+  if (!hubs.some((h) => parts[h].pads.length >= 40)) {
+    const links = nodes.filter(isLink).sort((u, v) => parts[u].pads.length - parts[v].pads.length || v - u);
+    for (const i of links) {
+      isHub[i] = 1;
+      hubs.unshift(i);
+    }
+  }
   /** The part each talks to, a step nearer its hub, and its hub: -1 for none. */
   const upTo = new Int32Array(parts.length).fill(-1), hubOf = new Int32Array(parts.length).fill(-1);
   const hubDist = new Float64Array(parts.length).fill(Infinity);
@@ -1563,7 +1575,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
     const limit = Math.ceil(48 * (maxRouting - 4) / 8);
     const links: { u: number; v: number; error: number; strength: number }[] = [];
     for (const u of nodes)
-      for (const v of new Set([upTo[u], hubOf[u], parts[u].face || isHub[u] ? hubs[0] ?? -1 : -1])) {
+      for (const v of new Set([upTo[u], hubOf[u], parts[u].face || isHub[u] || isLink(u) ? hubs[0] ?? -1 : -1])) {
         if (v < 0 || v === u || partDist(u, v) <= 8) continue;
         const routing = local ? Math.min(local.at('routing', parts[u].x, parts[u].y), local.at('routing', parts[v].x, parts[v].y)) : set.routing;
         if (routing <= 4) continue;

@@ -13,6 +13,9 @@ import { boardScene } from '@/scene';
 import type { Settings } from '@/settings';
 import { activeDecks, barredUnder, DECKS_MAX, LINK_PART_KINDS, plannedDecks, ROLES, stackRise, validDecks, type Deck, type DeckSpec } from '@/stack';
 import { fixturePicture, PICTURES } from '../support/pictures';
+import { apply, pictureMap } from '@/image-map';
+import { newMask } from '@/image-masks';
+import { newPin } from '@/image-pins';
 import { APP, boardRules, set, type LayoutCase } from '../support/board-rules';
 
 const GRID = 1.27;
@@ -209,6 +212,50 @@ describe.each(STACKS)('%s', (_name, picture, more) => {
       expect(own.length).toBeGreaterThan(0);
       if (own.length > 3) expect(d.board.traces.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('pins and masks over a deck', () => {
+  const pic = fixturePicture('astronaut');
+  const first = boardScene(pic, set(pic, SHIELD));
+  const d0 = first.board.decks![0];
+  const map = pictureMap(first.cam, set(pic, SHIELD), pic, [first.board.hw, first.board.hh]);
+  /** A point of the deck's top face, in its frame, as a fraction of the picture. */
+  const at = (u: number, v: number): [number, number] => {
+    const c = first.cam.deck(d0.x, d0.y, d0.z);
+    const [px, py] = apply(map.toPicture, c.sx(u, v), c.sy(u, v, 0));
+    return [px / pic.w, py / pic.h];
+  };
+  const [cx, cy] = at(-d0.board.hw * 0.3, d0.board.hh * 0.2);
+  // Near the edge without headers: a shield's run along its sides.
+  const [ex, ey] = at(d0.board.hw * 0.2, d0.board.hh * 0.9);
+  const [mx, my] = at(0, 0);
+  const s = set(pic, {
+    ...SHIELD,
+    imagePins: [{ ...newPin('processor', [], cx, cy), id: 'cpu' }, { ...newPin('usbc', [], ex, ey), id: 'usb' }],
+    imageMasks: [{ ...newMask('ellipse', [], pic.w, pic.h), id: 'm1', pts: [mx, my, 0.04, 0.04], feather: 0, values: { silkscreen: 0 } }],
+  });
+  const board = boardScene(pic, s).board;
+  const d = board.decks![0];
+
+  test('a pin over a deck lands on the deck, in its frame, and reports there', () => {
+    expect(board.pins?.cpu).toBe(true);
+    const cpu = d.board.parts.filter((p) => ['qfn', 'lqfp', 'bga'].includes(p.kind)).map((p) => Math.hypot(p.x + d.board.hw * 0.3, p.y - d.board.hh * 0.2));
+    expect(Math.min(...cpu)).toBeLessThan(8);
+  });
+
+  test('an edge pin over a deck puts its connector on the deck\'s nearest edge, facing out', () => {
+    expect(board.pins?.usb).toBe(true);
+    const usb = d.board.parts.find((p) => p.kind === 'usbc');
+    expect(usb).toBeTruthy();
+    expect(usb!.y).toBeGreaterThan(d.board.hh * 0.5);
+    expect(board.parts.some((p) => p.kind === 'usbc' && Math.hypot(p.x - (d.x + usb!.x), p.y - (d.y + usb!.y)) < 10)).toBe(false);
+  });
+
+  test('a mask over a deck changes its settings where it shows on the sheet', () => {
+    expect(d.field?.varies('silkscreen')).toBe(true);
+    expect(d.field!.on('silkscreen', 0, 0)).toBe(false);
+    expect(d.field!.on('silkscreen', d.board.hw * 0.95, d.board.hh * 0.95)).toBe(true);
   });
 });
 

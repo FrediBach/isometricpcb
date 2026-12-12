@@ -12,10 +12,10 @@ import { circle } from './solid';
 import { ArtKeep } from './art';
 import type { Target } from './image-read';
 import type { Grid } from './image-tone';
-import { MASK_KEYS, MASK_RANGE, isSwitch, type MaskKey } from './image-masks';
+import { MASK_KEYS, MASK_RANGE, isSwitch, type MaskField, type MaskKey } from './image-masks';
 import { PART_TYPE_IDS, partType, validExoticTypes, validPartTypes, type ExoticTypeId, type PartTypeId } from './part-types';
 import { neutralRule, validRules, type ComponentTypeId, type PartRule, type PartSpec } from './part-rules';
-import { SEED_MAX, type PlacedPin } from './image-pins';
+import { edgePoint, PIN_KINDS, SEED_MAX, type PlacedPin } from './image-pins';
 import { footprint } from './footprints';
 import { hash } from './rng';
 import { REFERENCE_SETTINGS, sunBearing, type EdgeSide, type Settings } from './settings';
@@ -230,6 +230,8 @@ export type Deck = {
   set: Settings;
   /** What became of it: clamped, no room found, parts left out or made smaller under it. */
   report: DeckReport;
+  /** The settings masks vary over it, in its frame, when any do. */
+  field?: MaskField;
 };
 
 /**
@@ -1097,6 +1099,25 @@ export function coverMap(grid: Grid, cam: Camera, decks: readonly { x: number; y
     }
   });
   return out;
+}
+
+/** Which board of the stack shows at a point of the sheet, by the cover map on `grid`: 0 the main board, k the k-th deck standing. */
+export function levelAt(cover: Uint8Array, grid: Grid, sx: number, sy: number): number {
+  const i = Math.floor((sx - grid.x0) / grid.cell), j = Math.floor((sy - grid.y0) / grid.cell);
+  return i < 0 || j < 0 || i >= grid.W || j >= grid.H ? 0 : cover[j * grid.W + i];
+}
+
+/** A point dropped on the main board's top face, moved onto the deck that shows over it, in the deck's frame. */
+export function onDeck(cam: Camera, d: Pick<DeckSite, 'x' | 'y' | 'z'>, x: number, y: number): [number, number] {
+  return cam.deck(d.x, d.y, d.z).ground(cam.sx(x, y), cam.sy(x, y, 0));
+}
+
+/** A pin dropped on the main board, moved onto the deck that shows over it: an edge pin onto the deck's nearest edge, facing out. */
+export function pinOnDeck(p: PlacedPin, cam: Camera, d: Pick<DeckSite, 'x' | 'y' | 'z' | 'hw' | 'hh'>): PlacedPin {
+  const [u, v] = onDeck(cam, d, p.x, p.y);
+  if (PIN_KINDS[p.kind].stage !== 'edge') return { ...p, x: u, y: v };
+  const e = edgePoint([-d.hw, -d.hh, d.hw, d.hh], u, v);
+  return { ...p, x: e.x, y: e.y, out: [e.nx, e.ny] };
 }
 
 /** The target as one board of the stack reads it: no weight wherever another board shows. */

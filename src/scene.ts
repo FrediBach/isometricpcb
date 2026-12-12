@@ -21,12 +21,12 @@ import { render } from './render';
 import { drawnTone, retune } from './tune';
 import { planBoard } from './zones';
 import { activeMasks, LAYOUT_KEYS, mainValue, MASK_KEYS, MaskField, masksKey, READ_KEYS, type MaskKey, type ZoneCircle } from './image-masks';
-import { activePins, isBlock, PIN_KINDS, pinsKey, placePins, type PinOutcomes, type PlacedPin } from './image-pins';
-import { apply, pictureMap, type PictureMap } from './image-map';
+import { activePins, dropPins, isBlock, PIN_KINDS, pinsKey, placePins, type PinOutcomes, type PlacedPin } from './image-pins';
+import { apply, boardProjection, compose, pictureMap, type PictureMap } from './image-map';
 import { tintKey, tintPicture } from './image-tint';
 import { hash } from './rng';
 import { ART_KEYS, placeArt, type ArtKeep, type ArtSource, type BoardArt } from './art';
-import { activeDecks, anchors, ROLES, siteFrame, boardTarget, coverMap, cutNotches, deckOutline, deckSettings, editableSpec, mainCamera, outlineKeep, siteDecks, takenFrom, underKeep, undersOn, type Deck, type DeckSite, type DeckSpec, type LinkPart, type PlaceStack, type SiteContext, type Under } from './stack';
+import { activeDecks, anchors, ROLES, siteFrame, boardTarget, coverMap, levelAt, onDeck, pinOnDeck, cutNotches, deckOutline, deckSettings, editableSpec, mainCamera, outlineKeep, siteDecks, takenFrom, underKeep, undersOn, type Deck, type DeckSite, type DeckSpec, type LinkPart, type PlaceStack, type SiteContext, type Under } from './stack';
 
 /**
  * The settings masks vary over the drawing: on the board's own grid (board mm), and on the
@@ -53,6 +53,10 @@ export type Steer = {
   thickness?: number;
   /** The name a deck letters on its silkscreen, in place of the board's; '' for none. */
   name?: string;
+  /** Every pin but block pins where it was dropped on the main board, so a pin over a deck can move onto it. */
+  dropped?: PlacedPin[];
+  /** The field of masks' settings over a deck: its camera, its settings and its half sizes. */
+  fieldOn?: (cam: Camera, set: Settings, size: [number, number]) => MaskField | undefined;
 };
 
 /** Mask settings drawn on the target's grid rather than the board's. */
@@ -104,6 +108,7 @@ export function boardScene(pic: Picture, set: Settings, note: (text: string) => 
   const target = read.target;
   const masks = maskFields(set, pic, map, size, target, lookKey);
   const pins = placePins(set.imagePins, map);
+  const dropped = dropPins(set.imagePins, map);
   const blocks = activePins(set.imagePins).filter((p) => isBlock(p.kind)).map((p) => {
     const [x, y] = apply(map.toBoard, p.x * map.w, p.y * map.h);
     return { id: p.id, zone: ZONES.indexOf(PIN_KINDS[p.kind].zone!), x, y };
@@ -114,7 +119,7 @@ export function boardScene(pic: Picture, set: Settings, note: (text: string) => 
   const layoutKey = keyOf(pic, keySet, LAYOUT) + JSON.stringify([circuits, reserved, laidArt ? ART_KEYS.map((k) => set[k]) : null, reportLinks]) + masksKey(set.imageMasks, [...READ_KEYS, ...LAYOUT_KEYS], true) + tint + pinsKey(set.imagePins);
   if (laid?.key !== layoutKey) {
     const cutoffs = routing > 0 ? masks.sheet?.field('imageHighlight') ?? undefined : undefined;
-    laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits, { field: masks.board, cutoffs, pins, blocks, art: laidArt }, reportLinks, decks) };
+    laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits, { field: masks.board, cutoffs, pins, blocks, art: laidArt, dropped, fieldOn: masks.board && ((c, s, size) => deckField(set, s, pic, map, c, size)) }, reportLinks, decks) };
   }
   return { set, cam, target, board: laid.board, masks, tinted: tinted?.picture };
 }
@@ -127,19 +132,32 @@ function boardArt(set: Settings, map: PictureMap, size: [number, number], art?: 
   return artwork.art;
 }
 
+/** Block pins as the circles of the blocks they ask for, in fractions of the picture. */
+const blockCircles = (set: Settings): ZoneCircle[] => activePins(set.imagePins).filter((p) => isBlock(p.kind)).map((p) => ({ zone: PIN_KINDS[p.kind].zone!, x: p.x, y: p.y, r: p.r, feather: p.feather }));
+
+/** The grid a field of masks' settings is kept on over a board of half sizes `hw`, `hh`. */
+function fieldGrid(hw: number, hh: number): Grid {
+  const cell = Math.max(0.5, Math.sqrt((4 * hw * hh) / FIELD_CELLS));
+  return { x0: -hw, y0: -hh, cell, W: Math.ceil((2 * hw) / cell), H: Math.ceil((2 * hh) / cell) };
+}
+
+/**
+ * The masks' field over a deck, in its frame: its top face to the sheet through its camera, then
+ * to the picture, so a mask acts on the deck where it shows on the sheet. Its settings mix from the deck's own.
+ */
+function deckField(set: Settings, own: Settings, pic: Picture, map: PictureMap, cam: Camera, [hw, hh]: [number, number]): MaskField {
+  return new MaskField(activeMasks(set.imageMasks), own, fieldGrid(hw, hh), compose(map.toPicture, boardProjection(cam)), pic, blockCircles(set));
+}
+
 /** The masks' fields over the board and over the target, made again only when the masks, the board or the view change. */
 function maskFields(set: Settings, pic: Picture, map: PictureMap, [hw, hh]: [number, number], target: Target, lookKey: string): SceneMasks {
-  const circles: ZoneCircle[] = activePins(set.imagePins).filter((p) => isBlock(p.kind)).map((p) => ({ zone: PIN_KINDS[p.kind].zone!, x: p.x, y: p.y, r: p.r, feather: p.feather }));
+  const circles = blockCircles(set);
   const boardKey = masksKey(set.imageMasks, BOARD_KEYS, true);
   const sheetKey = masksKey(set.imageMasks, SHEET_KEYS);
   const key = JSON.stringify([boardKey, sheetKey, circles, map, lookKey, BOARD_KEYS.map((k) => set[k]), sheetKey && SHEET_KEYS.map((k) => mainValue(set, k))]);
   if (fields?.key === key) return fields;
   const out: { key: string; board?: MaskField; sheet?: MaskField } = { key };
-  if (boardKey || circles.length) {
-    const cell = Math.max(0.5, Math.sqrt((4 * hw * hh) / FIELD_CELLS));
-    const W = Math.ceil((2 * hw) / cell), H = Math.ceil((2 * hh) / cell);
-    out.board = new MaskField(activeMasks(set.imageMasks), set, { x0: -hw, y0: -hh, cell, W, H }, map.fromBoard, pic, circles);
-  }
+  if (boardKey || circles.length) out.board = new MaskField(activeMasks(set.imageMasks), set, fieldGrid(hw, hh), map.fromBoard, pic, circles);
   if (sheetKey) out.sheet = new MaskField(set.imageMasks, set, target, map.toPicture, pic);
   fields = out;
   return out;
@@ -208,7 +226,17 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
   };
   const stacks: (PlaceStack | undefined)[] = [stackOn(0)];
   const mainKeep = stacks[0] && underKeep(size[0], size[1], stacks[0].under, steer.art?.keep);
-  const main = layBoard(cam, cover ? boardTarget(target, cover, 0) : target, mainSet, note, force, size, circuits, { ...steer, keep: mainKeep }, reportLinks, stacks[0], skeletons);
+  // Pins and block pins act on the board that shows where they were dropped.
+  const moved = new Map<string, number>();
+  if (cover) {
+    const levelOf = (x: number, y: number) => levelAt(cover, target, cam.sx(x, y), cam.sy(x, y, 0));
+    for (const p of [...(steer.dropped ?? []), ...steer.blocks]) {
+      const level = levelOf(p.x, p.y);
+      if (level) moved.set(p.id, level);
+    }
+  }
+  const mainSteer: Steer = { ...steer, pins: steer.pins.filter((p) => !moved.has(p.id)), blocks: steer.blocks.filter((b) => !moved.has(b.id)), keep: mainKeep };
+  const main = layBoard(cam, cover ? boardTarget(target, cover, 0) : target, mainSet, note, force, size, circuits, mainSteer, reportLinks, stacks[0], skeletons);
   const laid: (Laid | undefined)[] = [main];
   const out: Deck[] = [];
   standing.forEach((d, k) => {
@@ -235,10 +263,23 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
     const keep = underKeep(d.hw, d.hh, own.under, outlineKeep(d, EDGE_CLEAR));
     const ring = deckOutline(d);
     const shaped = d.shape === 'rect' ? undefined : { outline: ring, inner: deckOutline(d, SILK_EDGE) };
-    laid.push(layBoard(cam.deck(d.x, d.y, d.z), boardTarget(target, cover!, level), deckSet, () => {}, undefined, [d.hw, d.hh], false, { pins: anchors(d, deckSet, [parentOf(d).x, parentOf(d).y]), blocks: [], keep, shaped, thickness: d.thickness, name: deckName(deckSet, d) }, false, own, []));
+    const deckCam = cam.deck(d.x, d.y, d.z);
+    const field = steer.fieldOn?.(deckCam, deckSet, [d.hw, d.hh]);
+    // What its function builds it round, then the pins dropped where it shows.
+    const pins = [...anchors(d, deckSet, [parentOf(d).x, parentOf(d).y]), ...(steer.dropped ?? []).filter((p) => moved.get(p.id) === level).map((p) => pinOnDeck(p, cam, d))];
+    const blocks = steer.blocks.filter((b) => moved.get(b.id) === level).map((b) => {
+      const [x, y] = onDeck(cam, d, b.x, b.y);
+      return { ...b, x, y };
+    });
+    laid.push(layBoard(deckCam, boardTarget(target, cover!, level), deckSet, () => {}, undefined, [d.hw, d.hh], false, { field, cutoffs: steer.cutoffs, pins, blocks, keep, shaped, thickness: d.thickness, name: deckName(deckSet, d) }, false, own, []));
     stacks.push(own);
-    out.push({ ...skeletons[k], board: laid[level]!.board });
+    out.push({ ...skeletons[k], board: laid[level]!.board, ...(field ? { field } : {}) });
   });
+  // What became of the pins that moved onto a deck, with the main board's own.
+  if (moved.size) {
+    const outcomes = (main.board.pins ??= {});
+    for (const [id, level] of moved) outcomes[id] = laid[level]?.board.pins?.[id] ?? false;
+  }
   // What the ground under each deck turned away, for its card.
   for (const st of stacks) for (const u of st?.under ?? []) if (u.refused.size) u.deck.report.refused = [...u.refused].sort();
   main.board.decks = sites.length ? out : undefined;

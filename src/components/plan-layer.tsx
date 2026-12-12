@@ -1,10 +1,10 @@
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import { ZONE_INFO, ZONES } from '../board';
-import type { PlanView } from '../worker';
+import type { BoardPlan, PlanView } from '../worker';
 import { ZONE_COLOURS } from './zone-colours';
 
 /** The plan as a picture, one pixel a cell, top row the board's far edge. */
-function planImage(plan: PlanView): string {
+function planImage(plan: BoardPlan): string {
   const canvas = document.createElement('canvas');
   canvas.width = plan.W;
   canvas.height = plan.H;
@@ -21,15 +21,41 @@ function planImage(plan: PlanView): string {
   return canvas.toDataURL();
 }
 
-/** The board's blocks multiplied into the drawing, so the ink still shows through. */
-export function PlanLayer({ plan, sheet }: { plan: PlanView; sheet: [number, number] }) {
+/** The SVG matrix that lays a unit square on a plan's corners on the sheet. */
+function cornerMatrix({ corners: [a, b, , d] }: BoardPlan): string {
+  return [b[0] - a[0], b[1] - a[1], d[0] - a[0], d[1] - a[1], a[0], a[1]].map((v) => Number(v.toFixed(3))).join(' ');
+}
+
+/** One board's plan as an image on the sheet. */
+function PlanImage({ plan }: { plan: BoardPlan }) {
   const url = useMemo(() => planImage(plan), [plan]);
-  const [a, b, , d] = plan.corners;
-  const m = [b[0] - a[0], b[1] - a[1], d[0] - a[0], d[1] - a[1], a[0], a[1]].map((v) => Number(v.toFixed(3)));
+  return <image href={url} width={1} height={1} preserveAspectRatio="none" style={{ imageRendering: 'pixelated' }} transform={`matrix(${cornerMatrix(plan)})`} />;
+}
+
+/** A deck's plan at its height, clipped to its outline, over what it covers. */
+function DeckPlan({ plan }: { plan: BoardPlan & { outline: string } }) {
+  // React's ids carry characters a url(#…) reference can trip on.
+  const id = `deck-plan-${useId().replace(/[^\w-]/g, '')}`;
+  return (
+    <>
+      <clipPath id={id} clipPathUnits="userSpaceOnUse">
+        <path d={plan.outline} />
+      </clipPath>
+      <g clipPath={`url(#${id})`}>
+        <PlanImage plan={plan} />
+      </g>
+      <path d={plan.outline} fill="none" stroke="currentColor" strokeWidth={0.35} />
+    </>
+  );
+}
+
+/** The board's blocks multiplied into the drawing, so the ink still shows through; each deck's over the ground it covers. */
+export function PlanLayer({ plan, sheet }: { plan: PlanView; sheet: [number, number] }) {
   return (
     <svg aria-hidden className="pointer-events-none absolute inset-0 size-full mix-blend-multiply" viewBox={`0 0 ${sheet[0]} ${sheet[1]}`}>
-      <image href={url} width={1} height={1} preserveAspectRatio="none" style={{ imageRendering: 'pixelated' }} transform={`matrix(${m.join(' ')})`} />
+      <PlanImage plan={plan} />
       {plan.circuits && <path d={plan.circuits.paths} fill="none" stroke="currentColor" strokeWidth={0.55} />}
+      {plan.decks?.map((d, i) => <DeckPlan key={i} plan={d} />)}
     </svg>
   );
 }

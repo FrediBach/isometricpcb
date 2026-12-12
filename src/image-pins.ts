@@ -256,6 +256,17 @@ function extras(p: Pick<ImagePin, 'kind' | 'seed' | 'turn' | 'swap'>): Pick<Imag
   return {};
 }
 
+/**
+ * Every pin but block pins where it was dropped on the main board's top face, edge pins not yet
+ * moved onto an edge, so that a pin over a deck can be moved onto that deck (`src/stack.ts`).
+ */
+export function dropPins(pins: readonly ImagePin[] | undefined, map: PictureMap): PlacedPin[] {
+  return activePins(pins).filter((p) => PIN_KINDS[p.kind].stage !== 'zone').map((p) => {
+    const [x, y] = apply(map.toBoard, p.x * map.w, p.y * map.h);
+    return { id: p.id, kind: p.kind, x, y, ...extras(p) };
+  });
+}
+
 /** The pins on the board. Edge pins are left out when the board runs past the drawing: they have no edge to keep to. */
 export function placePins(pins: readonly ImagePin[] | undefined, map: PictureMap): PlacedPin[] {
   const out: PlacedPin[] = [];
