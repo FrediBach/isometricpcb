@@ -69,6 +69,8 @@ export const SETTING_LABELS: Record<keyof Settings, string> = {
   connectors: 'Connectors',
   connectorEdges: 'Connector edges',
   sizeTone: 'Size follows tone',
+  care: 'Placement care',
+  subCircuits: 'Sub-circuits',
   pour: 'Ground pour',
   pourForm: 'Plane shape',
   pourRound: 'Pour corner radius',

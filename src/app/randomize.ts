@@ -22,6 +22,8 @@ export const drawingDials = {
   techGroups: { min: 0, max: 1, step: 0.01 },
   connectors: { min: 0, max: 2, step: 0.05 },
   sizeTone: { min: 0, max: 1, step: 0.01 },
+  care: { min: 0, max: 1, step: 0.01 },
+  subCircuits: { min: 0, max: 1, step: 0.01 },
   smallParts: { min: 0, max: 2, step: 0.05 },
   mediumParts: { min: 0, max: 2, step: 0.05 },
   largeParts: { min: 0, max: 2, step: 0.05 },

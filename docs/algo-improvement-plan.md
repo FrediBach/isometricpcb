@@ -58,6 +58,8 @@ To keep the panel manageable, B2–B5 could sit together in one folded "Layout s
 - Score a few legal spots per part instead of taking the first. Score on the tone it adds, alignment with its neighbours, distance to the parts it is wired to, and how much of other parts its raised body hides from the camera.
 - Place common sub-circuits as one unit, reusing `recipes.ts`: an op-amp channel, an LED-and-resistor row, a USB input with its protection parts.
 
+*Status, December 2026:* both are in, as **Placement care** (`care`) and **Sub-circuits** (`subCircuits`) in Layout style, each 0 by default, which lays out every board as before. Care scores up to 16 legal spots in `near()` and every spot `beside()` tries, on the four measures above; pins and row fillers are unchanged. At the app defaults it cuts the area of lower parts hidden behind taller ones by 8% on the astronaut and 43% on the wallpaper, moves likeness by 0.3 at most on the four lab pictures, and costs no measurable time. Sub-circuits adds op-amp channels (one side or both) in logic, rows of indicators in passives, a USB input on edge USB-C sockets and a socket input on wire-to-board sockets, each fitted whole and wired at placement as an assembly. Board types set Sub-circuits; Placement care is left to the drawing. See [board-rules.md](board-rules.md#placement).
+
 **Where I'd start:** A1 and B1 together, since they change the same code in `zones.ts` and bring back the blocks the docs describe. Then A2 and A5, which are small, then A3.
 
 A4 is the biggest improvement to how the sliders feel. But it changes the board for every existing seed, shared link and restored snapshot, so it should probably come with a layout version setting that keeps old links drawing their old boards.

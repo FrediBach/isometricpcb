@@ -69,6 +69,8 @@ export function ComponentsSection({ onSeed, onBoardType, resets }: { onSeed: (se
           <NumberSetting name="repetition" label="Repetition" hint="Raise the share of logic and passive blocks that repeat one part in a regular array, like memory banks." />
           <NumberSetting name="spacing" label="Spacing" hint="Below 1× packs rows as tightly as a phone board. Above 1× leaves room around every part." />
           <NumberSetting name="techGroups" label="Technology grouping" hint="Gather through-hole parts into whole sections instead of scattering them. Component technology sets how many there are." />
+          <NumberSetting name="subCircuits" label="Sub-circuits" hint="Place op-amp channels, rows of LEDs with their resistors and protected input sockets as whole units, wired together. Needs Routing above 0." />
+          <NumberSetting name="care" label="Placement care" hint="Weigh several free spots for each part and take the one that best matches the image's tone, lines up with its neighbours, stays close to the part it serves and hides least behind its body. At 0 each part takes the first spot that fits." />
         </FieldGroup>
         <Connectors />
         <FieldGroup title="Standard components" summary={`${standard} of ${PART_TYPE_IDS.length}`}>

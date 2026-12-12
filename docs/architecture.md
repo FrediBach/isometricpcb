@@ -53,7 +53,7 @@ One intermediate render measures tone with the reference pens and the pour hidde
 | `place.ts`, `footprints.ts` | Placement; every kind of part's pads, courtyard and height |
 | `board-types.ts` | Board types: presets of the block mix, technology, layout style, connectors and rules, and which one the drawing has |
 | `part-types.ts`, `part-rules.ts`, `part-mix.ts` | Types of component as people name them (and the opt-in exotic ones); each type's chance and size limits; weighting parts by size class |
-| `circuits.ts`, `recipes.ts`, `strokes.ts` | Circuit art: fitting connected assemblies along the picture's strokes; the assemblies' parts and copper; thinning strokes to paths on the part grid |
+| `circuits.ts`, `recipes.ts`, `strokes.ts` | Circuit art: fitting connected assemblies along the picture's strokes; the assemblies' parts and copper, including the sub-circuits the classic placer puts down as units; thinning strokes to paths on the part grid |
 | `package-style.ts` | Which of three constructions a footprint takes, from the part's seed |
 | `route.ts` | Octilinear routing on a grid, vias, buses, stitching |
 | `silk.ts` | Outlines, designators, the board's name |

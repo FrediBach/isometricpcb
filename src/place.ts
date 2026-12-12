@@ -16,7 +16,7 @@ import { partMix } from './part-mix';
 import { EXOTIC_TYPE_IDS, partTypes, type ExoticTypeId } from './part-types';
 import { PARTS, partRules, type PartSpec, type Refusal } from './part-rules';
 import { assemble, strokeAt, type BankReport } from './circuits';
-import type { Assembly } from './recipes';
+import { bindRecipe, indicatorRow, opampChannel, socketInput, usbInput, type Assembly, type Recipe, type Wire } from './recipes';
 import type { Camera } from './camera';
 import { TARGET_CELL, toneAt, type Target } from './image-read';
 import { wantedTone } from './tune';
@@ -68,8 +68,22 @@ class Occupancy {
 }
 
 type Spec = PartSpec;
+/** A part a search found room for, not yet put down: what, where, its turn, footprint and the turn that faces a stroke. */
+type Probe = { s: Spec; x: number; y: number; rot: Part['rot']; f: Foot; along: Part['rot'] | null };
+/** What `put` returns while it only looks (`probe`): a stand-in, never added to the board. */
+const PROBED = { kind: '', ref: '', x: 0, y: 0, rot: 0, cx: 0, cy: 0, h: 0, seed: 0, size: [], pads: [] } as Part;
+/** At most this many spots a search weighs, at full Placement care, and the fewest beyond the first. */
+const CARE_MOST = 16, CARE_LEAST = 3;
+/** Kinds of part with a dark moulded or metal top, which draw darker than chip passives and connectors. */
+const DARK_TOPS = new Set(['gull', 'qfn', 'bga', 'dip', 'sot', 'sot223', 'dpak', 'to220', 'to92', 'zif', 'diode', 'tantalum', 'sip', 'inductor', 'drum-inductor', 'mic', 'eprom']);
+/** Salt for which sites take a sub-circuit, and which kind. */
+const UNIT_SALT = 6247;
+/** How likely a logic site starts an op-amp channel, a passive site a row of indicators, at full Sub-circuits. */
+const OPAMP_SHARE = 0.3, LED_SHARE = 0.08;
 
 const snap = (v: number) => Math.round(v / GRID) * GRID;
+/** The area two boxes, [x0, y0, x1, y1] each, share. */
+const overlap = (a0: number, b0: number, a1: number, b1: number, c0: number, d0: number, c1: number, d1: number) => Math.max(0, Math.min(a1, c1) - Math.max(a0, c0)) * Math.max(0, Math.min(b1, d1) - Math.max(b0, d0));
 /** A set of zones as bits, for quick tests in hot loops. */
 const zoneMask = (zones: number[]) => zones.reduce((m, z) => m | (1 << z), 0);
 const inZones = (mask: number, zone: number) => zone >= 0 && ((mask >> zone) & 1) === 1;
@@ -347,6 +361,8 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const gapOf = (gap: number) => gap * Math.min(1, spacing) + clear;
   const groups = set.techGroups ?? 0;
   const sizeTone = set.sizeTone ?? 0;
+  const care = set.care ?? 0;
+  const subCircuits = set.subCircuits ?? 0;
   /**
    * Whether the part being chosen is an older, through-hole one, by Technology times `scale`. A
    * share of parts, Technology grouping's, take their block's choice rather than their own, so
@@ -480,8 +496,31 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     }
     return best === null || best % 2 === rot % 2 ? null : (((rot + 1) % 4) as Part['rot']);
   };
+  /**
+   * Placement care weighs several spots before taking one. While `probe` is a list, `put` only
+   * looks: what would be put down is added to it and a stand-in returned. While `replay` is one,
+   * `put` puts down the next of it, whatever it is asked for, so a search's own code puts down the
+   * spot that was chosen.
+   */
+  let probe: Probe[] | null = null;
+  let replay: Probe[] | null = null;
+  /** Put down what `fits` found room for: take its ground and add it to the board. */
+  const commit = ({ s, x, y, rot, f, along }: Probe): Part => {
+    const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
+    occ.take(x - cx, y - cy, x + cx, y + cy);
+    const part = addPart(parts, pads, s, x, y, rot, seedAt(x, y), fillAt(x, y), f);
+    if (rot === along) {
+      alongStroke.add(part);
+      guidance?.stripTurns?.push(parts.length - 1);
+    }
+    return part;
+  };
   /** Put a part down if it `fits`, in a size and turn its rule allows, or one of a likelier type in its place. */
   const put = (s0: Spec, x: number, y: number, rot0: Part['rot'], allowed: number[] | null, opts: PutOptions = {}): Part | null => {
+    if (replay) {
+      const next = replay.shift();
+      return next ? commit(next) : null;
+    }
     const s = opts.edge || opts.chosen ? s0 : sized(s0, x, y, opts.pinned);
     if (!s) return null;
     let rot = opts.edge || opts.fixed ? rot0 : turned(s, rot0, x, y);
@@ -498,14 +537,11 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       }
       return null;
     }
-    const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
-    occ.take(x - cx, y - cy, x + cx, y + cy);
-    const part = addPart(parts, pads, s, x, y, rot, seedAt(x, y), fillAt(x, y), f);
-    if (rot === along) {
-      alongStroke.add(part);
-      guidance?.stripTurns?.push(parts.length - 1);
+    if (probe) {
+      probe.push({ s, x, y, rot, f, along });
+      return PROBED;
     }
-    return part;
+    return commit({ s, x, y, rot, f, along });
   };
 
   let vary = sequence(set.seed * 7919 + VARY_SALT);
@@ -569,23 +605,104 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   };
   const transistor = (): Spec => aged() ? variant({ kind: 'to92', size: [] }) : { kind: 'sot', size: [3] };
 
-  /** Spiral out from a point on the grid until `at` succeeds, within `reach` mm. */
-  const near = (x: number, y: number, reach: number, at: (x: number, y: number) => boolean) => {
+  /**
+   * Spiral out from a point on the grid until `at` succeeds, within `reach` mm. With Placement care,
+   * `at` is first only asked whether it would succeed, at the first spot that does and at more
+   * spots in the rings beyond it, and then made to succeed at the best of them (`spotScore`).
+   * `scored` false always takes the first: a pin's part goes nearest its pin.
+   */
+  const near = (x: number, y: number, reach: number, at: (x: number, y: number) => boolean, scored = true) => {
     const x0 = snap(x), y0 = snap(y);
     const rings = Math.ceil(reach / GRID);
     const outer = anchor;
     anchor ??= [x0, y0];
     try {
-      for (let r = 0; r <= rings; r++)
+      if (!scored || care <= 0 || probe || replay) {
+        for (let r = 0; r <= rings; r++)
+          for (let dj = -r; dj <= r; dj++)
+            for (let di = -r; di <= r; di++) {
+              if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+              if (at(x0 + di * GRID, y0 + dj * GRID)) return true;
+            }
+        return false;
+      }
+      const found: { x: number; y: number; recs: Probe[] }[] = [];
+      const most = Math.round(CARE_LEAST + (CARE_MOST - CARE_LEAST) * care);
+      let last = rings;
+      search: for (let r = 0; r <= last; r++)
         for (let dj = -r; dj <= r; dj++)
           for (let di = -r; di <= r; di++) {
             if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
-            if (at(x0 + di * GRID, y0 + dj * GRID)) return true;
+            const px = x0 + di * GRID, py = y0 + dj * GRID;
+            probe = [];
+            const ok = at(px, py);
+            const recs = probe;
+            probe = null;
+            if (!ok || !recs.length) continue;
+            // The rings beyond the first spot that fits, more of them with more care and a wider search.
+            if (!found.length) last = Math.min(rings, r + Math.max(1, Math.round(care * Math.max(2, rings / 3))));
+            found.push({ x: px, y: py, recs });
+            if (found.length >= most) break search;
           }
-      return false;
+      if (!found.length) return false;
+      let best = found[0], bs = -Infinity;
+      for (const c of found) {
+        const v = c.recs.reduce((sum, rec) => sum + spotScore(rec, x0, y0, reach), 0) / c.recs.length;
+        if (v > bs) [best, bs] = [c, v];
+      }
+      replay = best.recs.slice();
+      try {
+        return at(best.x, best.y);
+      } finally {
+        replay = null;
+      }
     } finally {
       anchor = outer;
     }
+  };
+
+  // Which way a raised body hides the board, as the camera sees it: a top at height z covers the
+  // ground z × lift on from under it along (sb, cb) (`Camera.sy`).
+  const sb = Math.sin((set.bearing * Math.PI) / 180), cb = Math.cos((set.bearing * Math.PI) / 180);
+  const lift = 1 / Math.tan((set.tilt * Math.PI) / 180);
+  /** How dark a part draws, 0 to 1: dark-topped packages most, then chip passives, then light shells, taller ones a little more for their walls. */
+  const inkOf = (kind: string, h: number) => (DARK_TOPS.has(kind) ? 0.75 : kind === 'chip' ? 0.5 : 0.35) + Math.min(0.2, h / 40);
+  /**
+   * How well a part sits at a spot a search found, higher being better. It weighs how near the
+   * picture's darkness under it comes to how dark the part draws, how it lines up with the parts
+   * round it, how close it stands to where the search began or the part it serves (`ox`, `oy`, as
+   * a share of `reach`), and how much its raised body would hide of the lower parts behind it, or
+   * taller ones of it.
+   */
+  const spotScore = ({ s, x, y, rot, f }: Probe, ox: number, oy: number, reach: number): number => {
+    const [cx, cy] = rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
+    const hs = masks ? masks.at('heightScale', x, y) : set.heightScale;
+    let dark = 0, n = 0;
+    for (const i of [-0.7, 0, 0.7])
+      for (const j of [-0.7, 0, 0.7]) {
+        const c = cellAt(plan, x + i * cx, y + j * cy);
+        if (c < 0) continue;
+        dark += 1 - plan.tone[c];
+        n++;
+      }
+    const tone = n ? -Math.abs(dark / n - inkOf(s.kind, f.h * hs)) : 0;
+    const away = Math.hypot(x - ox, y - oy) / Math.max(2 * GRID, reach);
+    // The ground its body covers on the sheet, beyond its own.
+    const z = f.h * hs * lift;
+    const l = x - cx + Math.min(0, z * sb), r = x + cx + Math.max(0, z * sb), d = y - cy + Math.min(0, z * cb), t = y + cy + Math.max(0, z * cb);
+    let lined = 0, hidden = 0;
+    for (const q of parts) {
+      const qz = q.h * hs * lift, ax = Math.abs(q.x - x), ay = Math.abs(q.y - y);
+      if (ax > cx + q.cx + Math.max(z, qz) + 6 || ay > cy + q.cy + Math.max(z, qz) + 6) continue;
+      // Lined up with a neighbour turned the same way: its middle, or else one of its sides.
+      if (q.rot % 2 === rot % 2 && ax < cx + q.cx + 6 && ay < cy + q.cy + 6) {
+        if (ax < 0.05 || ay < 0.05) lined += 1;
+        else if (Math.abs(q.x - q.cx - x + cx) < 0.05 || Math.abs(q.x + q.cx - x - cx) < 0.05 || Math.abs(q.y - q.cy - y + cy) < 0.05 || Math.abs(q.y + q.cy - y - cy) < 0.05) lined += 0.5;
+      }
+      if (qz < z) hidden += overlap(l, d, r, t, q.x - q.cx, q.y - q.cy, q.x + q.cx, q.y + q.cy) / (4 * q.cx * q.cy);
+      else if (qz > z) hidden += overlap(q.x - q.cx + Math.min(0, qz * sb), q.y - q.cy + Math.min(0, qz * cb), q.x + q.cx + Math.max(0, qz * sb), q.y + q.cy + Math.max(0, qz * cb), x - cx, y - cy, x + cx, y + cy) / (4 * cx * cy);
+    }
+    return tone + 0.35 * Math.min(1, lined / 2) - 0.5 * away - 0.8 * Math.min(1.5, hidden);
   };
 
   /** Put a part beside another, against one of its sides, turned to run along it. */
@@ -594,8 +711,12 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     if (!s) return null;
     const f = footprint(s.kind, s.size);
     const outer = anchor;
+    // With Placement care, every spot along the sides is weighed and the best taken, the sides
+    // listed first a little favoured; without, the first that fits.
+    const weigh = care > 0 && !probe && !replay;
+    let best: Probe | null = null, bs = -Infinity;
     try {
-      for (const side of sides) {
+      for (const [si, side] of sides.entries()) {
         const [nx, ny] = [[1, 0], [0, 1], [-1, 0], [0, -1]][side];
         // Along a side, the part's length runs with the side, unless its rule turns it.
         anchor = [host.x + nx * host.cx, host.y + ny * host.cy];
@@ -604,14 +725,24 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         const dist = (nx ? host.cx + cx : host.cy + cy) + gapOf(gap);
         const span = (nx ? host.cy : host.cx) - (nx ? cy : cx);
         // A rule's likelihood and turn are drawn once for each side, wherever along it the part is tried.
-        for (const t of [slide, -slide, span * 0.5, -span * 0.5, span, -span, 0]) {
+        for (const [ti, t] of [slide, -slide, span * 0.5, -span * 0.5, span, -span, 0].entries()) {
           const x = host.x + nx * dist + (nx ? 0 : t), y = host.y + ny * dist + (ny ? 0 : t);
           // A part's company stays its own type: no likelier type takes its place.
-          const p = put(s, x, y, rot, allowed, { need: 0.3, swap: false, fixed: true });
-          if (p) return p;
+          if (!weigh) {
+            const p = put(s, x, y, rot, allowed, { need: 0.3, swap: false, fixed: true });
+            if (p) return p;
+            continue;
+          }
+          probe = [];
+          put(s, x, y, rot, allowed, { need: 0.3, swap: false, fixed: true });
+          const rec = probe[0];
+          probe = null;
+          if (!rec) continue;
+          const v = spotScore(rec, host.x, host.y, Math.max(host.cx, host.cy) + Math.max(cx, cy) + gapOf(gap)) - 0.08 * si - 0.01 * ti;
+          if (v > bs) [best, bs] = [rec, v];
         }
       }
-      return null;
+      return best ? commit(best) : null;
     } finally {
       anchor = outer;
     }
@@ -728,7 +859,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   /** A part for a pin, at the free spot nearest it within reach, turned either way. */
   const nearPin = (pin: PlacedPin, s: Spec, rots: Part['rot'][] = [0, 1]): Part | null => {
     let host: Part | null = null;
-    near(pin.x, pin.y, PIN_REACH, (x, y) => rots.some((r) => !!(host = put(s, x, y, r, null, { pinned: true }))));
+    near(pin.x, pin.y, PIN_REACH, (x, y) => rots.some((r) => !!(host = put(s, x, y, r, null, { pinned: true }))), false);
     return host;
   };
 
@@ -876,7 +1007,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       holes.push({ x, y, r: 1.6, ring: 3 });
       occ.take(x - 3.6, y - 3.6, x + 3.6, y + 3.6);
       return true;
-    });
+    }, false);
   };
 
   /** A pin's own stream of choices, from where it stands, so a pin changes nothing else the board chose. */
@@ -976,6 +1107,67 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     : [];
   const assemblies = guidance?.strips ? [] : makeAssemblies();
 
+  /**
+   * Put a sub-circuit down as one unit at (x, y) turned `rot`: each of its parts where the recipe
+   * puts it, fitting as `fits` asks on `allowed` zones and turned as its rule allows, and the copper
+   * between them clear of everything else. The copper is reserved with the parts and handed to the
+   * router as an assembly, which it lays before anything else. The first part may be a connector
+   * standing over the board's edge (`edged`). Returns the parts, or null and nothing put down.
+   */
+  const putUnit = (recipe: Recipe, x: number, y: number, rot: Part['rot'], allowed: number[] | null, need: number, edged = false): Part[] | null => {
+    const [u, v, a, b] = axes(rot);
+    const tx = (i: number, j: number) => x + u * i + a * j, ty = (i: number, j: number) => y + v * i + b * j;
+    const outer = anchor;
+    // A rule's likelihood for each part is drawn once for the whole unit, where it stands.
+    anchor = [x, y];
+    try {
+      const found: Probe[] = [];
+      for (const [k, site] of recipe.sites.entries()) {
+        const s: Spec = { kind: site.kind, size: site.size };
+        const px = tx(site.x, site.y), py = ty(site.x, site.y), rr = ((site.rot + rot) % 4) as Part['rot'];
+        const edgeHere = edged && k === 0;
+        if (!edgeHere && turned(s, rr, px, py) !== rr) return null;
+        const f = fits(s, px, py, rr, edgeHere ? null : allowed, edgeHere ? { edge: true } : { need });
+        if (!f) return null;
+        const [cx, cy] = rr % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
+        if (found.some((o) => {
+          const [ox, oy] = o.rot % 2 ? [o.f.hw, o.f.hl] : [o.f.hl, o.f.hw];
+          return Math.abs(o.x - px) < ox + cx + 0.25 && Math.abs(o.y - py) < oy + cy + 0.25;
+        })) return null;
+        found.push({ s, x: px, y: py, rot: rr, f, along: null });
+      }
+      // The copper, and the ground it needs, clear of what is already on the board.
+      const corridors: [number, number, number, number][] = [];
+      const connections: Wire[] = recipe.wires.map((w) => {
+        const pts: number[] = [];
+        for (let i = 0; i < w.pts.length; i += 2) pts.push(tx(w.pts[i], w.pts[i + 1]), ty(w.pts[i], w.pts[i + 1]));
+        return { ...w, pts };
+      });
+      for (const { pts, width } of connections)
+        for (let j = 2; j < pts.length; j += 2) {
+          const dx = pts[j] - pts[j - 2], dy = pts[j + 1] - pts[j - 1];
+          const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 0.5)), r = width / 2 + 0.45;
+          for (let i = 0; i <= n; i++) {
+            const px = pts[j - 2] + (dx * i) / n, py = pts[j - 1] + (dy * i) / n;
+            if (Math.abs(px) > hw - EDGE || Math.abs(py) > hh - EDGE || !occ.free(px - r, py - r, px + r, py + r)) return null;
+            corridors.push([px - r, py - r, px + r, py + r]);
+          }
+        }
+      const first = parts.length;
+      const placed = found.map(commit);
+      for (const box of corridors) occ.take(...box);
+      assemblies.push(bindRecipe(recipe, connections, placed, pads, first, rot));
+      return placed;
+    } finally {
+      anchor = outer;
+    }
+  };
+  /** Whether a site at (x, y) takes a sub-circuit, as Sub-circuits asks, `share` of them at its full; drawn from a hash, never `rnd`. */
+  const unitHere = (x: number, y: number, share: number, salt = 0): boolean =>
+    subCircuits > 0 && (masks ? masks.at('routing', x, y) : set.routing) > 0 && hash(Math.round(x * 10), Math.round(y * 10), seedAt(x, y), UNIT_SALT, salt) < subCircuits * share;
+  /** A second draw for a sub-circuit at (x, y), in [0, 1). */
+  const unitDraw = (x: number, y: number, salt: number): number => hash(Math.round(x * 10), Math.round(y * 10), seedAt(x, y), UNIT_SALT + 1, salt);
+
   // Connectors along the edges where the block behind them is busy, as many as Connectors asks,
   // on the edges it allows.
   const plugs = set.connectors ?? 1;
@@ -1028,9 +1220,18 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         } else {
           // Connectors stand out over the edge by a millimetre, their openings facing out.
           const overhang = s.kind === 'sdslot' || s.kind === 'terminal' || s.kind === 'jst' || s.kind === 'ffc' ? -0.5 : 1;
+          // As Sub-circuits asks, a USB or wire-to-board socket comes with its protection, wired.
+          const unit = (s.kind === 'usbc' || s.kind === 'jst') && unitHere(e.normal[0] * e.reach + e.along[0] * t, e.normal[1] * e.reach + e.along[1] * t, 1, 3 + e.rot)
+            ? s.kind === 'usbc' ? usbInput(chip) : socketInput(s.size[0], chip)
+            : null;
+          if (unit) {
+            const f1 = footprint(unit.sites[0].kind, unit.sites[0].size);
+            const inward = e.reach + overhang - f1.hl, c = t + f1.hw;
+            placed = putUnit(unit, e.normal[0] * inward + e.along[0] * c, e.normal[1] * inward + e.along[1] * c, e.rot, null, 0, true)?.[0] ?? null;
+          }
           const inward = e.reach + overhang - f0.hl;
           const c = t + f0.hw;
-          placed = put(s, e.normal[0] * inward + e.along[0] * c, e.normal[1] * inward + e.along[1] * c, e.rot, null, { edge: true });
+          placed ??= put(s, e.normal[0] * inward + e.along[0] * c, e.normal[1] * inward + e.along[1] * c, e.rot, null, { edge: true });
           if (placed) {
             placed.face = e.normal;
             t = c + f0.hw + 3 / Math.max(1, plugs);
@@ -1182,6 +1383,15 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       const r = rnd(), old = aged();
       const s: Spec = !old && r < 0.4 ? { kind: 'ffc', size: [] } : r < 0.75 ? variant({ kind: 'header', size: [6 + 2 * Math.floor(rnd() * 8), 2] }, old) : { kind: 'jst', size: [2 + Math.floor(rnd() * 5)] };
       const rot = Math.floor(rnd() * 4) as Part['rot'];
+      // As Sub-circuits asks, a wire-to-board socket comes with its protection, wired.
+      if (s.kind === 'jst' && unitHere(site.x, site.y, 1, 7)) {
+        let unit: Part[] | null = null;
+        near(site.x, site.y, 6, (x, y) => !!(unit = putUnit(socketInput(s.size[0], chip), x, y, rot, [LOGIC, CORE, PASSIVES], 0.6)), false);
+        if (unit) {
+          done.push([site.x, site.y]);
+          continue;
+        }
+      }
       let host: Part | null = null;
       near(site.x, site.y, 6, (x, y) => !!(host = put(s, x, y, rot, [LOGIC, CORE, PASSIVES], { need: 0.6 })));
       if (!host) continue;
@@ -1441,6 +1651,10 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   /** The sides at a chip's ends, for the block's turn `rot`, or its own where it was turned to face a stroke. */
   const ends = (chip: Part, rot: Part['rot']): number[] => ((alongStroke.has(chip) ? chip.rot : rot) % 2 ? [1, 3] : [0, 2]);
   rows([LOGIC, CORE], 11.43, 10.16, 5101, (x, y, rot, f, rep) => {
+    // As Sub-circuits asks, a surface-mount site holds an op-amp channel, or a pair, placed and wired as one.
+    if (rep < 0 && unitHere(x, y, OPAMP_SHARE, 1) && unitDraw(x, y, 1) >= era)
+      for (const dual of unitDraw(x, y, 2) < 0.6 ? [true, false] : [false])
+        for (const r of [rot, (rot + 2) % 4] as Part['rot'][]) if (putUnit(opampChannel(chip, dual), x, y, r, [LOGIC, CORE, PASSIVES], 0.6)) return;
     // A repeating block is one chip over and over: no accessories among them.
     const drawn = rnd();
     const pick = rep >= 0 ? 1 : drawn;
@@ -1469,6 +1683,14 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   const [L, W] = CHIPS[chip];
   const along = L * 1.65 + 0.6, across = W * 2.2 + 0.7;
   rows([PASSIVES], along, across, 5203, (x, y, rot, f, rep, prot) => {
+    // As Sub-circuits asks, a site starts a row of indicators: LEDs, each with its resistor, wired.
+    if (rep < 0 && unitHere(x, y, LED_SHARE, 2)) {
+      const old = unitDraw(x, y, 3) < era;
+      const led: Spec = old ? { kind: 'led-th', size: [3] } : { kind: 'chip', size: [...CHIPS[chip], LED] };
+      const res: Spec = old ? { kind: 'axial', size: [...AXIALS.resistor] } : { kind: 'chip', size: [...CHIPS[chip], RES] };
+      for (let n = 2 + Math.floor(unitDraw(x, y, 4) * 4); n >= 2; n--)
+        for (const r of [prot, (prot + 2) % 4] as Part['rot'][]) if (putUnit(indicatorRow(n, led, res), x, y, r, [PASSIVES, LOGIC], 0.6)) return;
+    }
     // A repeating block is a bank of one passive, resistors or capacitors, in one size.
     const r = rep >= 0 ? 0.14 + 0.86 * rnd() : rnd();
     if (rep < 0 && r >= 0.14 && r < 0.14 + 0.06 * era && few({ kind: 'photoresistor', size: [] }, x, y, rot, [PASSIVES, LOGIC])) return;
@@ -1524,7 +1746,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     let at: [number, number] | null = null;
     let f: Foot | null = fits(s, p.x, p.y, rot, null, { pinned: true });
     if (f) at = [p.x, p.y];
-    else near(p.x, p.y, TURN_REACH, (x, y) => !!(f = fits(s, x, y, rot, null, { pinned: true })) && !!(at = [x, y]));
+    else near(p.x, p.y, TURN_REACH, (x, y) => !!(f = fits(s, x, y, rot, null, { pinned: true })) && !!(at = [x, y]), false);
     if (!f || !at) {
       occ.take(p.x - p.cx, p.y - p.cy, p.x + p.cx, p.y + p.cy);
       return false;

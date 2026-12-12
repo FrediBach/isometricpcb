@@ -131,6 +131,14 @@ export type Settings = {
   connectorEdges: EdgeSide[];
   /** How strongly part size shades the picture: the bigger and darker-topped the darker it is, 0 to 1. */
   sizeTone: number;
+  /**
+   * How many legal spots a part's search weighs before it takes the best, by the tone it adds, how it
+   * lines up with its neighbours, how near it stands to the part it serves and how little its raised
+   * body hides: 0 takes the first spot that fits, 1 weighs the most.
+   */
+  care: number;
+  /** Share of the sites that can hold one that take a sub-circuit placed and wired as one unit, 0 to 1. */
+  subCircuits: number;
   /** Ground pour: hatched copper with clearance round everything else. */
   pour: boolean;
   /** How the pour's planes are drawn, from organic outlines (0) to only 45° and 90° edges in simple shapes (1). */
@@ -317,6 +325,8 @@ export const REFERENCE_SETTINGS: Settings = {
   connectors: 1,
   connectorEdges: [...EDGE_SIDES],
   sizeTone: 0,
+  care: 0,
+  subCircuits: 0,
   pour: true,
   pourForm: 0.5,
   pourRound: 0,

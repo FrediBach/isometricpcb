@@ -1,6 +1,6 @@
 /** Parts, pin assignments and copper shared by placement, routing and the drawing lab. */
 import { axes, type Pad, type Part } from './board';
-import { CAP, CHIPS, footprint, GULLS, LED, RES } from './footprints';
+import { CAP, CHIPS, footprint, GULLS, LED, RES, type ChipSize } from './footprints';
 
 /** The board's component placement pitch in millimetres. */
 export const pitch = 1.27;
@@ -199,6 +199,98 @@ export function bindRecipe(recipe: Recipe, connections: Wire[], placed: Part[], 
   const wired = new Set(links.flatMap((w) => [w.from, w.to]));
   const ports = placed.flatMap((p) => p.pads).filter((k) => !wired.has(k) && pads[k].role !== 'nc');
   return { kind: recipe.name, parts: placed.map((_, i) => first + i), ports, connections: links };
+}
+
+/** A kind of part and its size, as the sub-circuits below take them. */
+type Part0 = { kind: string; size: number[] };
+/** Whole grid steps that keep `mm` clear. */
+const steps = (mm: number) => Math.ceil(mm / pitch - 1e-6);
+
+/**
+ * One channel of an op-amp on one side of an SOIC-8 (`side` −1 for pins 1 to 4, 1 for pins 5 to 8):
+ * a feedback resistor across its output and inverting input, a capacitor beside it and an input
+ * resistor into the inverting input. Sites are pushed onto `sites` and their copper onto `wires`.
+ */
+function opampSide(sites: Site[], wires: Wire[], nets: string[], side: -1 | 1, cls: ChipSize, ch: string): void {
+  const amp = sites[0];
+  const fa = footprint(amp.kind, amp.size), fp = footprint('chip', [...CHIPS[cls], RES]);
+  // Output and inverting input: pins 1 and 2, or 7 and 6.
+  const [out, inv] = side < 0 ? [0, 1] : [6, 5];
+  const mid = (padAt(amp, out)[0] + padAt(amp, inv)[0]) / 2;
+  const row = side * steps(fa.hw + fp.hw + 1.6);
+  const rf = site('chip', [...CHIPS[cls], RES], Math.round(mid / pitch), row);
+  const cf = site('chip', [...CHIPS[cls], CAP], rf.x / pitch, row + side * steps(2 * fp.hw + 0.4));
+  const rin = site('chip', [...CHIPS[cls], RES], rf.x / pitch + steps(2 * fp.hl + 0.4), row);
+  const k = sites.length;
+  sites.push(rf, cf, rin);
+  // The output on the feedback resistor's left pad, the inverting input on its right.
+  wires.push(wire(sites, [0, out], [k, 0], true), wire(sites, [0, inv], [k, 1], true), wire(sites, [k, 0], [k + 1, 0], true), wire(sites, [k, 1], [k + 1, 1], true), wire(sites, [k + 2, 0], [k, 1]));
+  nets.push(`OUT${ch}`, `IN${ch}-`, `OUT${ch}`, `IN${ch}-`, `IN${ch}-`);
+}
+
+/**
+ * An op-amp channel as boards carry them: an SOIC-8 with a feedback resistor and capacitor across
+ * its output and inverting input and an input resistor, on one side or (`dual`) both, and its
+ * supply pin decoupled at its end. Passives are `cls`; the copper is laid with the parts.
+ */
+export function opampChannel(cls: ChipSize, dual: boolean): Recipe {
+  const amp = site('gull', [...GULLS['SOIC-8']], 0, 0);
+  const fa = footprint(amp.kind, amp.size), fp = footprint('chip', [...CHIPS[cls], CAP]);
+  const sites: Site[] = [amp], wires: Wire[] = [], nets: string[] = [];
+  opampSide(sites, wires, nets, -1, cls, 'A');
+  if (dual) opampSide(sites, wires, nets, 1, cls, 'B');
+  // The decoupling capacitor stands at the chip's end by pin 8, its supply pad level with the pin.
+  const v = padAt(amp, 7);
+  const dec = site('chip', [...CHIPS[cls], CAP], -steps(fa.hl + fp.hw + 0.8), Math.round(v[1] / pitch) - 1, 3);
+  sites.push(dec);
+  wires.push(wire(sites, [0, 7], [sites.length - 1, 0]));
+  nets.push('VCC');
+  return { name: dual ? 'op-amp pair' : 'op-amp channel', sites, wires, nets };
+}
+
+/**
+ * A row of `n` indicators, each LED with its series resistor beside it, one under the next: the
+ * LED's cathode wired to the resistor. `led` and `res` are surface-mount chips or through-hole parts.
+ */
+export function indicatorRow(n: number, led: Part0, res: Part0): Recipe {
+  const fl = footprint(led.kind, led.size), fr = footprint(res.kind, res.size);
+  const step = steps(2 * Math.max(fl.hw, fr.hw) + 0.3);
+  const apart = steps(fl.hl + fr.hl + 1.2);
+  const sites: Site[] = [], wires: Wire[] = [], nets: string[] = [];
+  const first = -Math.floor(((n - 1) * step) / 2);
+  for (let k = 0; k < n; k++) {
+    sites.push(site(led.kind, led.size, 0, first + k * step), site(res.kind, res.size, apart, first + k * step));
+    wires.push(wire(sites, [2 * k, 1], [2 * k + 1, 0]));
+    nets.push(`LED${k + 1}`);
+  }
+  return { name: 'indicators', sites, wires, nets };
+}
+
+/**
+ * A USB-C socket with its protection, opening towards +x: an ESD array on its data pins behind it
+ * and a pull-down resistor on each configuration pin. Its first site is the socket.
+ */
+export function usbInput(cls: ChipSize): Recipe {
+  const sites: Site[] = [site('usbc', [], 0, 0), site('sot', [6], -6, 0, 1), site('chip', [...CHIPS[cls], RES], -7, -3), site('chip', [...CHIPS[cls], RES], -7, 3)];
+  // D− and D+ to the array's outer pins; CC1 and CC2 to the resistors, leaving the pad row straight first.
+  const wires = [wire(sites, [0, 5], [1, 0]), wire(sites, [0, 6], [1, 2]), wire(sites, [0, 2], [2, 1]), wire(sites, [0, 9], [3, 1])];
+  return { name: 'USB input', sites, wires, nets: ['D-', 'D+', 'CC1', 'CC2'] };
+}
+
+/**
+ * A wire-to-board socket of `pins` pins with its protection, opening towards +x: an ESD array on
+ * two middle pins and a series resistor after each. Its first site is the socket.
+ */
+export function socketInput(pins: number, cls: ChipSize): Recipe {
+  const jst = site('jst', [pins], 0, 0);
+  const fj = footprint('jst', [pins]), fe = footprint('sot', [6]), fr = footprint('chip', [...CHIPS[cls], RES]);
+  const ex = -steps(fj.hl + fe.hw + 1);
+  const rx = ex - steps(fe.hw + fr.hl + 0.3);
+  const sites: Site[] = [jst, site('sot', [6], ex, 0, 1), site('chip', [...CHIPS[cls], RES], rx, -2), site('chip', [...CHIPS[cls], RES], rx, 2)];
+  // The two pins either side of the middle, or a pin apart where one stands in it.
+  const [a, b] = pins % 2 ? [(pins - 1) / 2 - 1, (pins - 1) / 2 + 1] : [pins / 2 - 1, pins / 2];
+  const wires = [wire(sites, [0, a], [1, 0]), wire(sites, [0, b], [1, 2]), wire(sites, [1, 5], [2, 1]), wire(sites, [1, 3], [3, 1])];
+  return { name: 'socket input', sites, wires, nets: ['S1', 'S2', 'S1', 'S2'] };
 }
 
 /** A series resistor feeding a shunt capacitor along a component-grid run. */
