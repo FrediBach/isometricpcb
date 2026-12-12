@@ -160,7 +160,7 @@ export function useSnapshots(): SnapshotsState {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `isometric-pcb-${slug(boardName(s.set))}-${s.set.seed}-design.zip`;
+      a.download = `floating-input-${slug(boardName(s.set))}-${s.set.seed}-design.zip`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }, 'That snapshot couldn’t be exported.');

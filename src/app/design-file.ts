@@ -12,7 +12,8 @@ import { contentId, decodePicture, encodePicture, MAX_SIDE, pictureId } from './
 import { validate } from './model';
 import { unzip, zip, ZipError } from './zip';
 
-const FORMAT = 'isometricpcb-design';
+const FORMAT = 'floating-input-design';
+const LEGACY_FORMAT = 'isometricpcb-design';
 const VERSION = 1;
 /** The largest board art taken, bytes, as when choosing it. */
 const MAX_ART = 4 << 20;
@@ -69,7 +70,7 @@ export async function unpackDesign(file: Blob): Promise<Design> {
   } catch {
     info = {};
   }
-  if (info.format !== FORMAT || !info.settings || typeof info.settings !== 'object') throw new DesignError('That isn’t a design saved from Isometric PCB.');
+  if ((info.format !== FORMAT && info.format !== LEGACY_FORMAT) || !info.settings || typeof info.settings !== 'object') throw new DesignError('That isn’t a design saved from Floating Input.');
 
   let picture: Picture | null = null;
   const pb = files.get(NAMES.picture);

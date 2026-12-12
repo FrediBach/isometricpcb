@@ -63,6 +63,12 @@ describe('design files', () => {
     expect(back.svg).toBeNull();
   });
 
+  it('opens designs saved before the rename', async () => {
+    const text = JSON.stringify({ format: 'isometricpcb-design', version: 1, settings: { seed: 123 } });
+    const design = await unpackDesign(await zip([{ name: 'design.json', text }]));
+    expect(design.set.seed).toBe(123);
+  });
+
   it('refuses files that are not designs', async () => {
     await expect(unpackDesign(await zip([{ name: 'design.json', text: '{"format":"other"}' }]))).rejects.toThrow(DesignError);
     await expect(unpackDesign(new Blob(['nope']))).rejects.toThrow(DesignError);

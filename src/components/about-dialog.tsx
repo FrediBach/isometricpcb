@@ -7,13 +7,13 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
         <DialogHeader className="flex-row items-center gap-3 border-b border-input bg-card px-6 py-4 text-left">
           <img src="/logo.svg" alt="" width={36} height={36} />
           <div>
-            <DialogTitle className="text-lg leading-tight font-semibold tracking-[-0.02em]">Isometric PCB</DialogTitle>
+            <DialogTitle className="text-lg leading-tight font-semibold tracking-[-0.02em]">Floating Input</DialogTitle>
             <DialogDescription className="micro mt-1 text-[10.5px] text-muted-foreground">About this tool</DialogDescription>
           </div>
         </DialogHeader>
         <div className="flex flex-col gap-3 px-6 pt-5 pb-5 text-sm leading-relaxed text-pretty">
           <p className="m-0 text-[15px] leading-normal">
-            Isometric PCB turns any picture into a circuit board drawn in isometric 3D as clean linework for pen plotters. Choose an image, and download an SVG with one layer per pen, ready
+            Floating Input turns any picture into a circuit board drawn in isometric 3D as clean linework for pen plotters. Choose an image, and download an SVG with one layer per pen, ready
             for an AxiDraw, Inkscape or vpype.
           </p>
           <p className="m-0 text-muted-foreground">

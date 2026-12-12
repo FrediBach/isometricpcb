@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Isometric PCB turns any picture into a circuit board drawn as an isometric 3D scene of plotter-ready SVG linework. It is a static Vite + React 19 + TypeScript app with no backend and no network use. All drawing happens in a Web Worker.
+Floating Input turns any picture into a circuit board drawn as an isometric 3D scene of plotter-ready SVG linework. It is a static Vite + React 19 + TypeScript app with no backend and no network use. All drawing happens in a Web Worker.
 
 Read [docs/](docs/README.md) before changing the drawing code. Start with [docs/architecture.md](docs/architecture.md), read [docs/coordinates.md](docs/coordinates.md) before touching geometry, and [docs/board-rules.md](docs/board-rules.md) before touching placement, routing or the silkscreen.
 

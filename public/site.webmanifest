@@ -1,7 +1,7 @@
 {
-  "name": "Isometric PCB",
-  "short_name": "Isometric PCB",
-  "description": "Turn any picture into an isometric circuit board drawn as layered, plotter-ready SVG linework.",
+  "name": "Floating Input",
+  "short_name": "Floating Input",
+  "description": "Floating Input turns your picture into an isometric circuit board. Download a layered SVG or draw it with a pen plotter.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

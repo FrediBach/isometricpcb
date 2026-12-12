@@ -1,6 +1,6 @@
-# Isometric PCB
+# Floating Input
 
-Turn any picture into a circuit board drawn in isometric 3D as clean, layered linework for pen plotters.
+[Floating Input](https://floatinginput.com/) turns any picture into an isometric circuit board drawing for pen plotters.
 
 Choose an image, and the app lays out a board after it: zoned into functional blocks, populated with real packages, routed, poured and lettered, so that from a step away the board looks like the picture. Download an SVG with one Inkscape layer per pen, ready for an AxiDraw, Inkscape or vpype, or plot it directly on a GRBL pen plotter over Web Serial.
 

@@ -75,8 +75,8 @@ export function PlotDialog({ open, onOpenChange, result, place, seed, onFollow }
 
   function download(layers: PenLayer[], suffix = ''): void {
     if (!shown) return;
-    const title = `${place}, Isometric PCB, seed ${seed}`;
-    save(gcodeFile(layers, { title: title + label, sheet: shown.sheet, setup, feed }), `isometric-pcb-${slug(place)}-${seed}${sheetSuffix}${suffix}.gcode`);
+    const title = `${place}, Floating Input, seed ${seed}`;
+    save(gcodeFile(layers, { title: title + label, sheet: shown.sheet, setup, feed }), `floating-input-${slug(place)}-${seed}${sheetSuffix}${suffix}.gcode`);
   }
 
   let body: ReactNode;

@@ -66,13 +66,13 @@ describe('SVG and G-code', () => {
   test('the SVG is a millimetre sheet with one Inkscape layer per used pen', () => {
     expect(svg).toContain('width="420mm" height="297mm" viewBox="0 0 420 297"');
     expect(svg.match(/inkscape:groupmode="layer"/g)).toHaveLength(2);
-    expect(svg).toContain('Made with Isometric PCB');
+    expect(svg).toContain('Made with Floating Input');
     expect(svg).not.toContain('OpenStreetMap');
     expect(pathData([[1.005, 2, 3.333333, 4]])).toBe('M1 2L3.33 4');
   });
 
   test('board names are escaped', () => {
-    expect(toSvg(planned.pens, { ...set, boardName: 'A & <B> "C"' }, [420, 297])).toContain('<title>A &amp; &lt;B&gt; &quot;C&quot;, Isometric PCB</title>');
+    expect(toSvg(planned.pens, { ...set, boardName: 'A & <B> "C"' }, [420, 297])).toContain('<title>A &amp; &lt;B&gt; &quot;C&quot;, Floating Input</title>');
   });
 
   test('recolor swaps pen colours and the background without a redraw', () => {

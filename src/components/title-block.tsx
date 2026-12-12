@@ -144,7 +144,7 @@ export function TitleBlock({ onPalette }: { onPalette: (pens: Settings['pens']) 
       <div className="dark -mx-5 mb-4 flex min-h-17 items-center gap-3 overflow-hidden bg-background pl-5 text-foreground max-[900px]:-mx-4 max-[900px]:pl-4">
         <img src="/logo.svg" alt="" width={44} height={44} className="flex-none" />
         <div className="shrink-0">
-          <h1 className="m-0 text-[21px] leading-tight font-semibold tracking-[-0.035em]">Isometric <span className="text-contact">PCB</span></h1>
+          <h1 className="m-0 text-[21px] leading-tight font-semibold tracking-[-0.035em]">Floating <span className="text-contact">Input</span></h1>
           <p className="m-0 mt-0.5 text-xs text-muted-foreground">Circuit board art for pen plotters</p>
         </div>
         <svg aria-hidden className="ml-auto min-w-0 text-live" width="104" height="60" viewBox="0 0 104 60" preserveAspectRatio="xMaxYMid meet" fill="none" stroke="currentColor" strokeWidth="1.5">

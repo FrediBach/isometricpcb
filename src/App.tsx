@@ -62,7 +62,7 @@ function placement(set: Settings, picture: PictureState): { rect: [number, numbe
 
 /** The drawing as an SVG; a set of sheets as a ZIP of one SVG per sheet, named by row and column, or by view. */
 async function download(result: RenderResult, set: Settings): Promise<void> {
-  const name = `isometric-pcb-${slug(boardName(set))}-${set.seed}`;
+  const name = `floating-input-${slug(boardName(set))}-${set.seed}`;
   const l = result.layout;
   const n = panelCount(l);
   const file = n === 1

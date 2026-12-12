@@ -26,7 +26,7 @@ import type { Board } from '@/board';
 export function motifSheet(): Buffer {
   const ink: number[][] = [], labels: number[][] = [], rules: number[][] = [];
   const step = 44, left = 52, top = 28, width = left + step * MOTIF_VARIATIONS;
-  labels.push(...letter('Board art', 8, 13, { h: 5 }), ...letter('Isometric PCB / 32 mm / 0.35 mm pen', 8, 21, { h: 2 }));
+  labels.push(...letter('Board art', 8, 13, { h: 5 }), ...letter('Floating Input / 32 mm / 0.35 mm pen', 8, 21, { h: 2 }));
   for (let v = 0; v < MOTIF_VARIATIONS; v++) {
     const x = left + (v + 0.5) * step;
     labels.push(...letter('Variation ' + (v + 1), x, 21, { h: 2.2, align: 'center' }));

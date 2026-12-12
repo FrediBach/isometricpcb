@@ -239,10 +239,10 @@ export function svgDocument(pens: (number[][] | string)[], set: Settings, sheet:
     })
     .join('\n');
   const name = boardName(set);
-  const desc = `${name}, a circuit board laid out after an image, turned ${Math.round(set.bearing)}°, drawn at ${Number(set.zoom.toFixed(2))}:1, seed ${set.seed}. Made with Isometric PCB.`;
+  const desc = `${name}, a circuit board laid out after an image, turned ${Math.round(set.bearing)}°, drawn at ${Number(set.zoom.toFixed(2))}:1, seed ${set.seed}. Made with Floating Input.`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}">
-<title>${escape(name)}, Isometric PCB</title>
+<title>${escape(name)}, Floating Input</title>
 <desc>${escape(note ? `${desc} ${note}` : desc)}</desc>
 ${layers}
 </svg>

@@ -129,7 +129,7 @@ export function marginalia(set: Settings, cam: Camera, size: [number, number], t
   const date = `${MONTHS[now.getMonth()]} ${now.getFullYear()}`;
   const by = set.imageCreator.trim();
   const what = `${Math.round(size[0])} × ${Math.round(size[1])} MM · 1.6 MM FR-4 · SEED ${set.seed} · TURNED ${Math.round(set.bearing)}° · TILT ${Math.round(set.tilt)}°`;
-  const imprint = `DRAWN WITH ISOMETRIC PCB${by && letterable(by) ? ` BY ${by.toUpperCase()}` : ''} · ${date.toUpperCase()}`;
+  const imprint = `DRAWN WITH FLOATING INPUT${by && letterable(by) ? ` BY ${by.toUpperCase()}` : ''} · ${date.toUpperCase()}`;
   const line2 = line1 + s * 1.9;
   out.push(...letter(what, x0, line1, { h: fit(what, s, width, 0.3), track: 0.3 }));
   out.push(...letter(imprint, x0, line2, { h: fit(imprint, s, width, 0.3), track: 0.3 }));

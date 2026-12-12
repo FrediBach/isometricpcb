@@ -125,7 +125,7 @@ describe.each(CASES)('$id', (c) => {
 
   test('every pen but the package pen draws something, and the margin carries its notes', () => {
     for (const k of [0, 1, 2, 4]) expect(s.pens[k].length).toBeGreaterThan(0);
-    expect(s.svg).toContain('Isometric PCB');
+    expect(s.svg).toContain('Floating Input');
   });
 });
 

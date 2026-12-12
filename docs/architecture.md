@@ -1,6 +1,6 @@
 # Architecture
 
-Isometric PCB is a static single-page app (Vite, React 19, TypeScript, Tailwind v4, shadcn/ui). There is no backend and nothing is fetched: the browser reads the picture, a Web Worker lays out and draws the board, and hands back a finished SVG.
+Floating Input is a static single-page app (Vite, React 19, TypeScript, Tailwind v4, shadcn/ui). There is no backend and nothing is fetched: the browser reads the picture, a Web Worker lays out and draws the board, and hands back a finished SVG.
 
 ## Two threads
 

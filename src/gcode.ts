@@ -182,7 +182,7 @@ export function gcodeFile(layers: PenLayer[], info: FileInfo): string {
   const corner = setup.corner;
   const head = [
     `; ${info.title.replace(/[\r\n]+/g, ' ')}`,
-    '; Made with Isometric PCB.',
+    '; Made with Floating Input.',
     `; GRBL 1.1 G-code for the UUNA TEK 3.0 pen plotter. Plot area ${f(bw)} x ${f(bh)} mm${setup.turn ? ', drawing turned a quarter turn clockwise' : ''}.`,
     `; Before you start: raise the pen and move it over the ${corner} corner of the paper.`,
     `; Pen up Z${f(setup.penUp)}, pen down Z${f(setup.penDown)}, drawing at ${Math.round(feed)} mm/min.`,

@@ -111,6 +111,8 @@ To follow a running plot, `follow()` finds the stroke the pen is on. GRBL answer
 
 ## Snapshots
 
+Floating Input keeps the original storage keys so the browser can still find saved work on the same origin. To move a drawing to floatinginput.com from another domain, export a design ZIP on the original domain and import it on floatinginput.com. New files use the `floating-input-design` format identifier. Import also accepts the previous identifier.
+
 A snapshot keeps a drawing whole: the settings it was drawn with (from `RenderResult.drawn`, with the pens and paper it shows in), its SVG, a thumbnail, what it measured (likeness, ink, lifts, time) and its own copy of the picture and board art, since the picture store keeps only the last eight pictures. Keeping the SVG means a snapshot still shows what was drawn after the drawing code changes.
 
 - `app/snapshot-store.ts` keeps them in Cache Storage (`isometricpcb-snapshots-v1`, never pruned by count): an index with each snapshot's settings, stats and thumbnail (a 240 px WebP data URL), each SVG gzipped (`CompressionStream`), and pictures (`encodePicture()`, gzipped) and artworks by content id, shared by snapshots of the same picture and dropped with the last snapshot that needs them. Writes run one after another. The filmstrip holds 24. Without Cache Storage they last as long as the tab.

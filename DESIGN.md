@@ -1,6 +1,6 @@
 # Design system
 
-Isometric PCB takes its colours and markings from a printed circuit board. The drawing sits on its own paper, framed by deep green solder mask. A pale settings panel keeps long sessions and dense groups of controls easy to read.
+Floating Input takes its colours and markings from a printed circuit board. The drawing sits on its own paper, framed by deep green solder mask. A pale settings panel keeps long sessions and dense groups of controls easy to read.
 
 The interface uses [shadcn/ui](https://ui.shadcn.com), Radix and Tailwind v4. Tokens live in [`src/index.css`](src/index.css). The project owns the [shared controls](src/components/ui).
 
