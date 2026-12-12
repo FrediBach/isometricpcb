@@ -12,10 +12,10 @@ Auto levels, Contrast and Brightness map its lightness into **tone**, 0 (the dar
 
 `planBoard()` (`src/zones.ts`) gives each cell a zone and a fill.
 
-- Each zone's **material** (`src/materials.ts`) is the tone it lays down at its emptiest and fullest, by zoom. A cell's tone outside a zone's range costs the square of the miss (in units of 0.07).
-- **Structure** decides between zones that match equally: clear oriented lines favour routing, busy texture (edges) favours passives and logic, broad even areas favour the pour, and broad even *dark* areas the processor and power blocks.
+- Each zone's **material** (`src/materials.ts`) is the tone it lays down at its emptiest and fullest, by zoom. A cell's tone outside a zone's range costs the square of the miss (in units of 0.07). Where the picture is darker than the darkest any zone reaches, no zone can match it: a zone within `SHADOW` (0.25) of that darkest, scaled by how far towards black the picture is, counts as reaching it, so structure decides there.
+- **Structure** decides between zones that match equally: clear oriented lines favour routing, busy texture (edges) favours passives and logic, fine texture (edges on more than 5% of a cell's points, counted on a 5 × 5 grid, and wholly fine from 15%) passives over logic, broad even areas the pour, and broad even *dark* areas the processor (darkest) and power (the shades round it) blocks.
 - A small prior favours the simpler zones where the picture doesn't decide.
-- Eight passes of iterated conditional modes add a cost for each neighbour of another zone, scaled by (1.15 − Likeness) and Block size; then patches too small for their zone are merged ([board-rules.md](board-rules.md#zones)).
+- Eight passes of iterated conditional modes add a cost for each neighbour of another zone, scaled by (1.15 − Likeness) and Block size. Processor and power blocks are then held to their share of the board, the patches that suit them least going to their next best zone, and patches too small for their zone are merged ([board-rules.md](board-rules.md#zones)).
 - **Fill** is where the cell's tone lies in its zone's range: 0 at the light end, 1 at the dark end. Placement reads it to decide how full a spot is and how dark package tops are hatched.
 
 ## Calibration
@@ -32,6 +32,8 @@ The calibrated tone is what a block lays down on average; where it stands, besid
 4. even the pour out among neighbours of the same zone.
 
 `boardScene()` runs three passes. Parts stay where they are, so the board converges without jumping, and the pour fills in exactly where the parts left the drawing too light.
+
+Before routing, placement tunes with parts (`tuneFillers()` in `src/place.ts`): two passes draw the placed parts and the circuits' copper in the reference pens and layers, without pour, and compare the tone with the picture blurred the same way. Lone fillers go where the drawing is more than 0.12 darker, the more surely the more it missed; small parts are added, on the grid, where it is more than 0.12 lighter and the pour is off, up to a share of those spots that grows with Likeness. Routing darkens the board later, so only a clear miss counts. Where the pour is on, the pour's tuning closes the rest.
 
 ## Image hatching
 

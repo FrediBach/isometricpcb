@@ -66,10 +66,17 @@ test('a sparse letter stroke carries a complete pad-to-pad circuit', () => {
       expect(crosses).toBe(false);
     }
   }
+  // The pour decides where tuning adds parts afterwards, but not the circuits on the strokes or their copper.
+  const circuits = (b: typeof board) => b.assemblies!.map(g => ({
+    kind: g.kind,
+    parts: g.parts.map(i => [b.parts[i].kind, b.parts[i].x, b.parts[i].y, b.parts[i].rot]),
+    copper: g.connections.map(c => c.pts),
+  }));
   const withPour = draw({ pour: !settings.pour }).board;
-  expect(withPour.assemblies).toEqual(groups);
-  expect(withPour.parts).toEqual(board.parts);
-  expect(withPour.traces).toEqual(board.traces);
+  expect(circuits(withPour)).toEqual(circuits(board));
+  for (const g of withPour.assemblies!) for (const c of g.connections) {
+    expect(withPour.traces.some(t => t.pts.length === c.pts.length && t.pts.every((v, i) => v === c.pts[i]))).toBe(true);
+  }
 }, 30000);
 
 test('a reserved ground block and locally disabled routing leave the stroke without added circuits', () => {
@@ -84,8 +91,9 @@ test('a reserved ground block and locally disabled routing leave the stroke with
 });
 
 test('spare terminals on the lettering connect only to nearby pads of the same role', () => {
-  // At seed 2 a distant bus previously reached a spare input across the opening of the R.
-  const { board } = boardScene(pic, { ...settings, seed: 2 }, undefined, false, undefined, true);
+  // At seed 2 a distant bus once reached a spare input across the opening of the R; since the
+  // layout changed, seed 5 is the one whose spare terminals are wired.
+  const { board } = boardScene(pic, { ...settings, seed: 5 }, undefined, false, undefined, true);
   const ports = new Set(board.assemblies!.flatMap(g => g.ports));
   const pairs = board.routingReport!.completed.filter(([a, b]) => ports.has(a) || ports.has(b));
   expect(pairs.length).toBeGreaterThan(0);

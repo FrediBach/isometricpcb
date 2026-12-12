@@ -33,22 +33,39 @@ const LEAST: Record<(typeof ZONES)[number], number> = {
 const PRIOR = [0, 0.04, 0.03, 0, 0.01, 0.12, 0.08];
 /**
  * What the picture's structure says, beside its tone: clear oriented lines favour routing,
- * busy texture favours small parts, broad even dark areas favour the big blocks, and broad
- * even areas of any tone the pour.
- * Cost per zone from how busy a cell is (edges) and how oriented (coherence), both 0 to 1.
+ * busy texture favours small parts (fine texture, several edges to a cell, the smallest),
+ * broad even dark areas favour the big blocks, and broad even areas of any tone the pour.
+ * Cost per zone from how busy a cell is (edges), how finely (`fine`) and how oriented
+ * (coherence), all 0 to 1.
  */
-function structureCost(l: number, busy: number, coh: number, tone: number): number {
+function structureCost(l: number, busy: number, fine: number, coh: number, tone: number): number {
   switch (l) {
     case 1: return 0.6 * busy;
     case 2: return 0.35 - 1.1 * coh;
-    case 3: return 0.3 * (1 - busy);
-    case 4: return 0.25 * (1 - busy) - 0.1;
-    // The big blocks want broad, even and dark areas: a board has only a few of them.
+    case 3: return 0.3 * (1 - busy) - 0.3 * fine;
+    case 4: return 0.25 * (1 - busy) - 0.1 + 0.15 * fine;
+    // The big blocks want broad, even and dark areas: a board has only a few of them. A processor
+    // takes the darkest, power the shades round them.
     case 5: return 0.9 * busy + 2 * Math.max(0, tone - 0.3) - 0.15;
-    case 6: return 0.9 * busy + 2 * Math.max(0, tone - 0.25) - 0.15;
+    case 6: return 0.9 * busy + 2 * Math.max(0, tone - 0.33) + 1.5 * Math.max(0, 0.15 - tone) - 0.15;
     default: return 0;
   }
 }
+
+/**
+ * How far into the shadows a block counts as reaching the darkest tone any block lays down, in
+ * tone: where the picture is darker than every block can draw, none can match it, so each block
+ * within this much of the darkest is let off the miss, the more so the blacker the picture, and
+ * the picture's structure decides between them.
+ */
+const SHADOW = 0.25;
+
+/** Share of a cell's points on an edge from which its texture starts to count as fine, and the further share over which it becomes wholly so. */
+const FINE_FROM = 0.05, FINE_SPAN = 0.1;
+
+/** The most of the pictured board each big block may take (processor, power), and in how many patches. */
+const CAPS: [number, number][] = [[5, 0.15], [6, 0.12]];
+const CAP_COUNT = 3;
 
 /** How much a block asked for by a mask outweighs the picture, per unit of the mask's strength; a pin's twice as much. */
 const ASK = 40;
@@ -66,6 +83,7 @@ export function planBoard(hw: number, hh: number, cam: Camera, target: Target, s
   const weight = new Float32Array(n);
   const busy = new Float32Array(n);
   const coh = new Float32Array(n);
+  const fine = new Float32Array(n);
   // The image's tone over each cell, sampled where it lands on the sheet.
   const tAt = (sx: number, sy: number): number | null => {
     const cx = Math.floor((sx - target.x0) / target.cell), cy = Math.floor((sy - target.y0) / target.cell);
@@ -85,7 +103,17 @@ export function planBoard(hw: number, hh: number, cam: Camera, target: Target, s
         orient += target.coherence[t];
         count++;
       }
+      // Edges counted on a finer grid, to tell fine texture (several edges to a cell) from a line or two.
+      let crossed = 0, seen = 0;
+      for (let q = 0; q < 25; q++) {
+        const x = x0 + (i + 0.1 + (q % 5) * 0.2) * cell, y = y0 + (j + 0.1 + Math.floor(q / 5) * 0.2) * cell;
+        const t = tAt(cam.sx(x, y), cam.sy(x, y, 0));
+        if (t === null) continue;
+        crossed += target.edge[t] > 0 ? 1 : 0;
+        seen++;
+      }
       const k = j * W + i;
+      fine[k] = seen ? crossed / seen : 0;
       weight[k] = count / 9;
       tone[k] = count ? sum / count : 1;
       busy[k] = count ? edges / count : 0;
@@ -96,19 +124,28 @@ export function planBoard(hw: number, hh: number, cam: Camera, target: Target, s
   blur(smooth, W, H, 0.7);
   blur(busy, W, H, 1.2);
   blur(coh, W, H, 1);
-  // Edges are thin: a cell a third crossed by them is already busy.
-  for (let k = 0; k < n; k++) busy[k] = Math.min(1, busy[k] * 3);
+  blur(fine, W, H, 1.2);
+  // Edges are thin: a cell a third crossed by them is already busy, and its texture fine where they
+  // cross many of its points.
+  for (let k = 0; k < n; k++) {
+    busy[k] = Math.min(1, busy[k] * 3);
+    fine[k] = Math.max(0, Math.min(1, (fine[k] - FINE_FROM) / FINE_SPAN));
+  }
 
   const mats = materials(set.zoom, circuits);
   const L = ZONES.length;
+  // The darkest tone any block lays down.
+  let reach = 1;
+  for (let l = 1; l < L; l++) reach = Math.min(reach, mats[ZONES[l]].dark);
   const data = new Float32Array(n * L);
   for (let k = 0; k < n; k++) {
+    // In shadow darker than any block reaches, blocks near enough the darkest count as reaching it.
+    const t = smooth[k] < reach ? reach + (SHADOW * (reach - smooth[k])) / Math.max(0.01, reach) : smooth[k];
     for (let l = 0; l < L; l++) {
       const m = mats[ZONES[l]];
-      const t = smooth[k];
       const off = t > m.light ? t - m.light : t < m.dark ? m.dark - t : 0;
       // Where there is no image the board is bare.
-      data[k * L + l] = weight[k] > 0 ? weight[k] * ((off / 0.07) ** 2 + structureCost(l, busy[k], coh[k], smooth[k])) + PRIOR[l] : l === 0 ? 0 : 1;
+      data[k * L + l] = weight[k] > 0 ? weight[k] * ((off / 0.07) ** 2 + structureCost(l, busy[k], fine[k], coh[k], smooth[k])) + PRIOR[l] : l === 0 ? 0 : 1;
     }
   }
   // Blocks asked for: later masks mix over earlier ones, and pins over masks.
@@ -136,41 +173,74 @@ export function planBoard(hw: number, hh: number, cam: Camera, target: Target, s
       if (share[top] >= 0.5) asked[k] = top;
     }
   }
-  const zone = new Uint8Array(n);
-  for (let k = 0; k < n; k++) {
-    let best = 0;
-    for (let l = 1; l < L; l++) if (data[k * L + l] < data[k * L + best]) best = l;
-    zone[k] = best;
-  }
   // Neighbours prefer the same zone: the less likeness, the more the board keeps to blocks.
   const likeness = new Float64Array(n).fill(set.likeness);
   if (masks?.varies('likeness')) for (let k = 0; k < n; k++) likeness[k] = masks.at('likeness', x0 + ((k % W) + 0.5) * cell, y0 + (Math.floor(k / W) + 0.5) * cell);
   const lambdas = Float64Array.from(likeness, (v) => 0.5 * (1.15 - v) * Math.sqrt(set.blockSize));
+  const zone = new Uint8Array(n);
   const cost = new Float32Array(L);
-  for (let pass = 0; pass < 8; pass++) {
-    let changed = 0;
+  // Zones each cell may not take, as bits.
+  const barred = new Uint8Array(n);
+  const open = (k: number, l: number) => !((barred[k] >> l) & 1);
+  // Each cell's cheapest zone, then passes of iterated conditional modes.
+  const settle = () => {
     for (let k = 0; k < n; k++) {
-      const i = k % W, j = (k - i) / W;
-      for (let l = 0; l < L; l++) cost[l] = data[k * L + l];
-      const lambda = lambdas[k];
-      for (let dj = -1; dj <= 1; dj++)
-        for (let di = -1; di <= 1; di++) {
-          if (!di && !dj) continue;
-          const ii = i + di, jj = j + dj;
-          if (ii < 0 || jj < 0 || ii >= W || jj >= H) continue;
-          const w = di && dj ? 0.6 : 1;
-          const other = zone[jj * W + ii];
-          for (let l = 0; l < L; l++) if (l !== other) cost[l] += lambda * w;
-        }
-      let best = zone[k];
-      for (let l = 0; l < L; l++) if (cost[l] < cost[best] - 1e-6) best = l;
-      if (best !== zone[k]) {
-        zone[k] = best;
-        changed++;
-      }
+      let best = 0;
+      for (let l = 1; l < L; l++) if (open(k, l) && data[k * L + l] < data[k * L + best]) best = l;
+      zone[k] = best;
     }
-    if (!changed) break;
+    for (let pass = 0; pass < 8; pass++) {
+      let changed = 0;
+      for (let k = 0; k < n; k++) {
+        const i = k % W, j = (k - i) / W;
+        for (let l = 0; l < L; l++) cost[l] = open(k, l) ? data[k * L + l] : Infinity;
+        const lambda = lambdas[k];
+        for (let dj = -1; dj <= 1; dj++)
+          for (let di = -1; di <= 1; di++) {
+            if (!di && !dj) continue;
+            const ii = i + di, jj = j + dj;
+            if (ii < 0 || jj < 0 || ii >= W || jj >= H) continue;
+            const w = di && dj ? 0.6 : 1;
+            const other = zone[jj * W + ii];
+            for (let l = 0; l < L; l++) if (l !== other) cost[l] += lambda * w;
+          }
+        let best = zone[k];
+        for (let l = 0; l < L; l++) if (cost[l] < cost[best] - 1e-6) best = l;
+        if (best !== zone[k]) {
+          zone[k] = best;
+          changed++;
+        }
+      }
+      if (!changed) break;
+    }
+  };
+  settle();
+  // A board has only a few big blocks. Where the picture would give one more of the board than its
+  // share, its patches that suit it best keep it, the first whatever its size, and the rest take
+  // the zone that suits them next best. Blocks asked for stay what was asked.
+  let pictured = 0;
+  for (let k = 0; k < n; k++) if (weight[k] > 0) pictured++;
+  let capped = false;
+  for (const [l, most] of CAPS) {
+    const found = patchesOf(zone, W, H, l).map((cells) => {
+      let fit = 0;
+      for (const k of cells) {
+        let other = Infinity;
+        for (let m = 0; m < L; m++) if (m !== l && data[k * L + m] < other) other = data[k * L + m];
+        fit += other - data[k * L + l];
+      }
+      return { cells, fit: fit / cells.length };
+    });
+    found.sort((a, b) => b.fit - a.fit);
+    let used = 0;
+    for (const [i, p] of found.entries()) {
+      used += p.cells.length;
+      if (i === 0 || (i < CAP_COUNT && used <= most * pictured)) continue;
+      for (const k of p.cells) if (asked[k] !== l) barred[k] |= 1 << l;
+      capped = true;
+    }
   }
+  if (capped) settle();
   mergeSmall(zone, W, H, cell, likeness, asked);
 
   const fill = new Float32Array(n);
@@ -191,6 +261,30 @@ export function pourFor(zone: number, fill: number): number {
   if (zone === 1) return 0.5 + 1.5 * fill;
   if (zone >= 4) return Math.max(0, (2 * (fill - POURED)) / (1 - POURED));
   return 0;
+}
+
+/** The connected patches of a zone, each as its cells. */
+function patchesOf(zone: Uint8Array, W: number, H: number, of: number): number[][] {
+  const seen = new Uint8Array(W * H);
+  const out: number[][] = [];
+  for (let k = 0; k < W * H; k++) {
+    if (seen[k] || zone[k] !== of) continue;
+    const cells = [k];
+    seen[k] = 1;
+    for (let h = 0; h < cells.length; h++) {
+      const c = cells[h], i = c % W, j = (c - i) / W;
+      for (const [ii, jj] of [[i - 1, j], [i + 1, j], [i, j - 1], [i, j + 1]]) {
+        if (ii < 0 || jj < 0 || ii >= W || jj >= H) continue;
+        const q = jj * W + ii;
+        if (!seen[q] && zone[q] === of) {
+          seen[q] = 1;
+          cells.push(q);
+        }
+      }
+    }
+    out.push(cells);
+  }
+  return out;
 }
 
 /**

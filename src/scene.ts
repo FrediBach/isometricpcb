@@ -12,7 +12,7 @@ import { Camera } from './camera';
 import { readImage, toneAt, type Lay, type Target } from './image-read';
 import type { Grid } from './image-tone';
 import type { Picture } from './picture';
-import { place, type Placement } from './place';
+import { place, type PartTuning, type Placement } from './place';
 import type { BankReport } from './circuits';
 import { route, type Flow } from './route';
 import { boardName, REFERENCE_SETTINGS, type Settings } from './settings';
@@ -168,33 +168,34 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
     outcomes[b.id] = c >= 0 && plan.zone[c] === b.zone;
   }
   const flow = flowOf(cam, target, plan);
-  const canonical = circuits
-    ? {
-        pens: REFERENCE_SETTINGS.pens,
-        mono: false,
-        customLayerPens: false,
-        customBackground: false,
-        shadows: true,
-        topHatch: true,
-        shadeWalls: true,
-        leads: true,
-        silkscreen: true,
-        sunAngle: REFERENCE_SETTINGS.sunAngle,
-        sunHeight: REFERENCE_SETTINGS.sunHeight,
-        imageHatching: REFERENCE_SETTINGS.imageHatching,
-      }
-    : {};
-  const quiet: Settings = { ...set, ...canonical, titleMode: 'auto', frame: false, marginalia: false, humanize: 0, imagePreserveSpace: false };
-  const base = { hw, hh, r, thickness: THICKNESS, edge: set.boardEdge, outline: boardOutline(hw, hh, r), plan, art };
-  const measure = (placed: Placement) => {
-    const traces = placed.assemblies.flatMap((g) =>
-      g.connections.flatMap((c) => {
-        return topPaths(c).map((pts) => ({ pts, width: c.width, net: 0 }));
-      })
-    );
-    const drawing = render({ set: { ...quiet, pour: false }, cam, target, board: { ...base, ...placed, traces, vias: [], silk: [], text: [], pour: [] }, masks: { board: field } });
-    return drawnTone(drawing.pens, target, quiet);
+  // The reference pens and layers, so that what is measured to place parts never hangs on how the board is drawn.
+  const reference = {
+    pens: REFERENCE_SETTINGS.pens,
+    mono: false,
+    customLayerPens: false,
+    customBackground: false,
+    shadows: true,
+    topHatch: true,
+    shadeWalls: true,
+    leads: true,
+    silkscreen: true,
+    sunAngle: REFERENCE_SETTINGS.sunAngle,
+    sunHeight: REFERENCE_SETTINGS.sunHeight,
+    imageHatching: REFERENCE_SETTINGS.imageHatching,
   };
+  const quiet: Settings = { ...set, ...(circuits ? reference : {}), titleMode: 'auto', frame: false, marginalia: false, humanize: 0, imagePreserveSpace: false };
+  const base = { hw, hh, r, thickness: THICKNESS, edge: set.boardEdge, outline: boardOutline(hw, hh, r), plan, art };
+  /** The tone of a placement drawn in `look`, with its assemblies' copper but no other. */
+  const drawPlaced = (placed: Placement, look: Settings) => {
+    const traces = placed.assemblies.flatMap((g) => g.connections.flatMap((c) => topPaths(c).map((pts) => ({ pts, width: c.width, net: 0 }))));
+    const drawing = render({ set: look, cam, target, board: { ...base, ...placed, traces, vias: [], silk: [], text: [], pour: [] }, masks: { board: field } });
+    return drawnTone(drawing.pens, target, look);
+  };
+  const measure = (placed: Placement) => drawPlaced(placed, { ...quiet, pour: false });
+  // The classic layout's fillers are tuned to the picture on a drawing in the reference pens and layers, without pour.
+  const plain: Settings = { ...quiet, ...reference, pour: false };
+  const likeness = field ? field.peak('likeness') : set.likeness;
+  const tuneParts: PartTuning | undefined = circuits || force || likeness <= 0 ? undefined : { cam, target, measure: (placed) => drawPlaced(placed, plain) };
   const populate = (): Board => {
     // Use the same projected paper and pen footprint as the final render, including local cutoffs.
     const cutoff = steer.cutoffs ?? (set.imagePreserveSpace ? set.imageHighlight : null);
@@ -204,7 +205,7 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
     const bankReport: BankReport | undefined = reportLinks ? { cells: [], candidates: [] } : undefined;
     const stripTurns: number[] | undefined = reportLinks ? [] : undefined;
     const guidance = circuits ? { cam, flow, target, measure } : routing > 4 ? { cam, flow, target, strips: true, paperClear, bankReport, stripTurns } : undefined;
-    const placed = place(hw, hh, plan, set, set.boardEdge, guidance, field, steer.pins, outcomes, art?.keep);
+    const placed = place(hw, hh, plan, set, set.boardEdge, guidance, field, steer.pins, outcomes, art?.keep, tuneParts);
     reseed(placed.parts, steer.pins, outcomes);
     const keepClear = circuits
       ? (x: number, y: number) => (toneAt(target, cam.sx(x, y), cam.sy(x, y, 0)) ?? 1) > 0.96
@@ -236,7 +237,6 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
   const board = populate();
   if (circuits) finishPour(board);
   // Draw it, see where it misses the image, and pour copper closer or sparser to match.
-  const likeness = field ? field.peak('likeness') : set.likeness;
   const poured = field ? field.peak('pour') >= 0.5 : set.pour;
   const passes = force || likeness <= 0 || !poured ? 0 : TUNE_PASSES;
 

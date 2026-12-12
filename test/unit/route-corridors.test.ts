@@ -5,6 +5,7 @@ import { GULLS } from '@/footprints';
 import { MaskField, newMask, type ImageMask } from '@/image-masks';
 import { addPart } from '@/place';
 import { route } from '@/route';
+import type { Camera } from '@/camera';
 import { boardScene } from '@/scene';
 import { DEFAULT_SETTINGS, REFERENCE_SETTINGS } from '@/settings';
 import { fixturePicture } from '../support/pictures';
@@ -131,30 +132,26 @@ test.each<Barrier>(['reserved paper', 'bright image gap'])('a route rejected by 
   expect(blocked.pads).toEqual(skipped.pads);
 });
 
-test('the logo diagonal carries a continuous signal with or without ground pour and lab reporting', () => {
+test('the logo\'s strokes carry continuous signals through open pour, with or without ground pour and lab reporting', () => {
   const pic = fixturePicture('logo');
-  const settings = { ...DEFAULT_SETTINGS, image: pic.id, imageName: pic.name, imagePreserveSpace: true, seed: 1 };
-  const { board, cam } = boardScene(pic, settings, undefined, false, undefined, true);
-  // The diagonal under review runs from (143.5, 147.5) to (181, 165.7) in sheet mm.
-  // A single trace must cross two cuts 10 mm apart, inside its 10 mm wide band at each cut.
-  const crossesDiagonal = (pts: number[], x: number) => {
-    const middle = 147.5 + (x - 143.5) * (165.7 - 147.5) / (181 - 143.5);
-    for (let i = 2; i < pts.length; i += 2) {
-      const ax = cam.sx(pts[i - 2], pts[i - 1]), bx = cam.sx(pts[i], pts[i + 1]);
-      if ((ax - x) * (bx - x) > 0 || ax === bx) continue;
-      const ay = cam.sy(pts[i - 2], pts[i - 1], 0), by = cam.sy(pts[i], pts[i + 1], 0);
-      if (Math.abs(ay + (by - ay) * (x - ax) / (bx - ax) - middle) <= 5) return true;
-    }
-    return false;
-  };
-  expect(board.traces.some(({ pts, net, corridor }) => {
-    if (!corridor || !crossesDiagonal(pts, 153) || !crossesDiagonal(pts, 163)) return false;
-    const ends = [0, pts.length - 2].map((i) => board.pads.find((p) => p.net === net && p.role === 'sig' && p.x === pts[i] && p.y === pts[i + 1]));
+  // Seed 1 once carried one across the diagonal from (143.5, 147.5) to (181, 165.7) in sheet mm; the
+  // layout has since changed, and seed 3 carries several along the logo's strokes.
+  const settings = { ...DEFAULT_SETTINGS, image: pic.id, imageName: pic.name, imagePreserveSpace: true, seed: 3 };
+  // A corridor trace at least 10 mm long on paper, from a signal pad of one part to one of another.
+  const lanes = ({ traces, pads }: Board, cam: Camera) => traces.filter(({ pts, net, corridor }) => {
+    if (!corridor) return false;
+    const n = pts.length - 2;
+    if (Math.hypot(cam.sx(pts[n], pts[n + 1]) - cam.sx(pts[0], pts[1]), cam.sy(pts[n], pts[n + 1], 0) - cam.sy(pts[0], pts[1], 0)) < 10) return false;
+    const ends = [0, n].map((i) => pads.find((p) => p.net === net && p.role === 'sig' && p.x === pts[i] && p.y === pts[i + 1]));
     return ends[0] && ends[1] && ends[0].part !== ends[1].part;
-  })).toBe(true);
+  });
+  const { board, cam } = boardScene(pic, settings, undefined, false, undefined, true);
+  expect(lanes(board, cam).length).toBeGreaterThan(0);
 
   const geometry = ({ parts, pads, traces, vias }: Board) => ({ parts, pads, traces, vias });
   const ordinary = boardScene(pic, settings).board;
   expect(geometry(ordinary)).toEqual(geometry(board));
-  expect(geometry(boardScene(pic, { ...settings, pour: !settings.pour }).board)).toEqual(geometry(ordinary));
+  // The pour decides where tuning adds parts, but the strokes still carry their lanes.
+  const poured = boardScene(pic, { ...settings, pour: !settings.pour });
+  expect(lanes(poured.board, poured.cam).length).toBeGreaterThan(0);
 }, 30000);

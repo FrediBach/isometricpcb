@@ -28,6 +28,13 @@ export function drawnTone(pens: number[][][], t: Target, set: Settings): Float32
   return out;
 }
 
+/** The picture's tone over the target's grid, paper where there is none, blurred as `drawnTone` blurs the drawing. */
+export function wantedTone(t: Target): Float32Array {
+  const want = Float32Array.from(t.tone, (v, i) => (t.weight[i] > 0 ? v : 1));
+  blur(want, t.W, t.H, SQUINT / t.cell);
+  return want;
+}
+
 /** About how much tone a cell loses per unit of pour density, from the copper pen's coverage. */
 const POUR_TONE = 0.45;
 
@@ -37,8 +44,7 @@ const POUR_TONE = 0.45;
  * converges without jumping. Returns the mean miss before the move, in tone.
  */
 export function retune(plan: Plan, cam: Camera, t: Target, drawn: Float32Array, set: Settings, masks?: MaskField): number {
-  const want = Float32Array.from(t.tone, (v, i) => (t.weight[i] > 0 ? v : 1));
-  blur(want, t.W, t.H, SQUINT / t.cell);
+  const want = wantedTone(t);
   const local = masks?.varies('likeness') ? masks : undefined;
   let miss = 0, count = 0;
   for (let k = 0; k < plan.W * plan.H; k++) {
