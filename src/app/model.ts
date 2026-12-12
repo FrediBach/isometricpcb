@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, LAYERS, PEN_COUNT, POUR_UNLIMITED, SHEETS, type Settings } from '../settings';
+import { DEFAULT_SETTINGS, EDGE_SIDES, LAYERS, PEN_COUNT, POUR_UNLIMITED, SHEETS, type Settings } from '../settings';
 import { PANEL_GAP_MAX, PANELS_MAX, VIEW_ZOOM, VIEWS_MAX } from '../panels';
 import { validMasks } from '../image-masks';
 import { validPins } from '../image-pins';
@@ -76,6 +76,7 @@ export function validate(raw: Settings): Settings {
   s.partsOff = validPartTypes(s.partsOff);
   s.exotics = validExoticTypes(s.exotics);
   s.partRules = validRules(s.partRules);
+  s.connectorEdges = Array.isArray(s.connectorEdges) ? EDGE_SIDES.filter((e) => s.connectorEdges.includes(e)) : [...d.connectorEdges];
   return s;
 }
 
@@ -96,7 +97,7 @@ const RANGES: [NumberKey | 'margin' | 'panelCols' | 'panelRows' | 'panelGap' | '
   ['titleX', 0, 1], ['titleY', 0, 1], ['titleHeight', 1.6, 6],
   ['artX', 0, 1], ['artY', 0, 1], ['artSize', 0.05, 1.5], ['artTurn', -180, 180], ['artLine', 0.25, 4],
   ['zoom', ZOOM_MIN, ZOOM_MAX], ['bearing', 0, 359], ['tilt', 15, 80], ['heightScale', 0.25, 3], ['cornerRadius', 0, 10],
-  ['era', 0, 1], ['density', -1, 1], ['smallParts', 0, 2], ['mediumParts', 0, 2], ['largeParts', 0, 2], ['routing', 0, 12], ['contours', 0, 1], ['buses', 0, 1], ['traceWidth', 0.5, 2], ['bundling', 0, 1], ['meanders', 0, 1], ['blockSize', 0.5, 2], ['pourForm', 0, 1], ['pourRound', 0, POUR_ROUND_MAX], ['pourLeast', POUR_LEAST_MIN, POUR_LEAST_MAX], ['pourMost', POUR_MOST_MIN, POUR_UNLIMITED], ['detail', 0.25, 2], ['humanize', 0, 1],
+  ['era', 0, 1], ['density', -1, 1], ['smallParts', 0, 2], ['mediumParts', 0, 2], ['largeParts', 0, 2], ['routing', 0, 12], ['contours', 0, 1], ['buses', 0, 1], ['traceWidth', 0.5, 2], ['bundling', 0, 1], ['meanders', 0, 1], ['blockSize', 0.5, 2], ['mixBare', -1, 1], ['mixPour', -1, 1], ['mixTraces', -1, 1], ['mixPassives', -1, 1], ['mixLogic', -1, 1], ['mixCore', -1, 1], ['mixPower', -1, 1], ['alignment', -1, 1], ['repetition', 0, 1], ['spacing', 0.7, 1.5], ['techGroups', 0, 1], ['connectors', 0, 2], ['sizeTone', 0, 1], ['pourForm', 0, 1], ['pourRound', 0, POUR_ROUND_MAX], ['pourLeast', POUR_LEAST_MIN, POUR_LEAST_MAX], ['pourMost', POUR_MOST_MIN, POUR_UNLIMITED], ['detail', 0.25, 2], ['humanize', 0, 1],
   ['margin', 0, 60], ['panelCols', 1, PANELS_MAX], ['panelRows', 1, PANELS_MAX], ['panelGap', 0, PANEL_GAP_MAX],
   ['sunAngle', 0, 359], ['sunHeight', 10, 80], ['penWidth', 0.1, 2], ['speed', 5, 200],
 ];
@@ -142,7 +143,7 @@ function encodeValue(k: keyof Settings, v: Settings[keyof Settings]): string {
   if (k === 'pens') return (v as string[]).map((c) => c.replace('#', '')).join(',');
   if (k === 'imageFocus') return (v as number[]).map((n) => Number(n.toFixed(4))).join(',');
   if (k === 'background') return (v as string).replace('#', '');
-  if (k === 'partsOff' || k === 'exotics') return (v as string[]).join(',');
+  if (k === 'partsOff' || k === 'exotics' || k === 'connectorEdges') return (v as string[]).join(',');
   if (k === 'layerPens') return Object.entries(v as object).map(([l, p]) => `${l}:${p}`).join(',');
   // Masks, pins, rules and views as JSON, numbers to four places.
   if (k === 'imageMasks' || k === 'imagePins' || k === 'partRules' || k === 'views') return (v as unknown[]).length ? esc(JSON.stringify(v, (_, x) => (typeof x === 'number' ? Number(x.toFixed(4)) : x))) : '';
@@ -181,6 +182,7 @@ function fromQuery(query: string): Partial<Settings> {
     else if (k === 'imageFocus') out.imageFocus = text.split(',').map(Number);
     else if (k === 'partsOff') out.partsOff = text ? text.split(',') as Settings['partsOff'] : [];
     else if (k === 'exotics') out.exotics = text ? text.split(',') as Settings['exotics'] : [];
+    else if (k === 'connectorEdges') out.connectorEdges = text ? text.split(',') as Settings['connectorEdges'] : [];
     else if (k === 'imageMasks' || k === 'imagePins' || k === 'partRules' || k === 'views') {
       try {
         out[k] = text ? JSON.parse(text) : [];
@@ -234,11 +236,13 @@ export function fromSlider(name: NumberKey, v: number): number {
   return d ? d[2](d[0] * (d[1] / d[0]) ** (v / 1000)) : v;
 }
 
-export type NumberKey = 'titleX' | 'titleY' | 'titleHeight' | 'artX' | 'artY' | 'artSize' | 'artTurn' | 'artLine' | 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'smallParts' | 'mediumParts' | 'largeParts' | 'routing' | 'contours' | 'buses' | 'traceWidth' | 'bundling' | 'meanders' | 'blockSize' | 'pourForm' | 'pourRound' | 'pourLeast' | 'pourMost' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius';
+export type NumberKey = 'titleX' | 'titleY' | 'titleHeight' | 'artX' | 'artY' | 'artSize' | 'artTurn' | 'artLine' | 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'smallParts' | 'mediumParts' | 'largeParts' | 'routing' | 'contours' | 'buses' | 'traceWidth' | 'bundling' | 'meanders' | 'blockSize' | 'mixBare' | 'mixPour' | 'mixTraces' | 'mixPassives' | 'mixLogic' | 'mixCore' | 'mixPower' | 'alignment' | 'repetition' | 'spacing' | 'techGroups' | 'connectors' | 'sizeTone' | 'pourForm' | 'pourRound' | 'pourLeast' | 'pourMost' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius';
 export type BoolKey = 'artFill' | 'imagePreserveSpace' | 'boardEdge' | 'pour' | 'silkscreen' | 'designators' | 'heatsinks' | 'mountingHoles' | 'leads' | 'topHatch' | 'teardrops' | 'shadows' | 'shadeWalls' | 'frame' | 'marginalia' | 'mono' | 'customLayerPens' | 'customBackground';
 const BOOL_KEYS: (BoolKey | 'landscape')[] = ['artFill', 'imagePreserveSpace', 'boardEdge', 'pour', 'silkscreen', 'designators', 'heatsinks', 'mountingHoles', 'leads', 'topHatch', 'teardrops', 'shadows', 'shadeWalls', 'frame', 'marginalia', 'mono', 'customLayerPens', 'customBackground', 'landscape'];
 
 const percent = (v: number) => `${Math.round(v * 100)}%`;
+/** A block-mix dial: none at the bottom, the picture's own choice in the middle. */
+const mix = (v: number) => (v <= -1 ? 'None' : v === 0 ? 'From the image' : `${v > 0 ? '+' : '−'}${percent(Math.abs(v))}`);
 /** An area on paper, mm² below a square centimetre and cm² from there. */
 const area = (v: number) => (v < 100 ? `${Math.round(v)} mm²` : `${Number((v / 100).toFixed(v < 1000 ? 1 : 0))} cm²`);
 
@@ -273,6 +277,19 @@ export const FORMAT: Record<NumberKey, (v: number) => string> = {
   bundling: percent,
   meanders: percent,
   blockSize: (v) => `${v.toFixed(2)}×`,
+  mixBare: mix,
+  mixPour: mix,
+  mixTraces: mix,
+  mixPassives: mix,
+  mixLogic: mix,
+  mixCore: mix,
+  mixPower: mix,
+  alignment: (v) => (v <= -1 ? 'One turn per board' : v <= -0.5 ? 'One turn per block' : v === 0 ? 'Mixed' : v >= 1 ? 'Follows the image' : v < 0 ? `${percent(-v)} tidy` : `${percent(v)} follows the image`),
+  repetition: percent,
+  spacing: (v) => `${v.toFixed(2)}×`,
+  techGroups: (v) => (v === 0 ? 'Scattered' : v === 1 ? 'Whole sections' : `${percent(v)} grouped`),
+  connectors: (v) => (v === 0 ? 'None' : `${v.toFixed(2)}×`),
+  sizeTone: percent,
   pourForm: (v) => (v === 0 ? 'Organic' : v === 1 ? '45° and 90° only' : `${percent(v)} angular`),
   pourRound: (v) => (v === 0 ? 'Sharp' : `${v.toFixed(1)} mm`),
   pourLeast: area,

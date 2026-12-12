@@ -56,7 +56,7 @@ const FIELD_CELLS = 2.5e5;
 /** Settings the target depends on. Colour zoning uses the reference pens on white paper, so pens never move a part. */
 const LOOK: (keyof Settings)[] = ['imageFit', 'imageFocus', 'imageLight', 'imageContrast', 'imageColour', 'mono', 'sheet', 'landscape', 'margin', 'panelMode', 'panelCols', 'panelRows', 'panelGap', 'boardEdge', 'zoom', 'bearing', 'tilt', 'heightScale'];
 /** Settings the layout depends on; the rest only change how it's drawn. */
-const LAYOUT: (keyof Settings)[] = [...LOOK, 'pour', 'pourForm', 'pourRound', 'pourLeast', 'pourMost', 'penWidth', 'detail', 'zoom', 'bearing', 'tilt', 'heightScale', 'boardEdge', 'cornerRadius', 'era', 'density', 'smallParts', 'mediumParts', 'largeParts', 'partsOff', 'exotics', 'partRules', 'routing', 'contours', 'buses', 'traceCorners', 'traceWidth', 'bundling', 'meanders', 'teardrops', 'blockSize', 'likeness', 'mountingHoles', 'heatsinks', 'designators', 'boardName', 'imageName', 'seed'];
+const LAYOUT: (keyof Settings)[] = [...LOOK, 'pour', 'pourForm', 'pourRound', 'pourLeast', 'pourMost', 'penWidth', 'detail', 'zoom', 'bearing', 'tilt', 'heightScale', 'boardEdge', 'cornerRadius', 'era', 'density', 'smallParts', 'mediumParts', 'largeParts', 'partsOff', 'exotics', 'partRules', 'routing', 'contours', 'buses', 'traceCorners', 'traceWidth', 'bundling', 'meanders', 'teardrops', 'blockSize', 'mixBare', 'mixPour', 'mixTraces', 'mixPassives', 'mixLogic', 'mixCore', 'mixPower', 'alignment', 'repetition', 'spacing', 'techGroups', 'connectors', 'connectorEdges', 'sizeTone', 'likeness', 'mountingHoles', 'heatsinks', 'designators', 'boardName', 'imageName', 'seed'];
 
 const keyOf = (pic: Picture, set: Settings, keys: readonly (keyof Settings)[]) => JSON.stringify([pic.id, ...keys.map((k) => set[k])]);
 
@@ -205,7 +205,7 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
     const bankReport: BankReport | undefined = reportLinks ? { cells: [], candidates: [] } : undefined;
     const stripTurns: number[] | undefined = reportLinks ? [] : undefined;
     const guidance = circuits ? { cam, flow, target, measure } : routing > 4 ? { cam, flow, target, strips: true, paperClear, bankReport, stripTurns } : undefined;
-    const placed = place(hw, hh, plan, set, set.boardEdge, guidance, field, steer.pins, outcomes, art?.keep, tuneParts);
+    const placed = place(hw, hh, plan, set, set.boardEdge, guidance, field, steer.pins, outcomes, art?.keep, tuneParts, flow);
     reseed(placed.parts, steer.pins, outcomes);
     const keepClear = circuits
       ? (x: number, y: number) => (toneAt(target, cam.sx(x, y), cam.sy(x, y, 0)) ?? 1) > 0.96

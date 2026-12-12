@@ -45,6 +45,8 @@ I didn't change anything in the repo. The measuring scripts are /private/tmp/cla
 
 To keep the panel manageable, B2–B5 could sit together in one folded "Layout style" group.
 
+*Status, December 2026:* B1–B7 are in as settings (`mixBare` … `mixPower`, `alignment`, `repetition`, `spacing`, `techGroups`, `connectors` with `connectorEdges`, `sizeTone`), in the Components section; only the block mix can be set by masks. Each control's middle draws the board as before. Connectors inside a board with a hidden edge are new at 1×, so those boards changed. B6 uses existing parts for board-to-board connectors (two-row headers) rather than a new kind. See [board-rules.md](board-rules.md#placement).
+
 **C. Direct control:**
 1. **Part pins:** remove, turn or swap the part under a pin, as the seed pin already does for a part's looks.
 2. **Re-roll an area:** a mask value with its own seed. This only stays local once A4 is done.

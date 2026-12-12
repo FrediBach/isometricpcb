@@ -55,6 +55,20 @@ export const SETTING_LABELS: Record<keyof Settings, string> = {
   meanders: 'Length tuning',
   teardrops: 'Teardrop joins',
   blockSize: 'Block size',
+  mixBare: 'Bare board share',
+  mixPour: 'Ground pour share',
+  mixTraces: 'Routing share',
+  mixPassives: 'Passives share',
+  mixLogic: 'Logic share',
+  mixCore: 'Processor share',
+  mixPower: 'Power share',
+  alignment: 'Alignment',
+  repetition: 'Repetition',
+  spacing: 'Spacing',
+  techGroups: 'Technology grouping',
+  connectors: 'Connectors',
+  connectorEdges: 'Connector edges',
+  sizeTone: 'Size follows tone',
   pour: 'Ground pour',
   pourForm: 'Plane shape',
   pourRound: 'Pour corner radius',
@@ -115,6 +129,7 @@ function describe(key: keyof Settings, set: Settings): string {
     case 'partRules': return count(set.partRules.length, 'rule');
     case 'partsOff': return set.partsOff.length ? `${set.partsOff.length} off` : 'All on';
     case 'exotics': return set.exotics.length ? `${set.exotics.length} on` : 'None';
+    case 'connectorEdges': return set.connectorEdges.length === 4 ? 'All edges' : set.connectorEdges.length ? set.connectorEdges.map((e) => e[0].toUpperCase() + e.slice(1)).join(', ') : 'None';
     case 'layerPens': return count(Object.keys(set.layerPens).length, 'assignment');
     case 'views': return count(set.views.length, 'view');
     case 'artLayer': return set.artLayer === 'copper' ? 'Copper' : 'Silkscreen';

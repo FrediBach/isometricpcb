@@ -32,6 +32,13 @@ const FIELDS: Record<DialKey, { label: string; min: number; max: number; step: n
   imageHatching: { label: 'Image-driven hatching', min: 0, max: 1, step: 0.01 },
   // Beyond 100% on this dial is off: nothing is kept blank.
   imageHighlight: { label: 'Preserve empty space', min: 0, max: 1.05, step: 0.01 },
+  mixBare: { label: 'Bare board', min: -1, max: 1, step: 0.01 },
+  mixPour: { label: 'Ground pour', min: -1, max: 1, step: 0.01 },
+  mixTraces: { label: 'Routing', min: -1, max: 1, step: 0.01 },
+  mixPassives: { label: 'Passives', min: -1, max: 1, step: 0.01 },
+  mixLogic: { label: 'Logic', min: -1, max: 1, step: 0.01 },
+  mixCore: { label: 'Processor', min: -1, max: 1, step: 0.01 },
+  mixPower: { label: 'Power', min: -1, max: 1, step: 0.01 },
   era: { label: 'Component technology', min: 0, max: 1, step: 0.01 },
   density: { label: 'Part density', min: -1, max: 1, step: 0.01 },
   smallParts: { label: 'Small · under 4 mm', min: 0, max: 2, step: 0.05 },
@@ -50,6 +57,7 @@ const SWITCHES: Record<MaskSwitch, string> = { pour: 'Ground pour', silkscreen: 
 /** The groups the mask's settings are listed in, as the panel's own sections group them. */
 const GROUPS: { caption: string; keys: MaskKey[] }[] = [
   { caption: 'Image adjustments', keys: ['imageLight', 'imageContrast', 'likeness', 'imageHatching', 'imageHighlight'] },
+  { caption: 'Block mix', keys: ['mixBare', 'mixPour', 'mixTraces', 'mixPassives', 'mixLogic', 'mixCore', 'mixPower'] },
   { caption: 'Components', keys: ['era', 'density', 'smallParts', 'mediumParts', 'largeParts', 'heightScale'] },
   { caption: 'Traces & copper', keys: ['routing', 'contours', 'buses', 'pour'] },
   { caption: 'Linework & light', keys: ['humanize', 'leads', 'topHatch', 'heatsinks', 'silkscreen', 'designators', 'shadeWalls'] },

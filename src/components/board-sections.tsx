@@ -7,7 +7,8 @@ import { useSettings } from '../app/settings-context';
 import { useNativeChange } from '../app/use-native-change';
 import { isExotic, type ComponentTypeId } from '../part-rules';
 import { EXOTIC_TYPE_IDS, EXOTIC_TYPES, PART_TYPE_IDS, PART_TYPES, validExoticTypes, validPartTypes } from '../part-types';
-import type { Settings } from '../settings';
+import { EDGE_SIDES, MIX_KEYS, type EdgeSide, type MixKey, type Settings } from '../settings';
+import { ZONE_INFO, ZONES } from '../board';
 import { BoolSetting, FieldLock, NumberSetting } from './controls';
 import { Caption, FieldGroup, FoldingSection, Hint, Key, KeyGrid } from './fields';
 import { RulePanel } from './rule-panel';
@@ -57,8 +58,17 @@ export function ComponentsSection({ onSeed, resets }: { onSeed: (seed: number) =
           <NumberSetting name="smallParts" label="Small · under 4 mm" />
           <NumberSetting name="mediumParts" label="Medium · 4 to under 9 mm" />
           <NumberSetting name="largeParts" label="Large · 9 mm and over" />
+          <NumberSetting name="sizeTone" label="Size follows tone" hint="Use larger, darker-topped packages where the image is dark and smaller ones where it is pale." />
           <NumberSetting name="heightScale" label="Part height" hint="1× draws each part at its usual height." />
         </FieldGroup>
+        <BlockMix />
+        <FieldGroup title="Layout style" summary={FORMAT.alignment(set.alignment)}>
+          <NumberSetting name="alignment" label="Alignment" hint="Move left for one direction per block, then per board. Move right to turn rows along lines in the image." />
+          <NumberSetting name="repetition" label="Repetition" hint="Raise the share of logic and passive blocks that repeat one part in a regular array, like memory banks." />
+          <NumberSetting name="spacing" label="Spacing" hint="Below 1× packs rows as tightly as a phone board. Above 1× leaves room around every part." />
+          <NumberSetting name="techGroups" label="Technology grouping" hint="Gather through-hole parts into whole sections instead of scattering them. Component technology sets how many there are." />
+        </FieldGroup>
+        <Connectors />
         <FieldGroup title="Standard components" summary={`${standard} of ${PART_TYPE_IDS.length}`}>
           <Hint>Choose which types can appear automatically. Pinned parts keep their place.</Hint>
           <KeyGrid className="mt-0">
@@ -81,6 +91,39 @@ export function ComponentsSection({ onSeed, resets }: { onSeed: (seed: number) =
         </FieldGroup>
       </div>
     </FoldingSection>
+  );
+}
+
+/** The labels of the drawing's edges, as seen on the sheet. */
+const EDGE_LABELS: Record<EdgeSide, string> = { far: 'Far', right: 'Right', near: 'Near', left: 'Left' };
+
+/** One dial per block, biasing how much of the board the plan gives it. */
+function BlockMix() {
+  const { set } = useSettings();
+  const changed = MIX_KEYS.filter((k) => set[k] !== 0).length;
+  return (
+    <FieldGroup title="Block mix" summary={changed ? `${changed} changed` : 'From the image'}>
+      <Hint>Give a block more or less of the board than the image asks for. At the far left the block is left out, unless a mask or pin asks for it.</Hint>
+      {MIX_KEYS.map((k: MixKey, i) => <NumberSetting key={k} name={k} label={ZONE_INFO[ZONES[i]].name} min={-1} max={1} step={0.01} />)}
+    </FieldGroup>
+  );
+}
+
+/** How many connectors the board carries, and on which edges. */
+function Connectors() {
+  const { set, change } = useSettings();
+  const on = new Set(set.connectorEdges);
+  return (
+    <FieldGroup title="Connectors" summary={FORMAT.connectors(set.connectors)}>
+      <NumberSetting name="connectors" label="Connectors" hint="Set how many connectors the board carries. With Whole board off, they stand inside the board as sockets and headers." />
+      <Caption>Edges with connectors</Caption>
+      <KeyGrid className="mt-0 mb-2">
+        {EDGE_SIDES.map((e) => (
+          <Key key={e} label={EDGE_LABELS[e]} on={on.has(e)} onChange={(v) => change('connectorEdges', EDGE_SIDES.filter((x) => (x === e ? v : on.has(x))))} />
+        ))}
+      </KeyGrid>
+      <Hint>Edges as they appear in the drawing. The far edge is at the top.</Hint>
+    </FieldGroup>
   );
 }
 

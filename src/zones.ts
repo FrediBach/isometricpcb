@@ -10,7 +10,7 @@ import type { Camera } from './camera';
 import type { Target } from './image-read';
 import { blur } from './image-tone';
 import { materials } from './materials';
-import type { Settings } from './settings';
+import { MIX_KEYS, type MixKey, type Settings } from './settings';
 import type { MaskField } from './image-masks';
 
 /** Side of a plan cell, board mm: a multiple of the 1.27 mm grid, about 2.5 mm on paper. */
@@ -70,11 +70,18 @@ const CAP_COUNT = 3;
 /** How much a block asked for by a mask outweighs the picture, per unit of the mask's strength; a pin's twice as much. */
 const ASK = 40;
 
+/** How much a block's mix dial at its ends takes off or puts on its cost per cell, against the picture's tone and structure; less, by its square, between. */
+const MIX = 0.45;
+/** A mix dial at or below this leaves the block off the board, unless a mask or pin asks for it. */
+const MIX_NONE = -0.99;
+/** How far a full mix dial widens a big block's cap: its share of the board, and how many patches it may have. */
+const MIX_CAP = 2, MIX_PATCHES = 3;
+
 /**
  * Lay out the board's plan over its half sizes `hw`, `hh` to match the image. `masks` can ask
  * for blocks and set Likeness for parts of the board.
  */
-export function planBoard(hw: number, hh: number, cam: Camera, target: Target, set: Pick<Settings, 'zoom' | 'likeness' | 'blockSize'>, circuits = false, masks?: MaskField): Plan {
+export function planBoard(hw: number, hh: number, cam: Camera, target: Target, set: Pick<Settings, 'zoom' | 'likeness' | 'blockSize'> & Partial<Pick<Settings, MixKey>>, circuits = false, masks?: MaskField): Plan {
   const cell = cellSize(set.zoom, circuits ? set.blockSize * (1-0.75*set.likeness) ** 2 : set.blockSize);
   const W = Math.max(1, Math.ceil((hw * 2) / cell)), H = Math.max(1, Math.ceil((hh * 2) / cell));
   const x0 = -(W * cell) / 2, y0 = -(H * cell) / 2;
@@ -148,6 +155,18 @@ export function planBoard(hw: number, hh: number, cam: Camera, target: Target, s
       data[k * L + l] = weight[k] > 0 ? weight[k] * ((off / 0.07) ** 2 + structureCost(l, busy[k], fine[k], coh[k], smooth[k])) + PRIOR[l] : l === 0 ? 0 : 1;
     }
   }
+  // The block mix: each dial makes its block cheaper or dearer where the picture is, and at its
+  // bottom leaves it off (below, once what masks and pins ask for is known).
+  const mixed = MIX_KEYS.map((key) => !!masks?.varies(key) || (set[key] ?? 0) !== 0);
+  const mixAt = (l: number, k: number) => (masks?.varies(MIX_KEYS[l]) ? masks.at(MIX_KEYS[l], x0 + ((k % W) + 0.5) * cell, y0 + (Math.floor(k / W) + 0.5) * cell) : set[MIX_KEYS[l]] ?? 0);
+  for (let l = 0; l < L; l++) {
+    if (!mixed[l]) continue;
+    // Squared, keeping its sign: fine near the middle, where one block can tip a whole board.
+    for (let k = 0; k < n; k++) {
+      const v = Math.max(MIX_NONE, mixAt(l, k));
+      if (weight[k] > 0) data[k * L + l] -= MIX * weight[k] * v * Math.abs(v);
+    }
+  }
   // Blocks asked for: later masks mix over earlier ones, and pins over masks.
   const asked = new Int8Array(n).fill(-1);
   if (masks?.zones.length) {
@@ -179,8 +198,12 @@ export function planBoard(hw: number, hh: number, cam: Camera, target: Target, s
   const lambdas = Float64Array.from(likeness, (v) => 0.5 * (1.15 - v) * Math.sqrt(set.blockSize));
   const zone = new Uint8Array(n);
   const cost = new Float32Array(L);
-  // Zones each cell may not take, as bits.
+  // Zones each cell may not take, as bits: blocks mixed out, where nothing asked for them.
   const barred = new Uint8Array(n);
+  for (let l = 1; l < L; l++) {
+    if (!mixed[l]) continue;
+    for (let k = 0; k < n; k++) if (asked[k] !== l && mixAt(l, k) <= MIX_NONE) barred[k] |= 1 << l;
+  }
   const open = (k: number, l: number) => !((barred[k] >> l) & 1);
   // Each cell's cheapest zone, then passes of iterated conditional modes.
   const settle = () => {
@@ -221,7 +244,11 @@ export function planBoard(hw: number, hh: number, cam: Camera, target: Target, s
   let pictured = 0;
   for (let k = 0; k < n; k++) if (weight[k] > 0) pictured++;
   let capped = false;
-  for (const [l, most] of CAPS) {
+  for (const [l, share] of CAPS) {
+    // Mixed up, a big block may take more of the board, in more patches.
+    let up = 0;
+    if (mixed[l]) for (let k = 0; k < n; k++) up = Math.max(up, mixAt(l, k));
+    const most = share * (1 + MIX_CAP * up), count = CAP_COUNT + Math.round(MIX_PATCHES * up);
     const found = patchesOf(zone, W, H, l).map((cells) => {
       let fit = 0;
       for (const k of cells) {
@@ -235,7 +262,7 @@ export function planBoard(hw: number, hh: number, cam: Camera, target: Target, s
     let used = 0;
     for (const [i, p] of found.entries()) {
       used += p.cells.length;
-      if (i === 0 || (i < CAP_COUNT && used <= most * pictured)) continue;
+      if (i === 0 || (i < count && used <= most * pictured)) continue;
       for (const k of p.cells) if (asked[k] !== l) barred[k] |= 1 << l;
       capped = true;
     }

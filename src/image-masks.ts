@@ -17,6 +17,7 @@ import { validRules, type ComponentTypeId, type PartRule, type RuleValues } from
 /** Settings a mask can set for its part of the picture, in the order the panel lists them. */
 export const MASK_KEYS = [
   'imageLight', 'imageContrast', 'likeness', 'imageHatching', 'imageHighlight',
+  'mixBare', 'mixPour', 'mixTraces', 'mixPassives', 'mixLogic', 'mixCore', 'mixPower',
   'era', 'density', 'smallParts', 'mediumParts', 'largeParts', 'routing', 'contours', 'buses',
   'heightScale', 'pour', 'silkscreen', 'designators', 'heatsinks', 'leads', 'topHatch', 'shadeWalls',
   'humanize',
@@ -29,7 +30,7 @@ export type MaskSwitch = (typeof MASK_SWITCHES)[number];
 /** Settings read with the picture, on the target's grid: the picture is read again only for these. */
 export const READ_KEYS = ['imageLight', 'imageContrast'] as const satisfies readonly MaskKey[];
 /** Settings the board is laid out with: it is laid out again only for these (and the masks' blocks). */
-export const LAYOUT_KEYS = ['likeness', 'era', 'density', 'smallParts', 'mediumParts', 'largeParts', 'routing', 'contours', 'buses', 'heatsinks', 'designators', 'pour'] as const satisfies readonly MaskKey[];
+export const LAYOUT_KEYS = ['likeness', 'mixBare', 'mixPour', 'mixTraces', 'mixPassives', 'mixLogic', 'mixCore', 'mixPower', 'era', 'density', 'smallParts', 'mediumParts', 'largeParts', 'routing', 'contours', 'buses', 'heatsinks', 'designators', 'pour'] as const satisfies readonly MaskKey[];
 /** Settings each part is drawn with on its own, from where it stands. */
 export const PART_KEYS = ['heightScale', 'heatsinks', 'leads', 'topHatch', 'shadeWalls'] as const satisfies readonly MaskKey[];
 
@@ -87,6 +88,13 @@ export const MASK_RANGE: Record<MaskKey, [number, number]> = {
   imageHatching: [0, 1],
   // Above one keeps nothing blank: Preserve empty space off.
   imageHighlight: [0, 2],
+  mixBare: [-1, 1],
+  mixPour: [-1, 1],
+  mixTraces: [-1, 1],
+  mixPassives: [-1, 1],
+  mixLogic: [-1, 1],
+  mixCore: [-1, 1],
+  mixPower: [-1, 1],
   era: [0, 1],
   density: [-1, 1],
   smallParts: [0, 2],

@@ -105,6 +105,32 @@ export type Settings = {
   teardrops: boolean;
   /** Size of the functional blocks the board is zoned into, 0.5 to 2. */
   blockSize: number;
+  /**
+   * How much more or less of each block the plan gives the board than the picture alone asks for,
+   * −1 (none) to 1 (much more), 0 leaving it to the picture: bare board, pour, routing, passives,
+   * logic, processor and power (`ZONES`).
+   */
+  mixBare: number;
+  mixPour: number;
+  mixTraces: number;
+  mixPassives: number;
+  mixLogic: number;
+  mixCore: number;
+  mixPower: number;
+  /** Which way rows of parts run: one turn per block or board (−1), a mix (0), or along the picture's lines (1). */
+  alignment: number;
+  /** Share of blocks that repeat one part in a regular array, as banks of memory or resistor arrays, 0 to 1. */
+  repetition: number;
+  /** Row pitch and clearance between parts, from phone-tight (0.7) to hobby-board airy (1.5). */
+  spacing: number;
+  /** How through-hole parts gather: one part at a time (0) to whole sections at once (1). */
+  techGroups: number;
+  /** How many connectors the board carries, 0 to 2: 1 is as many as a busy edge usually has. */
+  connectors: number;
+  /** The drawing's edges, as seen on the sheet, that connectors may stand on. */
+  connectorEdges: EdgeSide[];
+  /** How strongly part size shades the picture: the bigger and darker-topped the darker it is, 0 to 1. */
+  sizeTone: number;
   /** Ground pour: hatched copper with clearance round everything else. */
   pour: boolean;
   /** How the pour's planes are drawn, from organic outlines (0) to only 45° and 90° edges in simple shapes (1). */
@@ -170,6 +196,14 @@ export type Settings = {
 
   seed: number;
 };
+
+/** The sides of the drawing, as seen on the sheet: the far edge is the top. */
+export type EdgeSide = 'far' | 'right' | 'near' | 'left';
+export const EDGE_SIDES: readonly EdgeSide[] = ['far', 'right', 'near', 'left'];
+
+/** The block-mix settings, in the order of the zones they bias (`ZONES` in `src/board.ts`). */
+export const MIX_KEYS = ['mixBare', 'mixPour', 'mixTraces', 'mixPassives', 'mixLogic', 'mixCore', 'mixPower'] as const;
+export type MixKey = (typeof MIX_KEYS)[number];
 
 export type SheetId = 'a4' | 'a3' | 'a2' | 'letter' | 'tabloid' | 'square' | 'axidraw';
 
@@ -269,6 +303,20 @@ export const REFERENCE_SETTINGS: Settings = {
   meanders: 0,
   teardrops: false,
   blockSize: 1,
+  mixBare: 0,
+  mixPour: 0,
+  mixTraces: 0,
+  mixPassives: 0,
+  mixLogic: 0,
+  mixCore: 0,
+  mixPower: 0,
+  alignment: 0,
+  repetition: 0,
+  spacing: 1,
+  techGroups: 0,
+  connectors: 1,
+  connectorEdges: [...EDGE_SIDES],
+  sizeTone: 0,
   pour: true,
   pourForm: 0.5,
   pourRound: 0,
