@@ -34,6 +34,8 @@ App.tsx ── settings ──► Renderer ── Job ──► boardScene()   r
 
 **Masks and pins** steer every step. `pictureMap()` (`src/image-map.ts`) gives affine maps between picture pixels, sheet mm and board mm. Tints (`src/image-tint.ts`) change the picture before it is read, and are part of the `LOOK` key. Each mask's settings become a `MaskField` (`src/image-masks.ts`): every changed setting's value on a grid, mixed from the drawing's own value through each mask's feathered outline. Reading uses one on the target's grid for brightness and contrast; zoning, placement, routing, silkscreen, tuning and drawing read one on a board-mm grid; hatching and preserved space read one on the target's grid. Asked-for blocks (masks' and block pins') pull the plan's cells towards them; other pins (`placePins()` in `src/image-pins.ts`) are placed after the mounting holes, each from its own random stream, so one pin doesn't reshuffle the rest of the board; pins that remove, turn or swap the part under them act last, on the board as placed. A mask with a seed of its own re-rolls the parts in its area: placement reads it with `MaskField.seedAt()`. The board carries each pin's outcome (`Board.pins`). The masks' and pins' keys are part of the `LAYOUT` key; masks that change only drawing settings redraw.
 
+**Stacked boards** (`src/stack.ts`) add decks, smaller boards standing on the main board or on each other. `layout()` sizes the main board with room above it for the stack, then gives each deck its function's settings and sites it. A deck given no place is sited on a provisional plan of the main board. A cover map, the board on top at each point of the target, gives each board the part of the picture it shows. Then `layBoard()` lays out each board, lowest first, from steps 2–6. Each deck's posts and the parent's half of its link are placed first on its parent, and the ground under it is kept from parts that cannot stand there. `tuneStack()` then tunes the pour of the whole stack once. The decks hang on the main board (`Board.decks`), each with its own board in its own frame; `Board.stack` tells the panel what became of each deck asked for. See [board-rules.md](board-rules.md#stacks).
+
 `render()` (`src/render.ts`) then draws the board; see [render-pipeline.md](render-pipeline.md).
 
 ## Circuit-art preview
@@ -56,6 +58,7 @@ One intermediate render measures tone with the reference pens and the pour hidde
 | `circuits.ts`, `recipes.ts`, `strokes.ts` | Circuit art: fitting connected assemblies along the picture's strokes; the assemblies' parts and copper, including the sub-circuits the classic placer puts down as units; thinning strokes to paths on the part grid |
 | `package-style.ts` | Which of three constructions a footprint takes, from the part's seed |
 | `route.ts` | Octilinear routing on a grid, vias, buses, stitching |
+| `stack.ts` | Stacked boards: deck functions, links, shapes, Auto, siting, posts, and what may stand under a deck |
 | `silk.ts` | Outlines, designators, the board's name |
 | `art.ts` | Board art: reading an SVG, laying it on the board, the ground it keeps |
 | `tune.ts` | Measuring a drawing's tone and tuning the pour |

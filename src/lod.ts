@@ -32,6 +32,8 @@ export const LOD = {
   pinOne: { m: 0.6, mm: 0.9, what: 'The pin-one dimple on a package top: its diameter' },
   marking: { m: 1.2, mm: 2.2, what: 'Markings on chips: their cap height as the view shortens it. A chip\'s lower lines drop out first' },
   fin: { m: 1.5, mm: 1.1, what: 'Heat sink fins, and the knurls and threads of shafts and bushings: the gap between two' },
+  screw: { m: 5.5, mm: 2.2, what: 'The drive of a screw head on a deck\'s post: the head\'s diameter' },
+  castellation: { m: 1.27, mm: 1.1, what: 'A castellated deck\'s half-holes and solder fillets: their pitch' },
   vent: { m: 4, mm: 3, what: 'The scored vent on a capacitor can: its diameter' },
   // Copper
   trace: { m: 0.25, mm: 0.9, what: 'Traces drawn as two edges rather than one line: their width' },

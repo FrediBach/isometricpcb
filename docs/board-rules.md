@@ -94,6 +94,30 @@ The router lays each assembly's reserved copper first. On a classic strip, each 
 - Where it lies and how heavy comes from each cell's pour value: the pour blocks start with it, the darker blocks get it round their parts where they're dark, and tuning moves it towards the picture ([likeness.md](likeness.md)). Picture detail finer than a cell makes it heavier where the picture is darker than the zone and lighter where it is paler, and the palest picture clears it. Each weight's zones are traced, straightened and snapped to the eight directions, rims too narrow for a heavier plane fall to the next weight, and zones and islands too small to read are dropped. Where two weights meet, a clearance gap separates them, as between two planes. Necks narrower than about one hatch spacing are cut, and slivers left between pads are dropped (`src/pour.ts`).
 - Four settings shape the planes (`PourStyle`). **Plane shape**: at the middle, the outline as above; towards organic it is simplified less, keeps its own angles and has its corners cut into curves; towards angular it is simplified more, the zones are broader, and every edge is set on one of the eight directions, a slanted one turned into two steps. **Corner radius on paper**: every corner of a zone, square ones included, is rounded on an arc of that radius on paper, smaller where its edges are short. **Smallest plane**: zones smaller than this on paper are dropped, and islands the copper cuts off a plane smaller than about a quarter of it. **Largest plane**: a plane larger than this is cut in two straight across its middle, square to its length and along the nearest of the eight directions, with a clearance gap between the pieces, until no piece is too large; it stays at least twice the smallest. The defaults (the middle, sharp, 27.5 mm², no limit) draw the planes as before.
 
+## Stacks
+
+With **Stacked boards** on, smaller boards called decks stand on the main board or on each other (`src/stack.ts`). Each deck is a whole board, laid out by the same steps in its own frame. So every rule above holds on each one, and `test/support/board-rules.ts` checks every deck's board too.
+
+- **Where.** A deck stands inside its parent, 1 mm in from its edge and 3 mm from its siblings. Its middle and size are on the 1.27 mm grid. A drawing has at most four decks, and at most three stand on one another. When the board runs past the sheet, decks are sized and sited within the part of the main board the drawing shows.
+- **Auto** chooses functions by weight, each once but General and Sensors. A tower starts with a General deck, and a front panel goes last. It sites each deck on a grid of about a sixteenth of its parent. Each candidate is scored on how well the provisional plan's zones there suit the function, where the function likes to stand (edge, corner, middle, the processor's block, beside), how much it would hide of what cannot stand under it (a power block, or a processor block under a low deck), and the shade it casts where the picture is light. Every candidate must stay in the drawing area, have the picture under at least half its top, stay apart from its siblings and keep off board art. A deck whose best score is under 0.2 is left out.
+- **Functions.** General, Processor module, Radio, Front panel, Power, Connectors, Sensors and Memory. Each sets:
+  - the deck's settings, over the drawing's;
+  - the types of component it carries;
+  - its usual link and gap;
+  - its size, as a share of its parent clamped to a length in mm, and its proportions;
+  - its anchors, the parts it is built round, placed as built-in pins: a processor and crystal; a radio's shielded module and coaxial socket; a panel's display and knobs, or Nixies; a switcher and a linear regulator; a row of memory chips; a microphone; edge connectors facing out.
+
+  A function takes from the board below what it now carries: a processor module takes the carrier's processor block, and a power deck its power block.
+- **Links** join a deck to its parent. Both halves are placed first on their boards, at the same place:
+  - Headers: a pin header through the deck into a socket strip below, with an 11 mm gap. A deck that carries another stands on stacking headers, whose sockets on top take the next deck's pins.
+  - Mezzanine: a fine-pitch board-to-board block, 1.5–5 mm.
+  - Castellated: half-holes along the deck's long edges and one short edge, but not a radio's antenna end. They are soldered flat to pads on the parent, with no gap.
+  - Card: edge fingers in a socket as tall as the gap, 2–4 mm.
+- **Posts.** Standoffs at the corners, 3.5 mm in, or across a round deck's diameter. Each has a hole at the same place through both boards and a screw head on the deck. A post takes the place of a mounting hole it covers. A deck on another deck reuses its parent's posts, or drops one that clashes.
+- **Under a deck.** Nothing taller than the gap less 1 mm, and nothing hot: heat sinks keep 3 mm off the footprint. Nothing that must be seen, reached or plugged: connectors, headers, switches, knobs, displays, LEDs, sensors, sounders, modules, power parts, cells and upright test loops, valves, tubes and relays. Under a castellated deck there are only its pads. A notched deck is cut round a part that reaches only a little way under its edge. Traces and vias may run under other decks; only the strip seen through the gap shows.
+- **Shapes.** A rectangle with rounded corners, chamfered, round, a card with its key notch, or notched. A shaped deck keeps parts, traces and lettering 0.8 mm off the ground cut away, and its silkscreen 0.4 mm in from its outline.
+- **Silkscreen.** The parent outlines each deck's footprint. A deck letters a short name after the board's (CPU, RF, PANEL, PSU, I/O, SENSE, MEM) and the revision, where they fit. Designators restart on each deck, as on real stacks.
+
 ## Board art
 
 - An SVG laid into the copper or the silkscreen as graphics, as designers add logos and easter eggs to real boards. Nothing is wired to it.

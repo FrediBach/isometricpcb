@@ -4,7 +4,7 @@
  * (`board.ts`), zoned into functional blocks to match the target (`zones.ts`), populated
  * (`place.ts`), routed (`route.ts`) and lettered (`silk.ts`). See docs/architecture.md.
  */
-import { cellAt, LOGIC, POUR, POWER, CORE, ZONES, boardAspect, boardOutline, boardSize, THICKNESS, type Board, type Plan } from './board';
+import { cellAt, LOGIC, PASSIVES, POUR, POWER, CORE, ZONES, boardAspect, boardOutline, boardSize, THICKNESS, type Board, type Plan } from './board';
 import { topPaths } from './recipes';
 import { ImageSpace } from './image-space';
 import { fitImage, toImage } from './image-fit';
@@ -16,7 +16,7 @@ import { partUnder, place, type PartTuning, type Placement } from './place';
 import type { BankReport } from './circuits';
 import { route, type Flow } from './route';
 import { boardName, REFERENCE_SETTINGS, type Settings } from './settings';
-import { silkscreen } from './silk';
+import { SILK_EDGE, silkscreen } from './silk';
 import { render } from './render';
 import { drawnTone, retune } from './tune';
 import { planBoard } from './zones';
@@ -25,7 +25,8 @@ import { activePins, isBlock, PIN_KINDS, pinsKey, placePins, type PinOutcomes, t
 import { apply, pictureMap, type PictureMap } from './image-map';
 import { tintKey, tintPicture } from './image-tint';
 import { hash } from './rng';
-import { ART_KEYS, placeArt, type ArtSource, type BoardArt } from './art';
+import { ART_KEYS, placeArt, type ArtKeep, type ArtSource, type BoardArt } from './art';
+import { activeDecks, anchors, ROLES, siteFrame, boardTarget, coverMap, cutNotches, deckOutline, deckSettings, editableSpec, mainCamera, outlineKeep, siteDecks, takenFrom, underKeep, undersOn, type Deck, type DeckSite, type DeckSpec, type LinkPart, type PlaceStack, type SiteContext, type Under } from './stack';
 
 /**
  * The settings masks vary over the drawing: on the board's own grid (board mm), and on the
@@ -44,6 +45,14 @@ export type Steer = {
   pins: PlacedPin[];
   blocks: { id: string; zone: number; x: number; y: number }[];
   art?: BoardArt;
+  /** Ground placement and routing keep off, in place of the art's: a shaped deck's outside, the ground under a castellated deck. */
+  keep?: ArtKeep;
+  /** A deck's outline and its silkscreen's, where it is not a rectangle. */
+  shaped?: { outline: number[]; inner: number[] };
+  /** A deck's board thickness, mm, where it is not the usual. */
+  thickness?: number;
+  /** The name a deck letters on its silkscreen, in place of the board's; '' for none. */
+  name?: string;
 };
 
 /** Mask settings drawn on the target's grid rather than the board's. */
@@ -56,7 +65,7 @@ const FIELD_CELLS = 2.5e5;
 /** Settings the target depends on. Colour zoning uses the reference pens on white paper, so pens never move a part. */
 const LOOK: (keyof Settings)[] = ['imageFit', 'imageFocus', 'imageLight', 'imageContrast', 'imageColour', 'mono', 'sheet', 'landscape', 'margin', 'panelMode', 'panelCols', 'panelRows', 'panelGap', 'boardEdge', 'zoom', 'bearing', 'tilt', 'heightScale'];
 /** Settings the layout depends on; the rest only change how it's drawn. */
-const LAYOUT: (keyof Settings)[] = [...LOOK, 'pour', 'pourForm', 'pourRound', 'pourLeast', 'pourMost', 'penWidth', 'detail', 'zoom', 'bearing', 'tilt', 'heightScale', 'boardEdge', 'cornerRadius', 'era', 'density', 'smallParts', 'mediumParts', 'largeParts', 'partsOff', 'exotics', 'partRules', 'routing', 'contours', 'buses', 'traceCorners', 'traceWidth', 'bundling', 'meanders', 'teardrops', 'blockSize', 'mixBare', 'mixPour', 'mixTraces', 'mixPassives', 'mixLogic', 'mixCore', 'mixPower', 'alignment', 'repetition', 'spacing', 'techGroups', 'connectors', 'connectorEdges', 'sizeTone', 'care', 'subCircuits', 'likeness', 'mountingHoles', 'heatsinks', 'designators', 'boardName', 'imageName', 'seed'];
+const LAYOUT: (keyof Settings)[] = [...LOOK, 'pour', 'pourForm', 'pourRound', 'pourLeast', 'pourMost', 'penWidth', 'detail', 'zoom', 'bearing', 'tilt', 'heightScale', 'boardEdge', 'cornerRadius', 'era', 'density', 'smallParts', 'mediumParts', 'largeParts', 'partsOff', 'exotics', 'partRules', 'routing', 'contours', 'buses', 'traceCorners', 'traceWidth', 'bundling', 'meanders', 'teardrops', 'blockSize', 'mixBare', 'mixPour', 'mixTraces', 'mixPassives', 'mixLogic', 'mixCore', 'mixPower', 'alignment', 'repetition', 'spacing', 'techGroups', 'connectors', 'connectorEdges', 'sizeTone', 'care', 'subCircuits', 'likeness', 'mountingHoles', 'heatsinks', 'designators', 'boardName', 'imageName', 'seed', 'stacking', 'stackMost', 'stackArrange', 'stackSize', 'stackRoles', 'stackLink', 'stackGap', 'decks'];
 
 const keyOf = (pic: Picture, set: Settings, keys: readonly (keyof Settings)[]) => JSON.stringify([pic.id, ...keys.map((k) => set[k])]);
 
@@ -71,8 +80,10 @@ let artwork: { key: string; art: BoardArt } | null = null;
  * `art` is the artwork `set.art` names, when there is one to lay the board out round.
  */
 export function boardScene(pic: Picture, set: Settings, note: (text: string) => void = () => {}, circuits = false, art?: ArtSource, reportLinks = false): Scene {
-  const cam = new Camera(set);
-  const size = boardSize(cam, set, set.boardEdge ? boardAspect(pic) : undefined);
+  // Decks standing on the board: the stack's height sizes the board, so the top deck stays in the drawing.
+  const { cam, rise } = mainCamera(set);
+  const decks = activeDecks(set);
+  const size = boardSize(cam, set, set.boardEdge ? boardAspect(pic) : undefined, rise);
   const layoutSet = circuits ? {...set,pour:true,mono:false} : set;
   // Views are laid out on one sheet, whatever the tiles would be; the views themselves only redraw.
   const keySet: Settings = set.panelMode === 'views' ? { ...layoutSet, panelCols: 1, panelRows: 1, panelGap: 0 } : layoutSet;
@@ -83,7 +94,7 @@ export function boardScene(pic: Picture, set: Settings, note: (text: string) => 
   else if (tinted?.key !== pic.id + tint) tinted = { key: pic.id + tint, picture: tintPicture(pic, set.imageMasks) };
   const source = tinted?.picture ?? pic;
   const readMasks = masksKey(set.imageMasks, READ_KEYS);
-  const lookKey = keyOf(pic, keySet, LOOK) + readMasks + tint;
+  const lookKey = keyOf(pic, keySet, LOOK) + readMasks + tint + (rise ? `|${rise}` : '');
   if (read?.key !== lookKey) {
     note('Reading the image');
     const lay = set.boardEdge ? onBoard(cam, pic, size, set) : undefined;
@@ -103,7 +114,7 @@ export function boardScene(pic: Picture, set: Settings, note: (text: string) => 
   const layoutKey = keyOf(pic, keySet, LAYOUT) + JSON.stringify([circuits, reserved, laidArt ? ART_KEYS.map((k) => set[k]) : null, reportLinks]) + masksKey(set.imageMasks, [...READ_KEYS, ...LAYOUT_KEYS], true) + tint + pinsKey(set.imagePins);
   if (laid?.key !== layoutKey) {
     const cutoffs = routing > 0 ? masks.sheet?.field('imageHighlight') ?? undefined : undefined;
-    laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits, { field: masks.board, cutoffs, pins, blocks, art: laidArt }, reportLinks) };
+    laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits, { field: masks.board, cutoffs, pins, blocks, art: laidArt }, reportLinks, decks) };
   }
   return { set, cam, target, board: laid.board, masks, tinted: tinted?.picture };
 }
@@ -152,15 +163,138 @@ export function onBoard(cam: Camera, pic: Pick<Picture, 'w' | 'h'>, [hw, hh]: [n
   };
 }
 
-/** The board itself, from the target. `force` can change the plan before anything is placed (the calibration lab's hook). */
-export function layout(cam: Camera, target: Target, set: Settings, note: (text: string) => void = () => {}, force?: (plan: Plan) => void, size = boardSize(cam, set), circuits = false, steer: Steer = { pins: [], blocks: [] }, reportLinks = false): Board {
+/** One board of the stack laid out, ready for tuning: its camera, the target it read, its settings and how often tuning draws it. */
+type Laid = { board: Board; cam: Camera; set: Settings; field?: MaskField; quiet: Settings; passes: number; circuits: boolean };
+
+/**
+ * The board itself, from the target, and the decks standing on it (`decks`, lowest first). `force`
+ * can change the plan before anything is placed (the calibration lab's hook). Each board is laid
+ * out on its own, in its own frame, from the part of the target that shows it; then the whole
+ * stack is drawn and each board's pour tuned towards the picture.
+ */
+export function layout(cam: Camera, target: Target, set: Settings, note: (text: string) => void = () => {}, force?: (plan: Plan) => void, size = boardSize(cam, set), circuits = false, steer: Steer = { pins: [], blocks: [] }, reportLinks = false, decks: readonly DeckSpec[] = []): Board {
+  // Where each deck stands. Where that is left to the layout, a provisional plan of the main board says what the picture asks for.
+  const choose = decks.some((d) => !d.at);
+  const ctx: SiteContext | undefined = choose
+    ? {
+        cam, target, hs: set.heightScale,
+        plan: planBoard(size[0], size[1], cam, target, set, circuits, steer.field),
+        kept: (x0, y0, x1, y1) => !!steer.art?.keep.hits(x0, y0, x1, y1) || steer.pins.some((p) => p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1),
+      }
+    : undefined;
+  const frame = siteFrame(cam, set, size);
+  const sites = decks.length ? siteDecks(decks, set, frame, ctx) : [];
+  const standing = sites.filter((d) => !d.report.missing);
+  // Which board shows where on the sheet: each reads the target only there.
+  const cover = standing.length ? coverMap(target, cam, standing.map((d) => ({ ...d, outline: deckOutline(d) }))) : null;
+  const parentOf = (d: DeckSite) => (d.on < 0 ? { hw: size[0], hh: size[1], x: 0, y: 0 } : { hw: standing[d.on].hw, hh: standing[d.on].hh, x: standing[d.on].x, y: standing[d.on].y });
+  // Each board's settings, less what the decks above it take from it.
+  const mainSet = takenFrom(set, 0, standing);
+  const skeletons: Deck[] = standing.map((d, k) => ({ ...d, board: bareDeck(d), set: takenFrom(deckSettings(set, d, parentOf(d)), k + 1, standing) }));
+  /** What placement puts down first on a board of the stack, and the ground under its decks, in its frame. */
+  const stackOn = (level: number): PlaceStack | undefined => {
+    if (!standing.length) return undefined;
+    const self = level > 0 ? standing[level - 1] : undefined;
+    const [ox, oy] = self ? [self.x, self.y] : [0, 0];
+    const children = standing.filter((d) => d.on + 1 === level);
+    const local = (l: LinkPart, of?: DeckSite): LinkPart => ({ ...l, x: l.x - ox, y: l.y - oy, of });
+    const holes = [...children.flatMap((d) => d.posts), ...(self?.postHoles ? self.posts : [])];
+    return {
+      holes: holes.map(([x, y]) => [x - ox, y - oy] as [number, number]),
+      links: [...children.flatMap((d) => d.lower.map((l) => local(l, d))), ...(self?.upper ?? []).map((l) => local(l))],
+      placed: [],
+      under: undersOn(level, standing, self ? [self.x, self.y, self.z] : [0, 0, 0]),
+    };
+  };
+  const stacks: (PlaceStack | undefined)[] = [stackOn(0)];
+  const mainKeep = stacks[0] && underKeep(size[0], size[1], stacks[0].under, steer.art?.keep);
+  const main = layBoard(cam, cover ? boardTarget(target, cover, 0) : target, mainSet, note, force, size, circuits, { ...steer, keep: mainKeep }, reportLinks, stacks[0], skeletons);
+  const laid: (Laid | undefined)[] = [main];
+  const out: Deck[] = [];
+  standing.forEach((d, k) => {
+    const level = k + 1;
+    // Its link's half on its parent must have found room, or it can't stand there.
+    const below = stacks[d.on + 1];
+    if (!laid[d.on + 1] || !below?.links.every((l, i) => l.of !== d || below.placed[i])) {
+      d.report.missing = true;
+      laid.push(undefined);
+      stacks.push(undefined);
+      return;
+    }
+    note(`Laying out deck ${level} of ${standing.length}`);
+    // A notched deck is cut round what its parent put down under its edge.
+    const u = below.under.find((u) => u.deck === d);
+    const parentBoard = laid[d.on + 1]!.board;
+    if (u) cutNotches(u, parentBoard.parts);
+    // The parent's silkscreen outlines the deck's footprint, as a carrier prints a module's.
+    const [px, py] = d.on < 0 ? [0, 0] : [standing[d.on].x, standing[d.on].y];
+    const foot = deckOutline(d, -FOOT_OUT).map((v, i) => v + (i % 2 ? d.y - py : d.x - px));
+    parentBoard.silk.push([...foot, foot[0], foot[1]]);
+    const own = stackOn(level)!;
+    const deckSet = skeletons[k].set;
+    const keep = underKeep(d.hw, d.hh, own.under, outlineKeep(d, EDGE_CLEAR));
+    const ring = deckOutline(d);
+    const shaped = d.shape === 'rect' ? undefined : { outline: ring, inner: deckOutline(d, SILK_EDGE) };
+    laid.push(layBoard(cam.deck(d.x, d.y, d.z), boardTarget(target, cover!, level), deckSet, () => {}, undefined, [d.hw, d.hh], false, { pins: anchors(d, deckSet, [parentOf(d).x, parentOf(d).y]), blocks: [], keep, shaped, thickness: d.thickness, name: deckName(deckSet, d) }, false, own, []));
+    stacks.push(own);
+    out.push({ ...skeletons[k], board: laid[level]!.board });
+  });
+  // What the ground under each deck turned away, for its card.
+  for (const st of stacks) for (const u of st?.under ?? []) if (u.refused.size) u.deck.report.refused = [...u.refused].sort();
+  main.board.decks = sites.length ? out : undefined;
+  if (sites.length) main.board.stack = sites.map((d) => ({ id: d.id, report: d.report, spec: editableSpec(d, sites, frame) }));
+  tuneStack(laid.filter((b): b is Laid => !!b), target, note);
+  return main.board;
+}
+
+/** How far a shaped deck's parts and traces keep in from its outline, mm, as from a board's edge. */
+const EDGE_CLEAR = 0.8;
+/** How far outside a deck its outline on its parent's silkscreen runs, mm. */
+const FOOT_OUT = 0.4;
+
+/** The name a deck letters: the board's, then its function's short name; a general deck letters none. */
+function deckName(set: Settings, d: DeckSite): string {
+  const short = ROLES[d.role].short;
+  return short ? `${boardName(set)} ${short}` : '';
+}
+
+/** A deck with nothing on it yet: its outline and its posts' holes, for drawings measured before it is laid out. */
+function bareDeck(d: DeckSite): Board {
+  const outline = deckOutline(d);
+  const plan: Plan = { x0: -d.hw, y0: -d.hh, cell: 2 * Math.max(d.hw, d.hh), W: 1, H: 1, zone: new Uint8Array(1), fill: new Float32Array(1), weight: new Float32Array(1), tone: new Float32Array(1).fill(1), pour: new Float32Array(1) };
+  return { hw: d.hw, hh: d.hh, r: d.r, thickness: d.thickness, edge: true, outline, plan, parts: [], pads: [], traces: [], vias: [], holes: d.posts.map(([x, y]) => ({ x: x - d.x, y: y - d.y, r: 1.6, ring: 3 })), fiducials: [], pour: [], silk: [], text: [] };
+}
+
+/**
+ * Draw the whole stack, see where it misses the picture, and pour each board's copper closer or
+ * sparser to match, as many times as the boards ask.
+ */
+function tuneStack(boards: Laid[], target: Target, note: (text: string) => void): void {
+  const main = boards[0];
+  const passes = Math.max(...boards.map((b) => b.passes));
+  for (let i = 0; i < passes; i++) {
+    note(`Matching the image, ${i + 1} of ${passes}`);
+    const drawing = render({ set: main.quiet, cam: main.cam, target, board: main.board, masks: { board: main.field } });
+    const drawn = drawnTone(drawing.pens, target, main.quiet);
+    for (const b of boards) {
+      if (i >= b.passes) continue;
+      retune(b.board.plan, b.cam, target, drawn, b.set, b.field);
+      if (b.circuits) finishPour(b.board);
+    }
+  }
+}
+
+/** One board laid out from the part of the target that shows it: planned, placed, routed and lettered. */
+function layBoard(cam: Camera, target: Target, set: Settings, note: (text: string) => void, force: ((plan: Plan) => void) | undefined, size: [number, number], circuits: boolean, steer: Steer, reportLinks: boolean, stack: PlaceStack | undefined, decks: Deck[]): Laid {
   const [hw, hh] = size;
   const field = steer.field;
   const art = steer.art;
+  const keep = steer.keep ?? art?.keep;
   const r = set.boardEdge ? Math.min(set.cornerRadius, hw * 0.3, hh * 0.3) : 0;
   note('Planning the blocks');
   const plan = planBoard(hw, hh, cam, target, set, circuits, field);
   force?.(plan);
+  if (stack?.under.length) underDecks(plan, stack.under);
   // A block pin is made where the cell under it became its block.
   const outcomes: PinOutcomes = {};
   for (const b of steer.blocks) {
@@ -184,7 +318,7 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
     imageHatching: REFERENCE_SETTINGS.imageHatching,
   };
   const quiet: Settings = { ...set, ...(circuits ? reference : {}), titleMode: 'auto', frame: false, marginalia: false, humanize: 0, imagePreserveSpace: false };
-  const base = { hw, hh, r, thickness: THICKNESS, edge: set.boardEdge, outline: boardOutline(hw, hh, r), plan, art };
+  const base = { hw, hh, r, thickness: steer.thickness ?? THICKNESS, edge: set.boardEdge, outline: steer.shaped?.outline ?? boardOutline(hw, hh, r), ...(steer.shaped ? { inner: steer.shaped.inner } : {}), plan, art, ...(decks.length ? { decks } : {}) };
   /** The tone of a placement drawn in `look`, with its assemblies' copper but no other. */
   const drawPlaced = (placed: Placement, look: Settings) => {
     const traces = placed.assemblies.flatMap((g) => g.connections.flatMap((c) => topPaths(c).map((pts) => ({ pts, width: c.width, net: 0 }))));
@@ -205,7 +339,7 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
     const bankReport: BankReport | undefined = reportLinks ? { cells: [], candidates: [] } : undefined;
     const stripTurns: number[] | undefined = reportLinks ? [] : undefined;
     const guidance = circuits ? { cam, flow, target, measure } : routing > 4 ? { cam, flow, target, strips: true, paperClear, bankReport, stripTurns } : undefined;
-    const placed = place(hw, hh, plan, set, set.boardEdge, guidance, field, steer.pins, outcomes, art?.keep, tuneParts, flow);
+    const placed = place(hw, hh, plan, set, set.boardEdge, guidance, field, steer.pins, outcomes, keep, tuneParts, flow, stack);
     reseed(placed.parts, steer.pins, outcomes);
     const keepClear = circuits
       ? (x: number, y: number) => (toneAt(target, cam.sx(x, y), cam.sy(x, y, 0)) ?? 1) > 0.96
@@ -222,7 +356,7 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
       placed.assemblies,
       keepClear,
       field,
-      art?.keep,
+      keep,
       reportLinks,
       paperClear
     );
@@ -230,24 +364,34 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
     if (routed.routingReport && stripTurns) routed.routingReport.stripTurns = stripTurns;
     const designate = field?.varies('designators') ? (x: number, y: number) => field.on('designators', x, y) : set.designators;
     const board = { ...base, ...placed, ...routed };
-    return { ...board, pour: [], ...silkscreen(board, cam, boardName(set), set.seed, designate) };
+    return { ...board, pour: [], ...silkscreen(board, cam, steer.name ?? boardName(set), set.seed, designate) };
   };
 
   note('Placing and routing');
   const board = populate();
   if (circuits) finishPour(board);
-  // Draw it, see where it misses the image, and pour copper closer or sparser to match.
+  // Tuning draws it, sees where it misses the image, and pours copper closer or sparser to match.
   const poured = field ? field.peak('pour') >= 0.5 : set.pour;
   const passes = force || likeness <= 0 || !poured ? 0 : TUNE_PASSES;
-
-  for (let i = 0; i < passes; i++) {
-    note(`Matching the image, ${i + 1} of ${passes}`);
-    const drawing = render({ set: quiet, cam, target, board, masks: { board: field } });
-    retune(plan, cam, target, drawnTone(drawing.pens, target, quiet), set, field);
-    if (circuits) finishPour(board);
-  }
   board.pins = outcomes;
-  return board;
+  return { board, cam, set, field, quiet, passes, circuits };
+}
+
+/**
+ * Blocks that can't stand under a deck give way to the nearest that can: no power block under any
+ * deck, and no processor block where its gap is under 6 mm. A block a mask or pin asked for there
+ * loses to the deck, and the deck's report counts it.
+ */
+function underDecks(plan: Plan, under: readonly Under[]): void {
+  for (let k = 0; k < plan.W * plan.H; k++) {
+    const z = plan.zone[k];
+    if (z !== POWER && z !== CORE) continue;
+    const x = plan.x0 + ((k % plan.W) + 0.5) * plan.cell, y = plan.y0 + (Math.floor(k / plan.W) + 0.5) * plan.cell;
+    const u = under.find((u) => x >= u.x0 && x <= u.x1 && y >= u.y0 && y <= u.y1 && (z === POWER || u.gap < 6));
+    if (!u) continue;
+    plan.zone[k] = z === POWER ? PASSIVES : LOGIC;
+    if ((plan.asked?.[k] ?? -1) === z) u.deck.report.blocks = (u.deck.report.blocks ?? 0) + 1;
+  }
 }
 
 /** Reserve finishing copper for contiguous planes outside routed assembly corridors. */

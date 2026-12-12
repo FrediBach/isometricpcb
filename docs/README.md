@@ -19,3 +19,5 @@
 - [Routing through ground-plane areas](routing-and-pour-plan.md) measures where hatch dominates, records a first round of connected routes through those areas and plans a second from its diagnostics.
 
 - [Circuit-art review](circuit-art-review.md) records the preview controls, reproducible drawings and release measurements.
+
+- [Stacked boards](stacking-plan.md) plans, and records the build of, optional decks: smaller boards standing on the main board or on each other, each with a function, joined by headers, mezzanine connectors, castellations or an edge card, with rules for what may stand under them.

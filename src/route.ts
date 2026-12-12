@@ -27,7 +27,7 @@ export const SIGNAL = 0.2;
 export const POWER_TRACE = 0.5;
 /** A supply branch that can leave a drilled pad on the signal routing grid, in board mm. */
 const SUPPLY_BRANCH = 0.35;
-const THROUGH_HOLE = new Set(['axial', 'disc', 'film', 'photoresistor', 'seven-segment', 'opto-slot', 'sounder', 'encoder', 'loop-tp', 'radial', 'dip', 'header', 'to92', 'to220', 'sip', 'dip-switch', 'toroid', 'trimmer', 'led-th', 'zif', 'pot', 'toggle', 'tact-ra', 'cell', 'piezo', 'valve', 'nixie', 'vfd', 'air-variable', 'core-memory', 'air-coil', 'dekatron', 'relay', 'crystal-detector', 'ferrite-rod', 'spiderweb-coil', 'eprom', 'wafer-switch', 'reed-switch', 'humidity-sensor', 'filament-lamp', 'pot-core']);
+const THROUGH_HOLE = new Set(['axial', 'disc', 'film', 'photoresistor', 'seven-segment', 'opto-slot', 'sounder', 'encoder', 'loop-tp', 'radial', 'dip', 'header', 'link', 'link-top', 'to92', 'to220', 'sip', 'dip-switch', 'toroid', 'trimmer', 'led-th', 'zif', 'pot', 'toggle', 'tact-ra', 'cell', 'piezo', 'valve', 'nixie', 'vfd', 'air-variable', 'core-memory', 'air-coil', 'dekatron', 'relay', 'crystal-detector', 'ferrite-rod', 'spiderweb-coil', 'eprom', 'wafer-switch', 'reed-switch', 'humidity-sensor', 'filament-lamp', 'pot-core']);
 /** Two-ended parts whose pads escape straight out from the body's centre. */
 const TWO_ENDED = new Set(['chip', 'crystal', 'diode', 'can', 'coin']);
 const PASSIVE_PARTS = new Set(['chip', 'air-coil', 'crystal-detector', 'ferrite-rod', 'spiderweb-coil', 'pot-core', 'reed-switch', 'filament-lamp', 'humidity-sensor', 'led-th', 'axial', 'disc', 'film', 'photoresistor', 'tantalum', 'tp', 'loop-tp']);
@@ -574,7 +574,7 @@ export function route(hw: number, hh: number, parts: Part[], pads: Pad[], holes:
       const hole = through && drilled(part);
       if (!hole && !keepClear && set.routing <= 4) continue;
       let out = pad.out;
-      if (!out && hole && (part.kind === 'header' || part.kind === 'sip')) {
+      if (!out && hole && (part.kind === 'header' || part.kind === 'sip' || part.kind === 'link' || part.kind === 'link-top')) {
         // Header rows escape across the short axis, including the pins in the middle.
         out = part.rot % 2 ? [pad.x < part.x ? -1 : 1, 0] : [0, pad.y < part.y ? -1 : 1];
       }

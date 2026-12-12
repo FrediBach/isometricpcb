@@ -10,6 +10,7 @@ import type { Settings } from './settings';
 import type { PinOutcomes } from './image-pins';
 import type { BoardArt } from './art';
 import { rounded } from './solid';
+import type { Deck, DeckReport, DeckSpec } from './stack';
 
 /** The functional blocks a board is planned in, roughly from the lightest on paper to the darkest. */
 export const ZONES = ['bare', 'pour', 'traces', 'passives', 'logic', 'core', 'power'] as const;
@@ -128,6 +129,12 @@ export type Board = {
   pins?: PinOutcomes;
   /** Graphics laid in the copper or silkscreen, which nothing is wired to and everything keeps clear of. */
   art?: BoardArt;
+  /** Boards standing on this one and on each other, lowest first: on the main board only (`src/stack.ts`). */
+  decks?: Deck[];
+  /** Every deck asked for, standing or not: what became of it and its spec as it stands, for the panel. On the main board only. */
+  stack?: { id: string; report: DeckReport; spec: DeckSpec }[];
+  /** The ring the silkscreen keeps inside, where the board is not a rounded rectangle. */
+  inner?: number[];
 };
 
 export const THICKNESS = 1.6;
@@ -145,11 +152,13 @@ export const HEADROOM = 14;
 /**
  * How big the board is: with its edge in view, the largest rectangle that fits the drawing area
  * turned as the view turns it, with room above for tall parts; without, enough to run past every
- * edge of the drawing. Half length and half width, mm.
+ * edge of the drawing. `rise` is how high a stack of decks stands over the board, drawn mm
+ * (`stackRise()`), kept free above it as well, with the camera lowered by half of it
+ * (`mainCamera()` in `src/stack.ts`). Half length and half width, mm.
  */
-export function boardSize(cam: Camera, set: Pick<Settings, 'boardEdge' | 'heightScale'>, aspect?: number): [number, number] {
+export function boardSize(cam: Camera, set: Pick<Settings, 'boardEdge' | 'heightScale'>, aspect?: number, rise = 0): [number, number] {
   if (!set.boardEdge) {
-    const [x0, y0, x1, y1] = cam.region(HEADROOM * set.heightScale);
+    const [x0, y0, x1, y1] = cam.region(HEADROOM * set.heightScale + rise);
     return [Math.max(-x0, x1) + 4, Math.max(-y0, y1) + 4];
   }
   const [rx0, ry0, rx1, ry1] = cam.rect;
@@ -157,7 +166,9 @@ export function boardSize(cam: Camera, set: Pick<Settings, 'boardEdge' | 'height
   const cb = Math.abs(cam.cb), sb = Math.abs(cam.sb);
   // Room in sheet mm on each side of the centre, less the board's thickness below and tall parts above.
   const W = (rx1 - rx0) / 2 - 1;
-  const lift = Math.max(THICKNESS, HEADROOM * set.heightScale * 0.5) * cam.ca * s;
+  // A stack of decks rises above the board; the camera is lowered by half its height (`mainCamera()`),
+  // so half of it comes out of the room above the board and half out of the room below.
+  const lift = (rise / 2 + Math.max(THICKNESS, HEADROOM * set.heightScale * 0.5)) * cam.ca * s;
   const H = (ry1 - ry0) / 2 - lift - 1;
   // |cb|·w + |sb|·h ≤ W / s and |sb|·w + |cb|·h ≤ H / (s·sa), for half sizes w and h.
   const a = W / s;

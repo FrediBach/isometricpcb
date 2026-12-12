@@ -13,6 +13,7 @@ import { newPin, pinsKey, validPins, type ImagePin, type PinKindId } from '@/ima
 import { drawingDials } from '@/app/randomize';
 import { validRules } from '@/part-rules';
 import { validExoticTypes } from '@/part-types';
+import { validDecks } from '@/stack';
 import { boardScene } from '@/scene';
 import { DEFAULT_SETTINGS, REFERENCE_SETTINGS, type Settings } from '@/settings';
 import { PICTURES } from '../support/pictures';
@@ -154,6 +155,9 @@ describe('a mask with a seed of its own', () => {
   }, SLOW);
 });
 
+/** The stacking dials' ranges, which Randomize leaves alone. */
+const STACK_DIALS: Partial<Record<string, { min: number; max: number }>> = { stackMost: { min: 1, max: 4 }, stackSize: { min: 0.2, max: 1 }, stackGap: { min: 0, max: 25 } };
+
 describe('board types', () => {
   test('each sets every one of its keys to a value its control can take', () => {
     for (const t of BOARD_TYPES) {
@@ -161,7 +165,7 @@ describe('board types', () => {
       for (const k of BOARD_TYPE_KEYS) {
         const v = t.values[k];
         if (typeof v === 'number') {
-          const dial = drawingDials[k as keyof typeof drawingDials] ?? { min: -1, max: 1 };
+          const dial = drawingDials[k as keyof typeof drawingDials] ?? STACK_DIALS[k] ?? { min: -1, max: 1 };
           expect(v, `${t.id} ${k}`).toBeGreaterThanOrEqual(dial.min);
           expect(v, `${t.id} ${k}`).toBeLessThanOrEqual(dial.max);
         }
@@ -169,6 +173,7 @@ describe('board types', () => {
       // What a link or storage keeps of them is what they set.
       expect(validRules(t.values.partRules)).toEqual(t.values.partRules);
       expect(validExoticTypes(t.values.exotics)).toEqual(t.values.exotics);
+      expect(validDecks(t.values.decks)).toEqual(t.values.decks);
     }
   });
 

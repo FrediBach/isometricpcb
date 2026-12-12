@@ -13,7 +13,7 @@ import { duplicateMask, FEATHER_MAX, isSwitch, mainValue, mirrorMask, MASKS_MAX,
 import { Caption, FieldGroup, Hint, KeyGrid } from './fields';
 import { ZONE_COLOURS } from './zone-colours';
 import { RulePanel } from './rule-panel';
-import { neutralRule } from '../part-rules';
+import { neutralRule, type PartRule } from '../part-rules';
 import { SeedField } from './seed-field';
 import { SEED_MAX } from '../image-pins';
 
@@ -189,7 +189,6 @@ type MaskSettingsProps = {
 
 /** The edge, strength, block and settings of the mask being edited. */
 function MaskSettings({ mask, index, count, update, shift, onDuplicate, onDone }: MaskSettingsProps) {
-  const { set } = useSettings();
   const short = 'min-w-0 flex-1';
   return (
     <div className="mt-3 rounded-md border bg-card/60 px-3 pt-2.5 pb-1">
@@ -261,20 +260,50 @@ function MaskSettings({ mask, index, count, update, shift, onDuplicate, onDone }
       />
       <Caption className="mt-4">Local settings</Caption>
       <Hint>Each setting follows the drawing until you change it here. Reset a setting to follow the drawing again.</Hint>
+      <LocalSettings
+        values={mask.values}
+        rules={mask.rules ?? []}
+        onValues={(values, sliding) => update({ ...mask, values }, sliding)}
+        onRules={(rules, fromSlider) => {
+          const { rules: _old, ...rest } = mask;
+          update(rules.length ? { ...rest, rules } : rest, fromSlider);
+        }}
+        rulesHint="Choose a component type to set its frequency, size or orientation within the mask. New rules start with the drawing’s values."
+      />
+    </div>
+  );
+}
+
+type LocalSettingsProps = {
+  values: Partial<Record<MaskKey, number>>;
+  rules: PartRule[];
+  onValues: (values: Partial<Record<MaskKey, number>>, sliding?: boolean) => void;
+  onRules: (rules: PartRule[], fromSlider?: boolean) => void;
+  rulesHint: string;
+};
+
+/**
+ * Settings over the drawing's for one part of it, a mask's or a deck's: each follows the
+ * drawing's until set here, grouped as the panel's own sections, then component rules.
+ */
+export function LocalSettings({ values, rules, onValues, onRules, rulesHint }: LocalSettingsProps) {
+  const { set } = useSettings();
+  return (
+    <>
       {GROUPS.map(({ caption, keys }) => {
-        const overrides = keys.filter((key) => mask.values[key] !== undefined).length;
+        const overrides = keys.filter((key) => values[key] !== undefined).length;
         return (
           <FieldGroup key={caption} title={caption} summary={overrides ? `${overrides} set` : undefined} defaultOpen={overrides > 0}>
             {keys.map((key) => {
-              const own = mask.values[key];
+              const own = values[key];
               const main = mainValue(set, key);
               const reset = () => {
-                const values = { ...mask.values };
-                delete values[key];
-                update({ ...mask, values });
+                const next = { ...values };
+                delete next[key];
+                onValues(next);
               };
               if (isSwitch(key)) {
-                return <Switch key={key} label={SWITCHES[key]} own={own} main={main >= 0.5} onReset={reset} onChange={(on) => update({ ...mask, values: { ...mask.values, [key]: Number(on) } })} />;
+                return <Switch key={key} label={SWITCHES[key]} own={own} main={main >= 0.5} onReset={reset} onChange={(on) => onValues({ ...values, [key]: Number(on) })} />;
               }
               const f = FIELDS[key];
               const value = own ?? main;
@@ -289,25 +318,18 @@ function MaskSettings({ mask, index, count, update, shift, onDuplicate, onDone }
                   display={showValue(key, value)}
                   inherited={own === undefined}
                   onReset={own === undefined ? undefined : reset}
-                  onChange={(v) => update({ ...mask, values: { ...mask.values, [key]: key === 'imageHighlight' && v > 1 ? NO_SPACE : v } }, true)}
+                  onChange={(v) => onValues({ ...values, [key]: key === 'imageHighlight' && v > 1 ? NO_SPACE : v }, true)}
                 />
               );
             })}
           </FieldGroup>
         );
       })}
-      <FieldGroup title="Component rules" summary={mask.rules?.length ? `${mask.rules.length} set` : undefined} defaultOpen={!!mask.rules?.length}>
-        <Hint>Choose a component type to set its frequency, size or orientation within the mask. New rules start with the drawing’s values.</Hint>
-        <RulePanel
-          rules={mask.rules ?? []}
-          onChange={(rules, fromSlider) => {
-            const { rules: _old, ...rest } = mask;
-            update(rules.length ? { ...rest, rules } : rest, fromSlider);
-          }}
-          start={(t) => ({ ...(set.partRules.find((r) => r.type === t) ?? neutralRule(t)) })}
-        />
+      <FieldGroup title="Component rules" summary={rules.length ? `${rules.length} set` : undefined} defaultOpen={rules.length > 0}>
+        <Hint>{rulesHint}</Hint>
+        <RulePanel rules={rules} onChange={onRules} start={(t) => ({ ...(set.partRules.find((r) => r.type === t) ?? neutralRule(t)) })} />
       </FieldGroup>
-    </div>
+    </>
   );
 }
 
@@ -388,7 +410,7 @@ function AreaSeed({ seed, onChange }: { seed?: number; onChange: (seed?: number)
 type DialProps = { label: string; value: number; min: number; max: number; step: number; display: string; inherited?: boolean; onReset?: () => void; onChange: (v: number) => void };
 
 /** A slider as the panel's own, with its readout in grey while it follows the drawing and a key to go back to it. */
-function Dial({ label, value, min, max, step, display, inherited = false, onReset, onChange }: DialProps) {
+export function Dial({ label, value, min, max, step, display, inherited = false, onReset, onChange }: DialProps) {
   const id = useId();
   return (
     <div className="mb-2.5">

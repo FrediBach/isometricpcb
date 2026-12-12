@@ -159,7 +159,7 @@ function Connectors() {
 export function CopperSection() {
   const { set, change } = useSettings();
   return (
-    <FoldingSection index={5} title="Traces & copper" summary={`${FORMAT.routing(set.routing)} routing`}>
+    <FoldingSection index={6} title="Traces & copper" summary={`${FORMAT.routing(set.routing)} routing`}>
       <NumberSetting name="routing" label="Routing amount" hint={circuitPreview() ? 'Above 400%, long pin-to-pin buses get space before local circuits are placed.' : 'Raise this to connect more pins. Above 400%, long connections get first choice of a route.'} />
       <FieldGroup title="Trace shape" summary={set.traceCorners === 'angled' ? 'Angled' : 'Curved'}>
         <div className="flex items-center justify-between"><Caption>Trace corners</Caption><FieldLock name="traceCorners" label="Trace corners" /></div>
@@ -200,7 +200,7 @@ type TitleProps = {
 export function LineworkSection(props: TitleProps) {
   const { set } = useSettings();
   return (
-    <FoldingSection index={9} title="Linework & light" summary={`${FORMAT.detail(set.detail)} detail`}>
+    <FoldingSection index={10} title="Linework & light" summary={`${FORMAT.detail(set.detail)} detail`}>
       <NumberSetting name="detail" label="Drawing detail" hint="Higher detail draws finer textures, closer hatching and smaller features." />
       <NumberSetting name="humanize" label="Hand-drawn lines" hint="Increase the wobble in strokes and vary where the pen starts and stops." />
       <Caption className="mt-4">Package details</Caption>

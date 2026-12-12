@@ -4,7 +4,7 @@
  * sides that have their backs to the sun shaded. Sizes follow `footprints.ts`.
  */
 import { axes, type Part } from './board';
-import { AIR_VARIABLE, airCoil, BEAD, CELLS, coreMemory, DEKATRON, DETECTOR, DIE_PITCH, DIP_SEAT, ferriteRod, footprint, KNOB_R, LED, NIXIES, RELAY, RES, to92Ring, VALVES, VFD, ZIF_SHIFT, zifHalf, type LocalPad } from './footprints';
+import { AIR_VARIABLE, airCoil, BEAD, CELLS, LINK_SOCKET, LINK_TIP, coreMemory, DEKATRON, DETECTOR, DIE_PITCH, DIP_SEAT, ferriteRod, footprint, KNOB_R, LED, NIXIES, RELAY, RES, to92Ring, VALVES, VFD, ZIF_SHIFT, zifHalf, type LocalPad } from './footprints';
 import { letter, measure } from './lettering';
 import { markingOf, type Marking } from './markings';
 import { LOD, shows, spaced } from './lod';
@@ -1218,6 +1218,83 @@ export function model(B: Build, p: Part): Solid {
       if (B.set.leads) out.casts.push({ ring: box(f, 0, 0, hl - 1, hw - 1), h: zt });
       break;
     }
+    case 'link': {
+      // A socket strip, its entries hidden under the plug's dark spacer, which meets the deck's
+      // underside; stacking headers (`s[3]` 1) show the plug's bare legs in the gap instead.
+      const [cols, rows, , variant = 0] = s;
+      const hl = (cols * 2.54) / 2 - 0.05, hw = (rows * 2.54) / 2 - 0.05;
+      const top = foot.h * k;
+      const shell = { pen: LINEWORK, layer: 'connectors' } as const;
+      if (variant === 1) {
+        const socket = Math.min(LINK_SOCKET * k, top);
+        prism(B, box(f, 0, 0, hl, hw), 0, socket, shell, out);
+        if (B.set.leads && top - socket > 0.05) {
+          const single = shows(B.cam, LOD.pin, 2.54);
+          for (const pad of foot.pads) {
+            if (single) prism(B, box(f, pad.a, pad.b, 0.32, 0.32), socket, top, { pen: LINEWORK, shade: false, layer: 'leads', cast: false }, out);
+            else out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, pad.a, pad.b, socket), ...P3(f, pad.a, pad.b, top)] });
+          }
+        }
+        break;
+      }
+      const spacer = Math.min(LINK_SPACER * k, top * 0.4);
+      prism(B, box(f, 0, 0, hl, hw), 0, top - spacer, shell, out);
+      if (spacer > 0.05) darkBlock(B, box(f, 0, 0, hl, hw), top - spacer, top, tone, out);
+      break;
+    }
+    case 'mezz': {
+      // Receptacle and plug together: one dark block from the board to the deck's underside.
+      darkBlock(B, box(f, 0, 0, foot.hl - 0.4, foot.hw - 0.3), 0, foot.h * k, tone, out, true);
+      break;
+    }
+    case 'castle': {
+      // Solder fillets from each pad, where it stands out past the deck, up to the half-hole in its edge.
+      if (!shows(B.cam, LOD.castellation, GRID)) break;
+      for (const pad of foot.pads)
+        for (const d of [-0.3, 0.3]) out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, pad.a + d, pad.b + pad.hb, 0), ...P3(f, pad.a + d * 0.7, GRID, CASTLE_FILLET)] });
+      break;
+    }
+    case 'castle-top': {
+      // A half-hole cut into the deck's edge at each pin, plated round.
+      if (!shows(B.cam, LOD.castellation, GRID)) break;
+      for (const pad of foot.pads) {
+        const pts: number[] = [];
+        for (let i = 0; i <= 8; i++) {
+          const a = Math.PI + (Math.PI * i) / 8;
+          pts.push(...P3(f, pad.a + Math.cos(a) * CASTLE_HOLE, GRID + Math.sin(a) * CASTLE_HOLE, 0));
+        }
+        out.lines.push({ pen: LINEWORK, layer: 'leads', pts });
+      }
+      break;
+    }
+    case 'card-socket': {
+      // A low socket under the card's end, its slot along it.
+      const top = foot.h * k;
+      const shell = { pen: LINEWORK, layer: 'connectors' } as const;
+      prism(B, box(f, 0, 0, foot.hl - 0.2, foot.hw - 0.4), 0, top, shell, out);
+      out.lines.push({ pen: LINEWORK, layer: 'connectors', pts: [...P3(f, -foot.hl + 1.6, 0, top), ...P3(f, foot.hl - 1.6, 0, top)] });
+      break;
+    }
+    case 'card-fingers':
+      // Gold fingers are pads, drawn with the copper.
+      break;
+    case 'link-top': {
+      // The link's pins standing out of the deck, each soldered in its pad; stacking headers'
+      // sockets (`s[3]` 1), ready for a deck above.
+      if (s[3] === 1) {
+        const [cols, rows] = s;
+        prism(B, box(f, 0, 0, (cols * 2.54) / 2 - 0.05, (rows * 2.54) / 2 - 0.05), 0, foot.h * k, { pen: LINEWORK, layer: 'connectors' }, out);
+        break;
+      }
+      const z = LINK_TIP * k;
+      const single = shows(B.cam, LOD.pin, 2.54);
+      if (!B.set.leads) break;
+      for (const pad of foot.pads) {
+        if (single) prism(B, box(f, pad.a, pad.b, 0.32, 0.32), 0, z, { pen: LINEWORK, shade: false, layer: 'leads', cast: false }, out);
+        else out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, pad.a, pad.b, 0), ...P3(f, pad.a, pad.b, z)] });
+      }
+      break;
+    }
     case 'ffc': {
       const shell = { pen: LINEWORK, layer: 'connectors' } as const;
       prism(B, box(f, 0.15, 0, 2.65, 5.45), 0, 1.7 * k, shell, out);
@@ -2374,3 +2451,56 @@ function canTop(B: Build, f: Frame, r: number, z: number, out: Solid, style: num
   }
 }
 
+
+/** Height of the plug's spacer on a deck's header link, mm. */
+const LINK_SPACER = 2.5;
+/** Castellations: the half-holes' radius and how high their fillets climb the deck's edge, mm. */
+const CASTLE_HOLE = 0.4, CASTLE_FILLET = 0.9;
+/** The parts' grid, mm: a castellated edge runs this far out from its part's middle. */
+const GRID = 1.27;
+
+/**
+ * A block of black plastic from `z0` to `z1`, its sides in view hatched as a dark top is (a
+ * header's spacer, a mezzanine connector); `lid` gives it a top of its own.
+ */
+function darkBlock(B: Build, ring: number[], z0: number, z1: number, tone: number, out: Solid, lid = false): void {
+  prism(B, ring, z0, z1, { pen: LINEWORK, layer: 'connectors', top: lid }, out);
+  if (!B.set.topHatch) return;
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    const [ax, ay, bx, by] = [ring[i * 2], ring[i * 2 + 1], ring[j * 2], ring[j * 2 + 1]];
+    if (facing(B, ax, ay, bx, by)) hatchFace(B, [ax, ay, z0, bx, by, z0, bx, by, z1, ax, ay, z1], TOP_ANGLE, B.cam.gap(TOP_MM * (1.6 - 0.7 * tone)), TOPS, out, 'tops');
+  }
+}
+
+/** Circumradius of a deck's hexagonal standoff, mm: an M3 standoff, 5.5 mm across flats. */
+export const STANDOFF_R = 3.2;
+/** A screw head on a deck's post: its radius and height, mm. */
+const SCREW_R = 2.75, SCREW_H = 1.7;
+
+/** A hexagonal standoff under a deck's post, standing `h` drawn mm from the board it stands on. */
+export function standoff(B: Build, x: number, y: number, h: number, out: Solid): void {
+  const hex: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    hex.push(x + Math.cos(a) * STANDOFF_R, y + Math.sin(a) * STANDOFF_R);
+  }
+  prism(B, hex, 0, h, { pen: LINEWORK, top: false }, out);
+}
+
+/**
+ * A pan-head screw on a deck's post: a round head, its drive a cross, a slot or a hexagon socket by
+ * its seed, turned its own way, when the head is big enough on paper (`LOD.screw`).
+ */
+export function screwHead(B: Build, x: number, y: number, seed: number, out: Solid): void {
+  const z = SCREW_H * B.set.heightScale;
+  cylinder(B, x, y, SCREW_R, 0, z, { pen: LINEWORK }, out);
+  if (!shows(B.cam, LOD.screw, SCREW_R * 2)) return;
+  const style = packageStyle(seed);
+  const turn = hash(seed, 1) * Math.PI;
+  const r = SCREW_R * 0.55;
+  const ray = (a: number) => [x - Math.cos(a) * r, y - Math.sin(a) * r, z, x + Math.cos(a) * r, y + Math.sin(a) * r, z];
+  if (style === 0) out.lines.push({ pen: LINEWORK, pts: ray(turn) }, { pen: LINEWORK, pts: ray(turn + Math.PI / 2) });
+  else if (style === 1) out.lines.push({ pen: LINEWORK, pts: ray(turn) });
+  else out.lines.push({ pen: LINEWORK, pts: at(circle(x, y, r * 0.7, 6), z), closed: true });
+}

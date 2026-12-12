@@ -30,6 +30,13 @@ export class Camera {
   readonly nib: number;
   readonly cx: number;
   readonly cy: number;
+  /**
+   * Depth added to everything this camera projects: 0 for the main board, and for a deck's camera
+   * (`deck()`) the depth of the deck's origin, so its frame and the main board's share one buffer.
+   */
+  readonly d0: number = 0;
+  /** Where this camera's frame lies in the main board's: its origin's x, y and height, mm. Zero but for a deck's camera. */
+  readonly origin: readonly [number, number, number] = [0, 0, 0];
   /** Drawing area on the sheet, [x0, y0, x1, y1] in mm. Over a set of sheets, the area from the first sheet's to the last one's, gaps included. */
   readonly rect: [number, number, number, number];
   /** The sheet in mm; over a set of sheets, the whole wall they make (`layout.wall`). */
@@ -83,6 +90,16 @@ export class Camera {
   }
 
   /**
+   * The same camera with the drawing moved `dy` sheet mm down the sheet: room above the board for
+   * a stack of decks, so the board and its tower stand in the middle of the drawing area.
+   */
+  lowered(dy: number): Camera {
+    const out = Object.create(Camera.prototype) as Camera;
+    Object.assign(out, this, { cy: this.cy + dy });
+    return out;
+  }
+
+  /**
    * A hatch or texture spacing on paper, mm, closed up or opened out by the detail setting and
    * opened out for a broad pen, so the tone stays the same whatever pen draws it.
    */
@@ -109,7 +126,28 @@ export class Camera {
   }
 
   depth(x: number, y: number, z: number): number {
-    return (x * this.sb + y * this.cb) * this.ca - z * this.sa;
+    return (x * this.sb + y * this.cb) * this.ca - z * this.sa + this.d0;
+  }
+
+  /**
+   * The camera for a deck: the same view of a frame whose origin stands at (ox, oy) on the main
+   * board and `z` over its top face, drawn mm. The view is orthographic, so this only moves the
+   * sheet's centre and adds to depth; `sx`, `sy`, `depth`, `ground`, `groundDepth`, `footprint`
+   * and `region` then work in the deck's own frame. Offsets add up: a deck camera's deck is
+   * placed in the main board's frame, not its parent's.
+   */
+  deck(ox: number, oy: number, z: number): Camera {
+    const [x0, y0, z0] = this.origin;
+    const x = ox - x0, y = oy - y0, h = z - z0;
+    const along = x * this.sb + y * this.cb;
+    const out = Object.create(Camera.prototype) as Camera;
+    Object.assign(out, this, {
+      cx: this.cx + (x * this.cb - y * this.sb) * this.s,
+      cy: this.cy - (along * this.sa + h * this.ca) * this.s,
+      d0: this.d0 + along * this.ca - h * this.sa,
+      origin: [ox, oy, z],
+    });
+    return out;
   }
 
   /** The point on the board's top face (z = 0) under a sheet position. */
@@ -127,7 +165,7 @@ export class Camera {
 
   /** Depth of the board's top face seen at sheet row sy. */
   groundDepth(sy: number): number {
-    return (-(sy - this.cy) / (this.s * this.sa)) * this.ca;
+    return (-(sy - this.cy) / (this.s * this.sa)) * this.ca + this.d0;
   }
 
   /** Board direction pointing up the sheet (away from the viewer). */

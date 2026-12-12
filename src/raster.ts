@@ -94,7 +94,11 @@ export class Paper {
   readonly seen: Test;
   private facePlanes: (readonly [number, number, number])[] = [];
 
-  constructor(readonly cam: Camera, maxPixels = 7e6) {
+  /** The camera everything is projected with now: the main board's, or a deck's while `use()` draws. */
+  cam: Camera;
+
+  constructor(cam: Camera, maxPixels = 7e6) {
+    this.cam = cam;
     [this.x0, this.y0, this.x1, this.y1] = cam.rect;
     const w = this.x1 - this.x0;
     const h = this.y1 - this.y0;
@@ -107,6 +111,20 @@ export class Paper {
     this.far = this.z;
     this.seen = (x, y, d) => d <= this.far[this.index(x, y)] + EPS;
     this.minRun = Math.max(MIN_RUN, cam.nib * 2);
+  }
+
+  /**
+   * Draw with another camera: a deck's (`cam.deck()`). Every deck camera has the same drawing area,
+   * so the grid, the masks and the depth buffer stay the same.
+   */
+  use<T>(cam: Camera, draw: () => T): T {
+    const was = this.cam;
+    this.cam = cam;
+    try {
+      return draw();
+    } finally {
+      this.cam = was;
+    }
   }
 
   mask(): Uint8Array {

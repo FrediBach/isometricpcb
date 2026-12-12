@@ -1,7 +1,8 @@
 import { SettingsHistory } from './app/settings-history';
 import { loadLocks, randomFields, randomize, saveLocks, type RandomField } from './app/randomize';
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import { Camera, viewMap } from './camera';
+import { viewMap } from './camera';
+import { mainCamera, type DeckSpec } from './stack';
 import { Workspace } from './components/workspace';
 import { defaultsAt, loadSettings, persist, selectPicture, slug } from './app/model';
 import { Renderer, scoreLook, type RenderResult, type RenderStatus } from './app/renderer';
@@ -11,6 +12,7 @@ import { useArtwork } from './app/use-artwork';
 import { AboutDialog } from './components/about-dialog';
 import { ArtworkSection, ImageSection, MasksSection, PensSection, PinsSection, ResetSettings, SheetSection, ToneSection } from './components/sections';
 import { BoardViewSection, ComponentsSection, CopperSection, LineworkSection } from './components/board-sections';
+import { StackSection } from './components/stack-panel';
 import type { BoardTypeValues } from './board-types';
 import { SettingsActions } from './components/settings-actions';
 import { SettingsGroup } from './components/fields';
@@ -39,17 +41,17 @@ const PlotDialog = lazy(() => import('./components/plot-dialog').then((m) => ({ 
  * drawing area when the board runs past it; and the image over the preview, where it lies.
  */
 function placement(set: Settings, picture: PictureState): { rect: [number, number, number, number]; overlay: Overlay | null; map: PictureMap | null; area: [number, number, number, number] } {
-  const cam = new Camera(set);
+  const { cam, rise } = mainCamera(set);
   const pic = picture.picture;
   const area = cam.rect;
   if (!pic) return { rect: area, overlay: null, map: null, area };
   // Where masks and pins land: the same map the worker lays the board out with.
-  const map = pictureMap(cam, set, pic, boardSize(cam, set, set.boardEdge ? boardAspect(pic) : undefined));
+  const map = pictureMap(cam, set, pic, boardSize(cam, set, set.boardEdge ? boardAspect(pic) : undefined, rise));
   if (!set.boardEdge) {
     const rect = cam.rect;
     return { rect, overlay: picture.url ? { url: picture.url, placed: fitImage(rect, pic.w, pic.h, set.imageFit, set.imageFocus), rect } : null, map, area };
   }
-  const [hw, hh] = boardSize(cam, set, boardAspect(pic));
+  const [hw, hh] = boardSize(cam, set, boardAspect(pic), rise);
   const rect: [number, number, number, number] = [-hw, -hh, hw, hh];
   if (!picture.url) return { rect, overlay: null, map, area };
   // The picture's corners on the board, as Fill or Fit put it, onto the sheet.
@@ -227,6 +229,12 @@ export function App() {
     schedule(0);
   }
 
+  /** Auto's decks copied to Custom, in one step, so one can be changed while the others stay. */
+  function makeEditable(decks: DeckSpec[]): void {
+    commit({ ...live.current, stacking: 'custom', decks });
+    schedule(0);
+  }
+
   function openPlot(): void {
     setPlotSeen(true);
     setPlotOpen(true);
@@ -278,7 +286,7 @@ export function App() {
 
   const { rect, overlay: imageOverlay, map, area } = placement(set, picture);
   // In views mode the image, plan and editors lie on the first sheet, as its view shows the board.
-  const firstView = set.panelMode === 'views' ? viewMap(new Camera(set), set.views[0]) : null;
+  const firstView = set.panelMode === 'views' ? viewMap(mainCamera(set).cam, set.views[0]) : null;
 
   const editing = useEditing(set, change, map, area, result?.pins);
 
@@ -326,6 +334,7 @@ export function App() {
       <SettingsGroup title="Board layout">
         <BoardViewSection />
         <ComponentsSection onSeed={setSeed} onBoardType={setBoardType} resets={resets} />
+        <StackSection stack={result?.stack} onEditable={makeEditable} />
         <CopperSection />
       </SettingsGroup>
       <SettingsGroup title="Local edits">

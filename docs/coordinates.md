@@ -30,6 +30,12 @@ cam.region(h)       // board-plane bounding box that can show, with parts of hei
 
 Ask `src/lod.ts` with a thing's size instead of comparing `cam.lod` with numbers ([lod.md](lod.md)). Use `cam.s` only to convert between board and sheet millimetres.
 
+## Decks
+
+A deck of a stack (`src/stack.ts`) is a `Board` in its own frame: centred on its own origin, its x and y along the main board's, its top face at z = 0. `Deck.x`, `Deck.y` place its middle in the main board's frame and `Deck.z` is its top face's height over the main board's, drawn mm (heights times `heightScale`). A deck standing on another is still placed in the main board's frame.
+
+`cam.deck(ox, oy, z)` is the camera for such a frame: it projects a point as `cam` projects it moved by (ox, oy, z). The view is orthographic, so it only moves the sheet's centre and adds `d0` to depth, and `sx`, `sy`, `depth`, `ground` and `region` work in the deck's frame. All the boards share one depth buffer. `paper.use(cam, draw)` draws with another camera for a while; `levels()` gives every board of a stack with its camera. With a stack, the main camera is `lowered()` by half the stack's height, so the board and its tower stand in the middle of the drawing area.
+
 ## Turning parts
 
 A part's `rot` turns it by quarter turns: `axes(rot)` gives the board vectors its own `a` and `b` become. Because parts only turn by quarter turns, their courtyards are axis-aligned rectangles on the board (`cx`, `cy` half extents), which is what the occupancy grid and the router rely on.
@@ -49,5 +55,6 @@ In `views` mode (`panelMode`) each sheet draws the same board on its own (`src/v
 ## Determinism
 
 - Placement draws from `sequence(set.seed × k + c)` streams and `hash(x, y, set.seed, SALT)`. Each decision gets its own salt; grep before reusing one.
+- A deck lays itself out with its own seed, or one drawn from the drawing's with `DECK_SEED_SALT`; Auto's choices use `DECK_SALT` and `LINK_SALT`, and posts `POST_SALT`.
 - Never use `Math.random()` in drawing code. The UI may (Shuffle picks a new seed).
 - The layout is a function of the picture and the `LAYOUT` settings only. Pens and the layers never move a part; Detail, pen width, the pour switch and the pour's shape retune the ground pour, since tuning measures the drawing they change, but place and route nothing differently.

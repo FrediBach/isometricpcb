@@ -29,6 +29,19 @@ For another construction with the **same footprint**, build it in `model()` usin
    Name it in `SETTING_LABELS` (`src/app/setting-changes.ts`) as the panel does, for the list of what differs from a snapshot; TypeScript asks for it.
 5. If masks should change it locally, add it to `MASK_KEYS` (and `MASK_SWITCHES` for a switch) and to the key group of the step that reads it in `src/image-masks.ts`, give it a field in `components/mask-panel.tsx`, and read it through the mask field where it is used.
 
+## A new deck function
+
+1. Add it to `DECK_ROLES` and `ROLES` in `src/stack.ts`. Give it a label and short name, settings over the drawing's, the component types it carries, its usual link and gap, its size range (a share of its parent and a length in mm), its proportions, where it likes to stand, the types and blocks it takes from below, whether it may carry another deck, the zones it suits and its weight in Auto.
+2. Its anchors, the parts it is built round, in `anchors()`.
+3. Run `test/unit/stack.test.ts`. Its function tests go over every entry in `ROLES`. Look at a drawing with it on, and add it to a board type in `src/board-types.ts` if it suits one.
+
+## A new link
+
+1. Add it to `LINK_KINDS` and `LINK_GAP` in `src/stack.ts`, its gap's limits in `gapOf()`, and its name to `LINK_NAMES` in `components/stack-panel.tsx`.
+2. Its two halves as kinds of part: a footprint in `src/footprints.ts` and a model in `src/models.ts`, gated by a rule from `src/lod.ts`. List them in `LINK_PART_KINDS`, and in `THROUGH_HOLE` (`src/route.ts`) if they are drilled.
+3. Where its halves and posts go on both boards, in `joinery()`. Both halves must meet at the same place.
+4. If a half reaches past the deck's edge, allow it in `test/support/board-rules.ts`.
+
 ## A new zone
 
 1. Add it to `ZONES` and `ZONE_INFO` in `src/board.ts` (zones are indexed, so mind every `zone === n` and `zone >= LOGIC`), a colour in `ZONE_COLOURS` (`src/components/plan-layer.tsx`) and `lab/lab.ts`.

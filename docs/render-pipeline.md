@@ -13,6 +13,16 @@
 9. **Humanize**, keyed on board positions so a wobble stays with its stroke.
 10. **Margin**: the frame and margin notes, or over a set of sheets, trimming to each sheet and a frame and notes for each.
 
+## Stacks
+
+With decks (`Board.decks`), `render()` keeps this order over every board of the stack (`levels()`), each drawn with its own camera through `paper.use()`:
+
+- The solids of every board go into one list, each remembering its board: the main board's slab (sides only), each deck's slab with its top face, so it hides what stands under and behind it, every board's parts, and each deck's posts and screw heads. Every face then goes into the one depth buffer and `finishDepth()` runs once.
+- Shadows, then each board's surface, lowest first, with the board, inner and clearance masks cleared and filled again for it. Each deck casts its outline from its parent's face up to its own top, so the ground under it is shaded as well as its cast shadow.
+- The lines of every solid, each with its camera. After preserved space is trimmed, every board's edge and holes are drawn, so each stands whole. Counts add up over the boards.
+
+A deck's parts' shadows stop at its edge, and a tall part on the parent casts no shadow on a deck above.
+
 ## Solids
 
 `src/solid.ts` is the kit every model is built from:

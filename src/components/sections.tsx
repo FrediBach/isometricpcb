@@ -146,7 +146,7 @@ export function ArtworkSection({ artwork, picture, rect, onFile, onRemove }: Art
     if (file) onFile(file);
   }
   return (
-    <FoldingSection index={8} title="Board artwork" summary={set.art ? set.artName || 'Artwork' : 'Add an SVG'}>
+    <FoldingSection index={9} title="Board artwork" summary={set.art ? set.artName || 'Artwork' : 'Add an SVG'}>
       <Hint className="mt-0">Place an SVG logo or drawing on the copper or silkscreen. Parts and traces leave room around it.</Hint>
       <input
         ref={input}
@@ -201,7 +201,7 @@ export function MasksSection({ map, selected, onSelect }: MasksSectionProps) {
   const masks = set.imageMasks;
   const shown = masks.filter((m) => !m.off).length;
   return (
-    <FoldingSection index={6} title="Image masks" summary={masks.length ? `${shown} of ${masks.length} enabled` : 'Adjust an area'}>
+    <FoldingSection index={7} title="Image masks" summary={masks.length ? `${shown} of ${masks.length} enabled` : 'Adjust an area'}>
       <MaskPanel map={map} selected={selected} onSelect={onSelect} />
     </FoldingSection>
   );
@@ -220,7 +220,7 @@ export function PinsSection({ selected, onSelect, onAdd, outcomes }: PinsSection
   const pins = set.imagePins;
   const missed = pins.filter((p) => !p.off && outcomes?.[p.id] === false).length;
   return (
-    <FoldingSection index={7} title="Placement pins" summary={pins.length ? `${pins.length} ${pins.length === 1 ? 'pin' : 'pins'}${missed ? `${SEP}${missed} no room` : ''}` : 'Place parts or blocks'}>
+    <FoldingSection index={8} title="Placement pins" summary={pins.length ? `${pins.length} ${pins.length === 1 ? 'pin' : 'pins'}${missed ? `${SEP}${missed} no room` : ''}` : 'Place parts or blocks'}>
       <PinPanel selected={selected} onSelect={onSelect} onAdd={onAdd} outcomes={outcomes} edge={set.boardEdge} />
     </FoldingSection>
   );
@@ -248,7 +248,7 @@ export function SheetSection() {
   const views = set.panelMode === 'views';
   const several = views ? set.views.length > 1 : set.panelCols * set.panelRows > 1;
   return (
-    <FoldingSection index={10} title="Sheet layout" summary={[sheetsSummary(set), set.landscape ? 'landscape' : 'portrait'].join(SEP)}>
+    <FoldingSection index={11} title="Sheet layout" summary={[sheetsSummary(set), set.landscape ? 'landscape' : 'portrait'].join(SEP)}>
       <Caption>Paper size and orientation</Caption>
       <div className="mb-3 flex gap-2">
         <Select value={set.sheet} onValueChange={(v) => change('sheet', v as SheetId)}>
@@ -422,7 +422,7 @@ export function PensSection({ onPalette, onPen, onPenCommit }: PensSectionProps)
 
   return (
     <FoldingSection
-      index={11}
+      index={12}
       title="Pens"
       summary={
         <span className="inline-flex items-center gap-2">

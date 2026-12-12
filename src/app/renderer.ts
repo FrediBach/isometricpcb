@@ -8,6 +8,7 @@ import type { Counts } from '../render';
 import { layout, type Layout } from '../panels';
 import type { Settings } from '../settings';
 import type { PinOutcomes } from '../image-pins';
+import type { Board } from '../board';
 import type { Features, Job, PlanView, Reply } from '../worker';
 import { STAGE_LABEL, type StageProgress } from './stages';
 import type { StoredArt } from './art-store';
@@ -53,6 +54,8 @@ export type RenderResult = {
   likeness?: DrawingLikeness;
   /** What became of each pin. */
   pins?: PinOutcomes;
+  /** What became of each deck asked for, and its spec as it stands, for Make editable. */
+  stack?: Board['stack'];
   /** The picture with its masks' tints, when any tints it, as a PNG. */
   tinted?: Blob;
 };
@@ -114,7 +117,7 @@ export class Renderer {
         this.onStatus({ text: '', state: 'idle' });
         // Pens may have changed while this drawing was on the worker; colour costs no redraw.
         const likeness = r.likeness && { ...r.likeness, look: scoreLook(drawn) };
-        this.onResult(recolor({ svg: r.svg, sheet: layout(drawn).wall, layout: layout(drawn), stats: r.stats, counts: r.counts, features: r.features, size: r.size, projection: r.projection, title: r.title, titleVisible: r.titleVisible, titleMode: drawn.titleMode, plan: r.plan, ms: r.ms, drawn, mono: drawn.mono, speed: drawn.speed, likeness, pins: r.pins, tinted: r.tinted }, { ...set, mono: drawn.mono }));
+        this.onResult(recolor({ svg: r.svg, sheet: layout(drawn).wall, layout: layout(drawn), stats: r.stats, counts: r.counts, features: r.features, size: r.size, projection: r.projection, title: r.title, titleVisible: r.titleVisible, titleMode: drawn.titleMode, plan: r.plan, ms: r.ms, drawn, mono: drawn.mono, speed: drawn.speed, likeness, pins: r.pins, stack: r.stack, tinted: r.tinted }, { ...set, mono: drawn.mono }));
       }
       this.dispatch();
     };

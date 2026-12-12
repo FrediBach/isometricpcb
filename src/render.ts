@@ -13,7 +13,7 @@ import { letter } from './lettering';
 import { LOD, shows } from './lod';
 import { frame, marginalia } from './marginalia';
 import { packageStyle } from './package-style';
-import { model } from './models';
+import { model, screwHead, standoff } from './models';
 import { panelOrigin, trimToPanels } from './panels';
 import { Paper, type Test } from './raster';
 import { ringArea, pointInRing, strokeRings } from './geo';
@@ -23,6 +23,10 @@ import { circle, newSolid, prism, segments, type Build, type Solid } from './sol
 import { PART_KEYS } from './image-masks';
 import { BAND_DENSITY, bandAt, pourAngles, pourClearance, pourPlanes, traceOutlines } from './pour';
 import type { BoardArt } from './art';
+import type { Camera } from './camera';
+import type { MaskField } from './image-masks';
+import { hash } from './rng';
+import { levels, POST_SALT, type Deck, type Level } from './stack';
 
 export type Counts = { parts: number; pads: number; traces: number; vias: number };
 export type Drawing = { pens: number[][][]; counts: Counts; title?: TitleBlock; titleVisible: boolean };
@@ -43,17 +47,25 @@ export type OnStage = (p: StageProgress) => void;
 
 type Masks = { board: Uint8Array; inner: Uint8Array; copper: Uint8Array; clear: Uint8Array; shadow: Uint8Array; foot: Uint8Array };
 
+/** A board of the stack as one drawing sees it: its camera, settings and masks, and its copper as rings. */
+type Drawn = Level & {
+  B: Build;
+  /** The settings masks vary over this board (the main board's only, for now). */
+  local?: MaskField;
+  holeRings: number[][];
+  padRings: number[][];
+  viaRings: number[][];
+  traceRings: number[][][];
+  drops: { ring: number[]; width: number }[];
+  /** Its copper mask, kept for its holes' rings, drawn last. */
+  copper: Uint8Array;
+  art?: ArtMask;
+};
+
 /** `tally`, when given, collects every stroke by the feature that drew it (see `Paper.tally`). */
 export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<string, number[][]> | null = null): Drawing {
   const { set, cam, target, board } = scene;
-  // Settings masks vary: over the board, and over the sheet for what is read off the picture.
-  const local = scene.masks?.board;
   const sheetMasks = scene.masks?.sheet;
-  const silkMask = local?.varies('silkscreen') ? local : undefined;
-  const pourMask = local?.varies('pour') ? local : undefined;
-  /** Whether a switch is on at a board position, as the masks have it there. */
-  const silkAt = (x: number, y: number) => silkMask?.on('silkscreen', x, y) ?? set.silkscreen;
-  const anywhere = (key: 'pour' | 'silkscreen') => (local?.varies(key) ? local.peak(key) >= 0.5 : set[key]);
   const paper = cam.panels.length === 1 ? new Paper(cam) : new Paper(cam, Math.min(PAPER_PIXELS * cam.panels.length, PAPER_PIXELS_MAX));
   paper.tally = tally;
   const hatchField = sheetMasks?.field('imageHatching');
@@ -68,211 +80,270 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
     paper.layer = layer;
     try { draw(); } finally { paper.penOverride = undefined; paper.layer = ''; }
   };
-
-  // Masks: the board, its copper, the clearance round the copper, the pour and the parts' footprints.
-  onStage({ stage: 'board' });
-  paper.fillMask(M.board, [board.outline]);
-  // Silkscreen keeps a little in from the edge, as fabs require.
-  paper.fillMask(M.inner, [boardOutline(board.hw - SILK_EDGE, board.hh - SILK_EDGE, Math.max(0.01, board.r - SILK_EDGE))]);
-  const holeRings = board.holes.map((h) => circle(h.x, h.y, h.r, segments(B, h.r)));
-  for (const r of holeRings) paper.fillMask(M.board, [r], 0);
-  const padRings = board.pads.map(p => {
-    if (!p.round) return box(p.x, p.y, p.hx, p.hy);
-    const r = Math.max(p.hx, p.hy);
-    const part = board.parts[p.part];
-    if (part.kind === 'tp' && shows(cam, LOD.pad, Math.SQRT2 * r * cam.sa)) {
-      // Exposed probe lands come round, square or diamond-shaped inside the reserved copper.
-      const style = packageStyle(part.seed);
-      if (style === 1) return box(p.x, p.y, r * Math.SQRT1_2, r * Math.SQRT1_2);
-      if (style === 2) return circle(p.x, p.y, r, 4);
-    }
-    return circle(p.x, p.y, r, segments(B, r));
-  });
-  for (const r of padRings) paper.fillMask(M.copper, [r]);
-  const viaRings = board.vias.map((v) => circle(v.x, v.y, v.d / 2, Math.max(8, segments(B, v.d / 2))));
-  for (const r of viaRings) paper.fillMask(M.copper, [r]);
   const wide = (w: number) => shows(cam, LOD.trace, w);
-  const traceRings = board.traces.map((t) => strokeRings(t.pts, t.width / 2));
-  board.traces.forEach((t, i) => { if (wide(t.width)) for (const r of traceRings[i]) paper.fillMask(M.copper, [r]); });
-  // Teardrops show only where their trace is drawn as two edges.
-  const drops = set.teardrops ? teardrops(board).filter((d) => wide(d.width)) : [];
-  for (const d of drops) paper.fillMask(M.copper, [d.ring]);
-  for (const h of board.holes) paper.fillMask(M.copper, [circle(h.x, h.y, h.ring, segments(B, h.ring))]);
-  for (const r of padRings) paper.fillMask(M.clear, [grow(r, CLEARANCE)]);
-  for (const v of board.vias) paper.fillMask(M.clear, [circle(v.x, v.y, v.d / 2 + CLEARANCE, 10)]);
-  for (const h of board.holes) paper.fillMask(M.clear, [circle(h.x, h.y, h.ring + CLEARANCE, segments(B, h.ring))]);
-  for (const t of board.traces) for (const r of strokeRings(t.pts, t.width / 2 + CLEARANCE)) paper.fillMask(M.clear, [r]);
-  for (const d of drops) for (const r of [d.ring, ...strokeRings([...d.ring, d.ring[0], d.ring[1]], CLEARANCE)]) paper.fillMask(M.clear, [r]);
-  for (const [x, y] of board.fiducials) paper.fillMask(M.clear, [circle(x, y, 1.5, 16)]);
-  const plan = board.plan;
-  // Board art: its own mask, painted in order so light shapes cut dark ones away; clear of the pour.
-  const art = board.art && artMask(paper, board.art, wide);
-  if (board.art) for (const r of artClearance(board.art)) paper.fillMask(M.clear, [r]);
 
+  // Every board of the stack, lowest first, each with its camera and its copper as rings.
+  onStage({ stage: 'board' });
+  const stack: Drawn[] = levels(board, cam, set).map((L, li) => {
+    const LB: Build = li === 0 ? B : { ...B, cam: L.cam, set: L.set };
+    const b = L.board;
+    const padRings = b.pads.map(p => {
+      if (!p.round) return box(p.x, p.y, p.hx, p.hy);
+      const r = Math.max(p.hx, p.hy);
+      const part = b.parts[p.part];
+      if (part.kind === 'tp' && shows(cam, LOD.pad, Math.SQRT2 * r * cam.sa)) {
+        // Exposed probe lands come round, square or diamond-shaped inside the reserved copper.
+        const style = packageStyle(part.seed);
+        if (style === 1) return box(p.x, p.y, r * Math.SQRT1_2, r * Math.SQRT1_2);
+        if (style === 2) return circle(p.x, p.y, r, 4);
+      }
+      return circle(p.x, p.y, r, segments(LB, r));
+    });
+    return {
+      ...L,
+      B: LB,
+      local: li === 0 ? scene.masks?.board : undefined,
+      holeRings: b.holes.map((h) => circle(h.x, h.y, h.r, segments(LB, h.r))),
+      padRings,
+      viaRings: b.vias.map((v) => circle(v.x, v.y, v.d / 2, Math.max(8, segments(LB, v.d / 2)))),
+      traceRings: b.traces.map((t) => strokeRings(t.pts, t.width / 2)),
+      // Teardrops show only where their trace is drawn as two edges.
+      drops: L.set.teardrops ? teardrops(b).filter((d) => wide(d.width)) : [],
+      copper: li === 0 ? M.copper : paper.mask(),
+    };
+  });
+  const cams = stack.map((D) => D.cam);
 
-  // Solids: the board's edge and the parts that can show in the drawing area.
+  /** Fill a board's masks: the board (less its holes), its copper, the clearance round the copper and its art. */
+  const fillMasks = (D: Drawn) => {
+    const b = D.board;
+    paper.fillMask(M.board, [b.outline]);
+    // Silkscreen keeps a little in from the edge, as fabs require.
+    paper.fillMask(M.inner, [b.inner ?? boardOutline(b.hw - SILK_EDGE, b.hh - SILK_EDGE, Math.max(0.01, b.r - SILK_EDGE))]);
+    for (const r of D.holeRings) paper.fillMask(M.board, [r], 0);
+    for (const r of D.padRings) paper.fillMask(D.copper, [r]);
+    for (const r of D.viaRings) paper.fillMask(D.copper, [r]);
+    b.traces.forEach((t, i) => { if (wide(t.width)) for (const r of D.traceRings[i]) paper.fillMask(D.copper, [r]); });
+    for (const d of D.drops) paper.fillMask(D.copper, [d.ring]);
+    for (const h of b.holes) paper.fillMask(D.copper, [circle(h.x, h.y, h.ring, segments(D.B, h.ring))]);
+    for (const r of D.padRings) paper.fillMask(M.clear, [grow(r, CLEARANCE)]);
+    for (const v of b.vias) paper.fillMask(M.clear, [circle(v.x, v.y, v.d / 2 + CLEARANCE, 10)]);
+    for (const h of b.holes) paper.fillMask(M.clear, [circle(h.x, h.y, h.ring + CLEARANCE, segments(D.B, h.ring))]);
+    for (const t of b.traces) for (const r of strokeRings(t.pts, t.width / 2 + CLEARANCE)) paper.fillMask(M.clear, [r]);
+    for (const d of D.drops) for (const r of [d.ring, ...strokeRings([...d.ring, d.ring[0], d.ring[1]], CLEARANCE)]) paper.fillMask(M.clear, [r]);
+    for (const [x, y] of b.fiducials) paper.fillMask(M.clear, [circle(x, y, 1.5, 16)]);
+    // Board art: its own mask, painted in order so light shapes cut dark ones away; clear of the pour.
+    D.art = b.art && artMask(paper, b.art, wide);
+    if (b.art) for (const r of artClearance(b.art)) paper.fillMask(M.clear, [r]);
+  };
+
+  // Solids: each board's edge and the parts that can show in the drawing area, each remembering its board.
   onStage({ stage: 'parts' });
   const solids: Solid[] = [];
-  if (board.edge) {
-    const slab = newSolid('board');
-    prism(B, board.outline, -board.thickness, 0, { pen: LINEWORK, top: true, cast: false, layer: 'board' }, slab);
-    // The top face is the surface everything else is drawn on; only the edge hides things.
-    slab.faces = slab.faces.filter((f) => f[0].some((v, i) => i % 3 === 2 && v < -0.01));
-    solids.push(slab);
-  }
+  const owner: number[] = [];
+  const total = stack.reduce((n, D) => n + D.board.parts.length, 0);
+  let done = 0;
   const [rx0, ry0, rx1, ry1] = cam.rect;
-  board.parts.forEach((p, i) => {
-    onStage({ stage: 'parts', done: i, total: board.parts.length });
-    // Each part is drawn with the settings where it stands.
-    const own = local ? local.settingsAt(p.x, p.y, PART_KEYS) : set;
-    const H = p.h * own.heightScale + 25;
-    const sx0 = Math.min(cam.sx(p.x - p.cx, p.y - p.cy), cam.sx(p.x + p.cx, p.y - p.cy), cam.sx(p.x - p.cx, p.y + p.cy), cam.sx(p.x + p.cx, p.y + p.cy));
-    const sx1 = Math.max(cam.sx(p.x - p.cx, p.y - p.cy), cam.sx(p.x + p.cx, p.y - p.cy), cam.sx(p.x - p.cx, p.y + p.cy), cam.sx(p.x + p.cx, p.y + p.cy));
-    const sy = cam.sy(p.x, p.y, 0);
-    const reach = (Math.max(p.cx, p.cy) * cam.s) * 1.5;
-    if (sx1 < rx0 || sx0 > rx1 || sy + reach < ry0 || sy - reach - H * cam.ca * cam.s > ry1) return;
-    if (!shows(cam, LOD.part, Math.max(p.cx, p.cy) * 2)) return;
-    paper.fillMask(M.foot, [box(p.x, p.y, p.cx, p.cy)]);
-    solids.push(model(own === set ? B : { ...B, set: own }, p));
-    counts.parts++;
-  });
-  counts.pads = board.pads.length;
-  counts.traces = board.traces.length;
-  counts.vias = board.vias.length;
+  stack.forEach((D, li) => paper.use(D.cam, () => {
+    const b = D.board, c = D.cam, local = D.local;
+    const add = (s: Solid) => {
+      solids.push(s);
+      owner.push(li);
+    };
+    if (b.edge) {
+      const slab = newSolid('board');
+      prism(D.B, b.outline, -b.thickness, 0, { pen: LINEWORK, top: true, cast: false, layer: 'board' }, slab);
+      // The main board's top face is the surface everything else is drawn on; only its edge hides
+      // things. A deck's top face hides what stands under and behind it.
+      if (li === 0) slab.faces = slab.faces.filter((f) => f[0].some((v, i) => i % 3 === 2 && v < -0.01));
+      add(slab);
+    }
+    // What joins each deck standing on this board to it: its standoffs, and the shadow it casts.
+    for (const up of stack) if (up.deck && up.deck.on + 1 === li) add(underDeck(D.B, up.deck, D.cam));
+    // A screw head on this deck over each of its posts.
+    if (D.deck?.posts.length) add(screws(D.B, D.deck));
+    b.parts.forEach((p) => {
+      onStage({ stage: 'parts', done: done++, total });
+      // Each part is drawn with the settings where it stands; a deck's link with its board's own, so it meets the deck.
+      const own = local && p.kind !== 'link' ? local.settingsAt(p.x, p.y, PART_KEYS) : D.set;
+      const H = p.h * own.heightScale + 25;
+      const sx0 = Math.min(c.sx(p.x - p.cx, p.y - p.cy), c.sx(p.x + p.cx, p.y - p.cy), c.sx(p.x - p.cx, p.y + p.cy), c.sx(p.x + p.cx, p.y + p.cy));
+      const sx1 = Math.max(c.sx(p.x - p.cx, p.y - p.cy), c.sx(p.x + p.cx, p.y - p.cy), c.sx(p.x - p.cx, p.y + p.cy), c.sx(p.x + p.cx, p.y + p.cy));
+      const sy = c.sy(p.x, p.y, 0);
+      const reach = (Math.max(p.cx, p.cy) * c.s) * 1.5;
+      if (sx1 < rx0 || sx0 > rx1 || sy + reach < ry0 || sy - reach - H * c.ca * c.s > ry1) return;
+      if (!shows(c, LOD.part, Math.max(p.cx, p.cy) * 2)) return;
+      paper.fillMask(M.foot, [box(p.x, p.y, p.cx, p.cy)]);
+      add(model(own === D.set ? D.B : { ...D.B, set: own }, p));
+      counts.parts++;
+    });
+    counts.pads += b.pads.length;
+    counts.traces += b.traces.length;
+    counts.vias += b.vias.length;
+  }));
 
   // Depth
   onStage({ stage: 'light' });
   const faceNo = new Map<number[][], number>();
-  for (const s of solids) for (const f of s.faces) {
-    const n = faceNo.size;
-    faceNo.set(f, n);
-    paper.fillFace(f, -1, n);
-  }
+  solids.forEach((s, i) => paper.use(cams[owner[i]], () => {
+    for (const f of s.faces) {
+      const n = faceNo.size;
+      faceNo.set(f, n);
+      paper.fillFace(f, -1, n);
+    }
+  }));
   paper.finishDepth();
 
-  // Shadows on the board
-  if (set.shadows) {
-    const len = 1 / Math.tan((Math.max(5, set.sunHeight) * Math.PI) / 180);
-    const ox = -B.sun[0] * len, oy = -B.sun[1] * len;
-    for (const s of solids) {
-      for (const c of s.casts) {
-        const r = c.ring;
-        const dx = ox * c.h, dy = oy * c.h;
-        const moved = r.map((v, i) => v + (i % 2 ? dy : dx));
-        paper.fillMask(M.shadow, [r]);
-        paper.fillMask(M.shadow, [moved]);
-        const n = r.length / 2;
-        const sgn = ringArea(r) >= 0 ? 1 : -1;
-        for (let i = 0; i < n; i++) {
-          const j = (i + 1) % n;
-          if (((r[j * 2 + 1] - r[i * 2 + 1]) * dx - (r[j * 2] - r[i * 2]) * dy) * sgn <= 0) continue;
-          paper.fillMask(M.shadow, [[r[i * 2], r[i * 2 + 1], r[j * 2], r[j * 2 + 1], moved[j * 2], moved[j * 2 + 1], moved[i * 2], moved[i * 2 + 1]]]);
-        }
-      }
-      for (const f of s.shade ?? []) paper.fillMask(M.shadow, f.map((r) => {
-        const out: number[] = [];
-        for (let i = 0; i < r.length; i += 3) out.push(r[i] + ox * r[i + 2], r[i + 1] + oy * r[i + 2]);
-        return out;
-      }));
-    }
-  }
-
-  // Lines on the board's surface
-  onStage({ stage: 'lines', note: 'Copper and silkscreen' });
-  const onBoard = (x: number, y: number) => paper.on(M.board, x, y);
-  if (set.shadows) withPen('shadows', () => castShadows(paper, M, hatching));
-  if (anywhere('pour')) withPen('pour', () => {
-    // The pour's own keep-out: the copper's clearance with round corners, opened out where it would close up on paper.
-    const keep = pourKeepOut(B, board, padRings, drops, pourClearance(cam, CLEARANCE));
-    const spacing = cam.gap(POUR_MM);
-    const on = pourMask ? (x: number, y: number) => pourMask.on('pour', x, y) : undefined;
-    // Cuts halve a plane, so the largest leaves room for two of the smallest.
-    const style = { form: set.pourForm, round: set.pourRound, least: set.pourLeast, most: set.pourMost >= POUR_UNLIMITED ? Infinity : Math.max(set.pourMost, 2 * set.pourLeast) };
-    const planes = pourPlanes(paper, plan, M.inner, keep, spacing, pourClearance(cam, CLEARANCE), style, target, on);
-    const band = (x: number, y: number) => bandAt(planes, x, y);
-    const [along, across] = pourAngles(cam);
-    // Even hatching across each plane, none under shadows; the darkest band crossed.
-    paper.hatchGround(COPPER, along, spacing, (x, y) => band(x, y) > 0 && !paper.on(M.shadow, x, y), { at: (x, y) => BAND_DENSITY[band(x, y)], minGap: Infinity });
-    paper.hatchGround(COPPER, across, spacing, (x, y) => band(x, y) === 3 && !paper.on(M.shadow, x, y));
-    paper.facet('edge', () => {
-      for (const l of traceOutlines(planes, planes.level)) paper.ground2(COPPER, l, paper.seen);
-    });
-  });
-  withPen('traces', () => {
-    const draw = (t: Trace, i: number) => {
-      if (wide(t.width)) outline(paper, COPPER, traceRings[i], M.copper, onBoard);
-      else {
-        const test: Test = (x, y, d) => !paper.on(M.copper, x, y) && onBoard(x, y) && paper.seen(x, y, d);
-        paper.line3(COPPER, flat(t.pts), test);
-      }
-    };
-    // Copper along image strips is filed apart for the draw lab; the strokes are the same.
-    board.traces.forEach((t, i) => (t.strip ? paper.facet('strip', () => draw(t, i)) : draw(t, i)));
-    outline(paper, COPPER, drops.map((d) => d.ring), M.copper, onBoard);
-  });
-  withPen('pads', () => {
-    outline(paper, COPPER, padRings, M.copper, onBoard);
-    outline(paper, COPPER, viaRings, M.copper, onBoard);
-    board.vias.forEach((v) => {
-      if (shows(cam, LOD.viaHole, v.drill)) paper.line3(COPPER, flat(circle(v.x, v.y, v.drill / 2, 10)), paper.seen, true);
-    });
-    for (const [x, y] of board.fiducials) {
-      if (!shows(cam, LOD.fiducial, 1)) continue;
-      paper.line3(COPPER, flat(circle(x, y, 0.5, 12)), paper.seen, true);
-      paper.line3(COPPER, flat(circle(x, y, 1.5, 24)), paper.seen, true);
-    }
-  });
-  if (board.art && art) withPen('artwork', () => drawArt(paper, board.art!, art, onBoard, M.inner));
-  if (anywhere('silkscreen')) withPen('silkscreen', () => {
-    const test: Test = (x, y, d) => !paper.on(M.clear, x, y) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
-    for (const l of board.silk) {
-      if (!silkAt(l[0], l[1])) continue;
-      const big = Math.max(...l.filter((_, i) => i % 2 === 0)) - Math.min(...l.filter((_, i) => i % 2 === 0)) + Math.max(...l.filter((_, i) => i % 2 === 1)) - Math.min(...l.filter((_, i) => i % 2 === 1));
-      if (!shows(cam, LOD.outline, big / 2)) continue;
-      paper.line3(SILK, flat(l), test);
-    }
-  });
   const cutoffs = sheetMasks?.field('imageHighlight');
   const space = cutoffs || set.imagePreserveSpace ? new ImageSpace(target, cutoffs ?? set.imageHighlight, set.penWidth) : undefined;
   // Whether the board letters its own name, so the margin notes needn't repeat it.
   let titled = false;
   let title: TitleBlock | undefined;
-  if (anywhere('silkscreen')) withPen('designators', () => {
-    const test: Test = (x, y, d) => !paper.on(M.copper, x, y) && !(art && paper.on(art.mask, x, y)) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
-    const clear = (l: number, t: number, r: number, b: number) => {
-      if (space && !space.keepsBox(l, t, r, b)) return false;
-      if (silkMask && !silkMask.on('silkscreen', ...cam.ground((l + r) / 2, (t + b) / 2))) return false;
-      // Every pixel under this patch must be clear of copper and visible past the parts in front.
-      const first = paper.index(l, t), last = paper.index(r, b);
-      const width = last % paper.W - first % paper.W;
-      for (let row = first; row <= last; row += paper.W) {
-        const sy = paper.y0 + (Math.floor(row / paper.W) + 0.5) / paper.ppm;
-        const depth = cam.groundDepth(sy);
-        for (let p = row; p <= row + width; p++)
-          if (M.clear[p] || paper.z[p] < depth) return false;
-      }
-      return true;
-    };
-    const manual = set.titleMode === 'manual' ? {
-      cx: (2 * set.titleX - 1) * board.hw, cy: (1 - 2 * set.titleY) * board.hh, h: set.titleHeight,
-    } : undefined;
-    if (board.titleArea && set.titleMode !== 'hidden') title = boardTitle(board.titleArea, cam, clear, manual) ?? undefined;
-    let letters = board.text;
-    if (title && (!manual || (title.lines.every(t => silkAt(t.x, t.y)) && titleFits(title, board, cam, clear))))
-      letters = [...letters, ...title.lines];
-    paper.fine(() => {
-      for (const t of letters) {
-        if (!silkAt(t.x, t.y)) continue;
-        if (!shows(cam, LOD.designator, t.h)) continue;
-        if (t.title) titled = true;
-        for (const l of lettered(B, t)) paper.line3(SILK, l, test);
+
+  // Each board's surface, lowest first, with its own camera and masks.
+  onStage({ stage: 'lines', note: 'Copper and silkscreen' });
+  stack.forEach((D, li) => paper.use(D.cam, () => {
+    if (li > 0) for (const m of [M.board, M.inner, M.clear, M.shadow]) m.fill(0);
+    fillMasks(D);
+    const { board, cam, B, local } = D;
+    const set = D.set;
+    const plan = board.plan;
+    const silkMask = local?.varies('silkscreen') ? local : undefined;
+    const pourMask = local?.varies('pour') ? local : undefined;
+    /** Whether a switch is on at a board position, as the masks have it there. */
+    const silkAt = (x: number, y: number) => silkMask?.on('silkscreen', x, y) ?? set.silkscreen;
+    const anywhere = (key: 'pour' | 'silkscreen') => (local?.varies(key) ? local.peak(key) >= 0.5 : set[key]);
+    const art = D.art;
+    const { padRings, viaRings, traceRings, drops } = D;
+
+    // Shadows on the board
+    if (set.shadows) {
+      const len = 1 / Math.tan((Math.max(5, set.sunHeight) * Math.PI) / 180);
+      const ox = -B.sun[0] * len, oy = -B.sun[1] * len;
+      solids.forEach((s, i) => {
+        if (owner[i] !== li) return;
+        for (const c of s.casts) {
+          const r = c.ring;
+          const dx = ox * c.h, dy = oy * c.h;
+          const moved = r.map((v, i) => v + (i % 2 ? dy : dx));
+          paper.fillMask(M.shadow, [r]);
+          paper.fillMask(M.shadow, [moved]);
+          const n = r.length / 2;
+          const sgn = ringArea(r) >= 0 ? 1 : -1;
+          for (let i = 0; i < n; i++) {
+            const j = (i + 1) % n;
+            if (((r[j * 2 + 1] - r[i * 2 + 1]) * dx - (r[j * 2] - r[i * 2]) * dy) * sgn <= 0) continue;
+            paper.fillMask(M.shadow, [[r[i * 2], r[i * 2 + 1], r[j * 2], r[j * 2 + 1], moved[j * 2], moved[j * 2 + 1], moved[i * 2], moved[i * 2 + 1]]]);
+          }
+        }
+        for (const f of s.shade ?? []) paper.fillMask(M.shadow, f.map((r) => {
+          const out: number[] = [];
+          for (let i = 0; i < r.length; i += 3) out.push(r[i] + ox * r[i + 2], r[i + 1] + oy * r[i + 2]);
+          return out;
+        }));
+      });
+    }
+
+    // Lines on the board's surface
+    const onBoard = (x: number, y: number) => paper.on(M.board, x, y);
+    if (set.shadows) withPen('shadows', () => castShadows(paper, M, hatching));
+    if (anywhere('pour')) withPen('pour', () => {
+      // The pour's own keep-out: the copper's clearance with round corners, opened out where it would close up on paper.
+      const keep = pourKeepOut(B, board, padRings, drops, pourClearance(cam, CLEARANCE));
+      const spacing = cam.gap(POUR_MM);
+      const on = pourMask ? (x: number, y: number) => pourMask.on('pour', x, y) : undefined;
+      // Cuts halve a plane, so the largest leaves room for two of the smallest.
+      const style = { form: set.pourForm, round: set.pourRound, least: set.pourLeast, most: set.pourMost >= POUR_UNLIMITED ? Infinity : Math.max(set.pourMost, 2 * set.pourLeast) };
+      const planes = pourPlanes(paper, plan, M.inner, keep, spacing, pourClearance(cam, CLEARANCE), style, target, on);
+      const band = (x: number, y: number) => bandAt(planes, x, y);
+      const [along, across] = pourAngles(cam);
+      // Even hatching across each plane, none under shadows; the darkest band crossed.
+      paper.hatchGround(COPPER, along, spacing, (x, y) => band(x, y) > 0 && !paper.on(M.shadow, x, y), { at: (x, y) => BAND_DENSITY[band(x, y)], minGap: Infinity });
+      paper.hatchGround(COPPER, across, spacing, (x, y) => band(x, y) === 3 && !paper.on(M.shadow, x, y));
+      paper.facet('edge', () => {
+        for (const l of traceOutlines(planes, planes.level)) paper.ground2(COPPER, l, paper.seen);
+      });
+    });
+    withPen('traces', () => {
+      const draw = (t: Trace, i: number) => {
+        if (wide(t.width)) outline(paper, COPPER, traceRings[i], D.copper, onBoard);
+        else {
+          const test: Test = (x, y, d) => !paper.on(D.copper, x, y) && onBoard(x, y) && paper.seen(x, y, d);
+          paper.line3(COPPER, flat(t.pts), test);
+        }
+      };
+      // Copper along image strips is filed apart for the draw lab; the strokes are the same.
+      board.traces.forEach((t, i) => (t.strip ? paper.facet('strip', () => draw(t, i)) : draw(t, i)));
+      outline(paper, COPPER, drops.map((d) => d.ring), D.copper, onBoard);
+    });
+    withPen('pads', () => {
+      outline(paper, COPPER, padRings, D.copper, onBoard);
+      outline(paper, COPPER, viaRings, D.copper, onBoard);
+      board.vias.forEach((v) => {
+        if (shows(cam, LOD.viaHole, v.drill)) paper.line3(COPPER, flat(circle(v.x, v.y, v.drill / 2, 10)), paper.seen, true);
+      });
+      for (const [x, y] of board.fiducials) {
+        if (!shows(cam, LOD.fiducial, 1)) continue;
+        paper.line3(COPPER, flat(circle(x, y, 0.5, 12)), paper.seen, true);
+        paper.line3(COPPER, flat(circle(x, y, 1.5, 24)), paper.seen, true);
       }
     });
-  });
+    if (board.art && art) withPen('artwork', () => drawArt(paper, board.art!, art, onBoard, M.inner));
+    if (anywhere('silkscreen')) withPen('silkscreen', () => {
+      const test: Test = (x, y, d) => !paper.on(M.clear, x, y) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
+      for (const l of board.silk) {
+        if (!silkAt(l[0], l[1])) continue;
+        const big = Math.max(...l.filter((_, i) => i % 2 === 0)) - Math.min(...l.filter((_, i) => i % 2 === 0)) + Math.max(...l.filter((_, i) => i % 2 === 1)) - Math.min(...l.filter((_, i) => i % 2 === 1));
+        if (!shows(cam, LOD.outline, big / 2)) continue;
+        paper.line3(SILK, flat(l), test);
+      }
+    });
+    if (anywhere('silkscreen')) withPen('designators', () => {
+      const test: Test = (x, y, d) => !paper.on(D.copper, x, y) && !(art && paper.on(art.mask, x, y)) && paper.on(M.inner, x, y) && paper.seen(x, y, d);
+      // A deck's top face is in the depth buffer: lettering on it must not count it as standing in front.
+      const slack = li === 0 ? 0 : 1e-3;
+      const clear = (l: number, t: number, r: number, b: number) => {
+        if (space && !space.keepsBox(l, t, r, b)) return false;
+        if (silkMask && !silkMask.on('silkscreen', ...cam.ground((l + r) / 2, (t + b) / 2))) return false;
+        // Every pixel under this patch must be clear of copper and visible past the parts in front.
+        const first = paper.index(l, t), last = paper.index(r, b);
+        const width = last % paper.W - first % paper.W;
+        for (let row = first; row <= last; row += paper.W) {
+          const sy = paper.y0 + (Math.floor(row / paper.W) + 0.5) / paper.ppm;
+          const depth = cam.groundDepth(sy) - slack;
+          for (let p = row; p <= row + width; p++)
+            if (M.clear[p] || paper.z[p] < depth) return false;
+        }
+        return true;
+      };
+      let letters = board.text;
+      // The board's name and revision are the main board's.
+      if (li === 0) {
+        const manual = set.titleMode === 'manual' ? {
+          cx: (2 * set.titleX - 1) * board.hw, cy: (1 - 2 * set.titleY) * board.hh, h: set.titleHeight,
+        } : undefined;
+        if (board.titleArea && set.titleMode !== 'hidden') title = boardTitle(board.titleArea, cam, clear, manual) ?? undefined;
+        if (title && (!manual || (title.lines.every(t => silkAt(t.x, t.y)) && titleFits(title, board, cam, clear))))
+          letters = [...letters, ...title.lines];
+      } else if (board.titleArea && set.titleMode !== 'hidden') {
+        // A deck letters its own name where it fits; it is not the drawing's title.
+        const own = boardTitle(board.titleArea, cam, clear);
+        if (own) letters = [...letters, ...own.lines.map(({ title: _title, ...t }) => t)];
+      }
+      paper.fine(() => {
+        for (const t of letters) {
+          if (!silkAt(t.x, t.y)) continue;
+          if (!shows(cam, LOD.designator, t.h)) continue;
+          if (t.title) titled = true;
+          for (const l of lettered(B, t)) paper.line3(SILK, l, test);
+        }
+      });
+    });
+  }));
 
   // Parts
   onStage({ stage: 'lines', note: 'Parts' });
-  // The board's own edge and holes come after the trimming below, so it stands whole.
+  // The boards' own edges and holes come after the trimming below, so they stand whole.
   const drawSolid = (s: Solid) => {
     for (const l of s.lines) {
       const layer = l.layer ?? s.layer ?? 'parts';
@@ -287,14 +358,15 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
       paper.sheet(layerPen(set, layer, l.pen), l.pts, on === undefined ? paper.seen : paper.onFace(on));
     }
   };
-  for (const s of solids) if (s.layer !== 'board') drawSolid(s);
+  solids.forEach((s, i) => { if (s.layer !== 'board') paper.use(cams[owner[i]], () => drawSolid(s)); });
   paper.layer = '';
 
   space?.trim(paper.pens, tally);
-  for (const s of solids) if (s.layer === 'board') drawSolid(s);
-  if (board.edge) withPen('board', () => {
+  solids.forEach((s, i) => { if (s.layer === 'board') paper.use(cams[owner[i]], () => drawSolid(s)); });
+  for (const D of stack) if (D.board.edge) paper.use(D.cam, () => withPen('board', () => {
+    const { cam, B, board, holeRings } = D;
     board.holes.forEach((h, i) => {
-      outline(paper, COPPER, [circle(h.x, h.y, h.ring, segments(B, h.ring))], M.copper);
+      outline(paper, COPPER, [circle(h.x, h.y, h.ring, segments(B, h.ring))], D.copper);
       paper.line3(LINEWORK, flat(holeRings[i]), paper.seen, true);
       // Through the hole, the far side of its wall down to the board's underside.
       const top = holeRings[i].map((v, k) => (k % 2 ? cam.sy(holeRings[i][k - 1], v, 0) : cam.sx(v, holeRings[i][k + 1])));
@@ -303,8 +375,9 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
       for (let k = 0; k < holeRings[i].length; k += 2) under.push(holeRings[i][k], holeRings[i][k + 1], -board.thickness);
       paper.line3(LINEWORK, under, inside, true);
     });
-  });
+  }));
 
+  const local = scene.masks?.board;
   const loose = local?.varies('humanize') ? local : undefined;
   if (set.humanize > 0 || loose) {
     for (const pen of paper.pens) for (const line of pen) {
@@ -332,6 +405,28 @@ export function render(scene: Scene, onStage: OnStage = () => {}, tally: Map<str
     });
   }
   return { pens: paper.pens, counts, title, titleVisible: titled };
+}
+
+/**
+ * What stands between a deck and the board under it, built with the lower board's camera: a
+ * hexagonal standoff under each post, and the deck's slab cast as a shadow from the lower board's
+ * face up to its own top, so the ground under it is shaded as well, as the space under a board is dark.
+ */
+function underDeck(B: Build, d: Deck, below: Camera): Solid {
+  const [bx, by, bz] = below.origin;
+  const dx = d.x - bx, dy = d.y - by;
+  const rise = d.z - bz;
+  const out = newSolid('parts');
+  out.casts.push({ ring: d.board.outline.map((v, i) => v + (i % 2 ? dy : dx)), h: rise });
+  for (const [px, py] of d.posts) standoff(B, px - bx, py - by, rise - d.board.thickness, out);
+  return out;
+}
+
+/** The screw heads on a deck's posts, in its own frame. */
+function screws(B: Build, d: Deck): Solid {
+  const out = newSolid('parts');
+  for (const [px, py] of d.posts) screwHead(B, px - d.x, py - d.y, Math.floor(hash(Math.round(px * 100), Math.round(py * 100), B.set.seed, POST_SALT) * 1e9), out);
+  return out;
 }
 
 /** Board art's mask, and the rings whose edges outline it: fills, and strokes wide enough to draw as two edges. */

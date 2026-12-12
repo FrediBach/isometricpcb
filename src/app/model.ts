@@ -4,6 +4,7 @@ import { validMasks } from '../image-masks';
 import { validPins } from '../image-pins';
 import { validExoticTypes, validPartTypes } from '../part-types';
 import { validRules } from '../part-rules';
+import { DECK_ROLES, GAP_MAX, LINK_KINDS, validDecks } from '../stack';
 
 /** Whether this tab uses the circuit-art review layout. */
 export const circuitPreview = () => new URLSearchParams(location.search).get('circuits') === '1';
@@ -77,6 +78,15 @@ export function validate(raw: Settings): Settings {
   s.exotics = validExoticTypes(s.exotics);
   s.partRules = validRules(s.partRules);
   s.connectorEdges = Array.isArray(s.connectorEdges) ? EDGE_SIDES.filter((e) => s.connectorEdges.includes(e)) : [...d.connectorEdges];
+  s.stacking = oneOf(s.stacking, ['off', 'auto', 'custom'], d.stacking);
+  s.stackMost = Math.round(within(s.stackMost, 1, 4, d.stackMost));
+  s.stackArrange = oneOf(s.stackArrange, ['tower', 'side', 'either'], d.stackArrange);
+  s.stackSize = within(s.stackSize, 0.2, 1, d.stackSize);
+  s.stackRoles = Array.isArray(s.stackRoles) ? DECK_ROLES.filter((r) => s.stackRoles.includes(r)) : [...d.stackRoles];
+  s.stackLink = s.stackLink === 'auto' ? 'auto' : oneOf(s.stackLink, LINK_KINDS, 'headers');
+  s.stackGap = within(s.stackGap, 0, GAP_MAX, d.stackGap);
+  if (s.stackGap > 0 && s.stackGap < 1.5) s.stackGap = 1.5;
+  s.decks = validDecks(s.decks);
   return s;
 }
 
@@ -143,10 +153,10 @@ function encodeValue(k: keyof Settings, v: Settings[keyof Settings]): string {
   if (k === 'pens') return (v as string[]).map((c) => c.replace('#', '')).join(',');
   if (k === 'imageFocus') return (v as number[]).map((n) => Number(n.toFixed(4))).join(',');
   if (k === 'background') return (v as string).replace('#', '');
-  if (k === 'partsOff' || k === 'exotics' || k === 'connectorEdges') return (v as string[]).join(',');
+  if (k === 'partsOff' || k === 'exotics' || k === 'connectorEdges' || k === 'stackRoles') return (v as string[]).join(',');
   if (k === 'layerPens') return Object.entries(v as object).map(([l, p]) => `${l}:${p}`).join(',');
-  // Masks, pins, rules and views as JSON, numbers to four places.
-  if (k === 'imageMasks' || k === 'imagePins' || k === 'partRules' || k === 'views') return (v as unknown[]).length ? esc(JSON.stringify(v, (_, x) => (typeof x === 'number' ? Number(x.toFixed(4)) : x))) : '';
+  // Masks, pins, rules, views and decks as JSON, numbers to four places.
+  if (k === 'imageMasks' || k === 'imagePins' || k === 'partRules' || k === 'views' || k === 'decks') return (v as unknown[]).length ? esc(JSON.stringify(v, (_, x) => (typeof x === 'number' ? Number(x.toFixed(4)) : x))) : '';
   if (typeof v === 'boolean') return v ? '1' : '0';
   if (typeof v === 'number') return String(Number(v.toFixed(4)));
   return esc(String(v));
@@ -183,7 +193,8 @@ function fromQuery(query: string): Partial<Settings> {
     else if (k === 'partsOff') out.partsOff = text ? text.split(',') as Settings['partsOff'] : [];
     else if (k === 'exotics') out.exotics = text ? text.split(',') as Settings['exotics'] : [];
     else if (k === 'connectorEdges') out.connectorEdges = text ? text.split(',') as Settings['connectorEdges'] : [];
-    else if (k === 'imageMasks' || k === 'imagePins' || k === 'partRules' || k === 'views') {
+    else if (k === 'stackRoles') out.stackRoles = text ? text.split(',') as Settings['stackRoles'] : [];
+    else if (k === 'imageMasks' || k === 'imagePins' || k === 'partRules' || k === 'views' || k === 'decks') {
       try {
         out[k] = text ? JSON.parse(text) : [];
       } catch {
@@ -236,7 +247,7 @@ export function fromSlider(name: NumberKey, v: number): number {
   return d ? d[2](d[0] * (d[1] / d[0]) ** (v / 1000)) : v;
 }
 
-export type NumberKey = 'titleX' | 'titleY' | 'titleHeight' | 'artX' | 'artY' | 'artSize' | 'artTurn' | 'artLine' | 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'smallParts' | 'mediumParts' | 'largeParts' | 'routing' | 'contours' | 'buses' | 'traceWidth' | 'bundling' | 'meanders' | 'blockSize' | 'mixBare' | 'mixPour' | 'mixTraces' | 'mixPassives' | 'mixLogic' | 'mixCore' | 'mixPower' | 'alignment' | 'repetition' | 'spacing' | 'techGroups' | 'connectors' | 'sizeTone' | 'care' | 'subCircuits' | 'pourForm' | 'pourRound' | 'pourLeast' | 'pourMost' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius';
+export type NumberKey = 'titleX' | 'titleY' | 'titleHeight' | 'artX' | 'artY' | 'artSize' | 'artTurn' | 'artLine' | 'imageLight' | 'imageContrast' | 'imageColour' | 'imageHatching' | 'imageHighlight' | 'likeness' | 'zoom' | 'bearing' | 'tilt' | 'heightScale' | 'era' | 'density' | 'smallParts' | 'mediumParts' | 'largeParts' | 'routing' | 'contours' | 'buses' | 'traceWidth' | 'bundling' | 'meanders' | 'blockSize' | 'mixBare' | 'mixPour' | 'mixTraces' | 'mixPassives' | 'mixLogic' | 'mixCore' | 'mixPower' | 'alignment' | 'repetition' | 'spacing' | 'techGroups' | 'connectors' | 'sizeTone' | 'care' | 'subCircuits' | 'pourForm' | 'pourRound' | 'pourLeast' | 'pourMost' | 'detail' | 'humanize' | 'sunAngle' | 'sunHeight' | 'margin' | 'panelGap' | 'penWidth' | 'speed' | 'cornerRadius' | 'stackMost' | 'stackSize' | 'stackGap';
 export type BoolKey = 'artFill' | 'imagePreserveSpace' | 'boardEdge' | 'pour' | 'silkscreen' | 'designators' | 'heatsinks' | 'mountingHoles' | 'leads' | 'topHatch' | 'teardrops' | 'shadows' | 'shadeWalls' | 'frame' | 'marginalia' | 'mono' | 'customLayerPens' | 'customBackground';
 const BOOL_KEYS: (BoolKey | 'landscape')[] = ['artFill', 'imagePreserveSpace', 'boardEdge', 'pour', 'silkscreen', 'designators', 'heatsinks', 'mountingHoles', 'leads', 'topHatch', 'teardrops', 'shadows', 'shadeWalls', 'frame', 'marginalia', 'mono', 'customLayerPens', 'customBackground', 'landscape'];
 
@@ -247,6 +258,9 @@ const mix = (v: number) => (v <= -1 ? 'None' : v === 0 ? 'From the image' : `${v
 const area = (v: number) => (v < 100 ? `${Math.round(v)} mm²` : `${Number((v / 100).toFixed(v < 1000 ? 1 : 0))} cm²`);
 
 export const FORMAT: Record<NumberKey, (v: number) => string> = {
+  stackMost: (v) => `${Math.round(v)}`,
+  stackSize: percent,
+  stackGap: (v) => (v === 0 ? 'Usual' : `${num(v)} mm`),
   titleX: percent,
   titleY: percent,
   titleHeight: (v) => `${num(v)} mm`,

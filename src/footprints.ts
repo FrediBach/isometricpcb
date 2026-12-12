@@ -123,6 +123,15 @@ function row(n: number, pitch: number, b: number, r: number, role: Pad['role'] =
   return Array.from({ length: n }, (_, i) => ({ a: (i - (n - 1) / 2) * pitch, b, ha: r, hb: r, round: true, role, out }));
 }
 
+/** How far a link's pins stand out of the top of a deck, mm. */
+export const LINK_TIP = 1.6;
+/** How tall stacking headers' sockets stand on a deck, mm. */
+export const LINK_SOCKET = 8.5;
+/** How far castellated pads stand out past their deck's edge, mm. */
+export const CASTLE_STAND = 0.6;
+/** The parts' grid, mm. */
+const GRID_MM = 1.27;
+
 /** Room kept between a pad and the edge of its part's courtyard, mm. */
 const PAD_CLEAR = 0.2;
 
@@ -350,6 +359,50 @@ function shape(kind: string, size: readonly number[]): Foot {
       pads[0].role = 'pwr';
       pads[pads.length - 1].role = 'gnd';
       return { prefix: 'J', hl: (cols * 2.54) / 2 + 0.3, hw: (rows * 2.54) / 2 + 0.3, h: 8.5, pads };
+    }
+    case 'link':
+    case 'link-top': {
+      // A deck's link: on the board under it, a socket strip with the plug's spacer on it (or bare
+      // legs, for stacking headers), standing as tall as the gap (`size[2]`) so it meets the deck;
+      // on the deck, the pins' tips through it, or stacking headers' sockets (`size[3]` 1).
+      const [cols, rows, gap, variant = 0] = size;
+      const pads = Array.from({ length: rows }, (_, r) => row(cols, 2.54, (r - (rows - 1) / 2) * 2.54, 0.8)).flat();
+      pads[0].role = 'pwr';
+      pads[pads.length - 1].role = 'gnd';
+      return { prefix: 'J', hl: (cols * 2.54) / 2 + 0.3, hw: (rows * 2.54) / 2 + 0.3, h: kind === 'link' ? gap : variant === 1 ? LINK_SOCKET : LINK_TIP, pads };
+    }
+    case 'mezz': {
+      // A fine-pitch mezzanine connector: two rows of pins 0.635 mm apart, receptacle and plug
+      // together as tall as the gap (`size[1]`), the deck's half hidden under it.
+      const [n, gap] = size;
+      const pads: LocalPad[] = [-1, 1].flatMap((s) => Array.from({ length: n }, (_, i) => ({ a: (i - (n - 1) / 2) * 0.635, b: s * 1.4, ha: 0.16, hb: 0.45, role: 'sig' as const, out: [0, s] as [number, number] })));
+      pads[0].role = 'pwr';
+      pads[pads.length - 1].role = 'gnd';
+      return { prefix: 'J', hl: (n * 0.635) / 2 + 1.2, hw: 2.1, h: gap, pads };
+    }
+    case 'castle':
+    case 'castle-top': {
+      // A castellated deck's edge, its pins on the grid along it, outwards along +y: on the board
+      // under it, pads reaching from under the deck to stand out past its edge (which runs 1.27 mm
+      // out from the part's middle); on the deck, a pad round each half-hole.
+      const [n] = size;
+      const under = kind === 'castle';
+      const [b0, b1] = under ? [GRID_MM - 1, GRID_MM + CASTLE_STAND] : [GRID_MM - 1, GRID_MM];
+      const pads = Array.from({ length: n }, (_, i): LocalPad => ({ a: (i - (n - 1) / 2) * GRID_MM, b: (b0 + b1) / 2, ha: 0.4, hb: (b1 - b0) / 2, role: i === 0 ? 'pwr' : i === n - 1 ? 'gnd' : 'sig' }));
+      return { prefix: 'J', hl: (n * GRID_MM) / 2, hw: under ? GRID_MM + CASTLE_STAND + 0.1 : GRID_MM + 0.03, h: 0, pads };
+    }
+    case 'card-socket': {
+      // A low edge-card socket across the card's end (which runs 1.27 mm out from the part's
+      // middle along +y), as tall as the gap so the card rests on it, its contacts' tails behind it.
+      const [n, gap] = size;
+      const pads = Array.from({ length: n }, (_, i): LocalPad => ({ a: (i - (n - 1) / 2) * 0.635, b: 2.3, ha: 0.16, hb: 0.4, role: i === 0 ? 'pwr' : i === n - 1 ? 'gnd' : 'sig', out: [0, 1] }));
+      return { prefix: 'J', hl: (n * 0.635) / 2 + 2, hw: 2.8, h: gap, pads };
+    }
+    case 'card-fingers': {
+      // A card's gold fingers, running in from its end (1.27 mm out from the part's middle along +y).
+      const [n] = size;
+      const pads = Array.from({ length: n }, (_, i): LocalPad => ({ a: (i - (n - 1) / 2) * 0.635, b: GRID_MM - 1.6, ha: 0.17, hb: 1.4, role: i === 0 ? 'pwr' : i === n - 1 ? 'gnd' : 'sig' }));
+      return { prefix: 'J', hl: (n * 0.635) / 2 + 0.3, hw: 1.75, h: 0, pads };
     }
     case 'usbc':
       return { prefix: 'J', hl: 3.9, hw: 4.8, h: 3.2, pads: [...Array.from({ length: 12 }, (_, i) => ({ a: -3.6, b: (i - 5.5) * 0.5, ha: 0.55, hb: 0.15, role: 'sig' as const, out: [-1, 0] as [number, number] })), ...[-1, 1].map((s) => ({ a: -1, b: s * 4.3, ha: 0.9, hb: 0.5, role: 'gnd' as const }))] };

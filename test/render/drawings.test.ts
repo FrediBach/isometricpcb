@@ -19,6 +19,7 @@ import { boardScene } from '@/scene';
 import { REFERENCE_SETTINGS, PEN_NAMES, type Settings } from '@/settings';
 import { newMask } from '@/image-masks';
 import { newPin } from '@/image-pins';
+import { validDecks } from '@/stack';
 import { pinClock } from '../support/clock';
 import { LOGO } from '../support/art';
 import { readSvg } from '@/art';
@@ -52,6 +53,18 @@ const CASES: Case[] = [
   },
   { id: 'board-art', art: LOGO, what: 'An SVG logo in the copper with a knockout, a stroke and a dot, the board laid out round it', picture: PICTURES.landscape, more: { artX: 0.45, artY: 0.5, artSize: 0.45, artTurn: 10, density: 0.5 } },
   { id: 'views', what: 'Views: the whole board, then 2× and 5× round one spot, a sheet each', picture: PICTURES.disc, more: { panelMode: 'views', views: [{ x: 0.5, y: 0.5, zoom: 1 }, { x: 0.4, y: 0.6, zoom: 2 }, { x: 0.4, y: 0.6, zoom: 5 }] } },
+  {
+    id: 'stack-tower',
+    what: 'A tower of two decks on headers and posts over the astronaut, the whole board in view',
+    picture: () => fixturePicture('astronaut'),
+    more: { stacking: 'custom', decks: validDecks([{ id: 'd1', on: -1, size: [0.6, 0.6], at: [0.45, 0.5] }, { id: 'd2', on: 0, size: [0.55, 0.5], at: [0.5, 0.5] }]) },
+  },
+  {
+    id: 'stack-modules',
+    what: 'A processor module on a mezzanine beside a castellated radio module, sited by the picture, the board past the sheet',
+    picture: PICTURES.landscape,
+    more: { boardEdge: false, stacking: 'custom', decks: validDecks([{ id: 'cpu', on: -1, role: 'processor' }, { id: 'rf', on: -1, role: 'radio' }]) },
+  },
   { id: 'cross-panels', what: 'Bright lines as buses, over two sheets, humanized', picture: PICTURES.cross, more: { panelCols: 2, humanize: 0.5, contours: 1 } },
 ];
 

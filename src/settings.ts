@@ -3,6 +3,7 @@ import type { ImagePin } from './image-pins';
 import type { ExoticTypeId, PartTypeId } from './part-types';
 import type { PartRule } from './part-rules';
 import { PALETTES, REFERENCE_PENS } from './palettes';
+import type { DeckRole, DeckSpec, LinkKind } from './stack';
 
 export type Settings = {
   /** Content id of the stored image (see `src/app/image-store.ts`); empty for none. */
@@ -139,6 +140,22 @@ export type Settings = {
   care: number;
   /** Share of the sites that can hold one that take a sub-circuit placed and wired as one unit, 0 to 1. */
   subCircuits: number;
+  /** Smaller boards standing on the main board: none, as many as the picture suggests, or exactly `decks` (`src/stack.ts`). */
+  stacking: 'off' | 'auto' | 'custom';
+  /** Auto: the most decks, 1 to 4. */
+  stackMost: number;
+  /** Auto: each deck on the last, all on the main board, or each its own way. */
+  stackArrange: 'tower' | 'side' | 'either';
+  /** Auto: a deck's length and width as a share of its parent's, 0.2 to 1, before its function and the picture move it. */
+  stackSize: number;
+  /** Auto: what decks may be for. */
+  stackRoles: DeckRole[];
+  /** Auto: how decks are joined; auto takes each function's usual link. */
+  stackLink: LinkKind | 'auto';
+  /** Auto: the gap under each deck, mm; 0 takes each link's usual. */
+  stackGap: number;
+  /** Custom: the decks, lowest first. */
+  decks: DeckSpec[];
   /** Ground pour: hatched copper with clearance round everything else. */
   pour: boolean;
   /** How the pour's planes are drawn, from organic outlines (0) to only 45° and 90° edges in simple shapes (1). */
@@ -327,6 +344,14 @@ export const REFERENCE_SETTINGS: Settings = {
   sizeTone: 0,
   care: 0,
   subCircuits: 0,
+  stacking: 'off',
+  stackMost: 2,
+  stackArrange: 'either',
+  stackSize: 0.5,
+  stackRoles: ['general', 'processor', 'radio', 'panel', 'power', 'connectors', 'sensors', 'memory'],
+  stackLink: 'auto',
+  stackGap: 0,
+  decks: [],
   pour: true,
   pourForm: 0.5,
   pourRound: 0,

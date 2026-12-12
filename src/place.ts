@@ -24,6 +24,7 @@ import type { Flow } from './route';
 import type { MaskField } from './image-masks';
 import { PIN_KINDS, type PinKindId, type PinOutcomes, type PlacedPin } from './image-pins';
 import type { ArtKeep } from './art';
+import { barredUnder, LINK_PART_KINDS, notchFor, POST_KEEP, SINK_APART, type PlaceStack } from './stack';
 
 const GRID = 1.27;
 /** Occupancy cells, mm. */
@@ -282,7 +283,7 @@ const LANE_WIDTH = 8;
  * away where too dark. `lines`, the picture's line direction over the plan, turns rows to follow
  * the picture when Alignment asks.
  */
-export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean, guidance?: { cam: Camera; flow: Flow; target: Target; strips?: boolean; paperClear?: (x: number, y: number) => boolean; measure?: (placed: Placement) => Float32Array; bankReport?: BankReport; stripTurns?: number[] }, masks?: MaskField, pins: readonly PlacedPin[] = [], outcomes: PinOutcomes = {}, art?: ArtKeep, tune?: PartTuning, lines?: Flow): Placement {
+export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: boolean, guidance?: { cam: Camera; flow: Flow; target: Target; strips?: boolean; paperClear?: (x: number, y: number) => boolean; measure?: (placed: Placement) => Float32Array; bankReport?: BankReport; stripTurns?: number[] }, masks?: MaskField, pins: readonly PlacedPin[] = [], outcomes: PinOutcomes = {}, art?: ArtKeep, tune?: PartTuning, lines?: Flow, stack?: PlaceStack): Placement {
   const occ = new Occupancy(hw, hh);
   if (art) occ.keepOff(art);
   let rnd = sequence(set.seed * 7919 + 17);
@@ -412,6 +413,19 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
     if (x0 < -hw + margin || x1 > hw - margin || y0 < -hh + margin || y1 > hh - margin) return null;
     const c = opts.pinned || opts.edge ? 0 : clear;
     if (!occ.free(x0 - c, y0 - c, x1 + c, y1 + c)) return null;
+    // Under a deck only what fits under it, and nothing hot or meant to be seen, reached or plugged.
+    // A notched deck is cut round what reaches only a little way under its edge.
+    if (stack?.under.length && !LINK_PART_KINDS.has(s.kind)) {
+      const near = s.sink ? SINK_APART : 0;
+      for (const u of stack.under) {
+        if (x1 <= u.x0 - near || x0 >= u.x1 + near || y1 <= u.y0 - near || y0 >= u.y1 + near) continue;
+        if ((barredUnder(s) || f.h > u.headroom) && !notchFor(u, x0, y0, x1, y1)) {
+          u.refused.add(s.kind);
+          refused = 'chance';
+          return null;
+        }
+      }
+    }
     if (allowed && share(x0, y0, x1, y1, allowed) < (opts.need ?? needAt(x, y))) return null;
     if (guidance && !guidance.strips && !opts.pinned) {
       const { cam, target } = guidance;
@@ -836,6 +850,24 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
   };
   /** A bank of relays standing side by side across the row. */
   const relayTurn = (): Part['rot'] => (readingStep()[0] ? 1 : 0);
+
+  // The posts and the link's half of each deck standing on this board come first, so that they
+  // meet the deck where it stands; they take the place of mounting holes they cover. A link stands
+  // where its deck was sited, so a shaped deck's outline keep gives way to it.
+  if (stack) {
+    for (const l of stack.links) {
+      const f = footprint(l.kind, l.size);
+      const [cx, cy] = l.rot % 2 ? [f.hw, f.hl] : [f.hl, f.hw];
+      occ.release(l.x - cx, l.y - cy, l.x + cx, l.y + cy);
+    }
+    for (const [x, y] of stack.holes) {
+      holes.push({ x, y, r: 1.6, ring: 3 });
+      occ.take(x - POST_KEEP, y - POST_KEEP, x + POST_KEEP, y + POST_KEEP);
+    }
+    stack.links.forEach((l, i) => {
+      stack.placed[i] = !!put(l, l.x, l.y, l.rot, null, { pinned: true, fixed: true, edge: l.edge });
+    });
+  }
 
   // Mounting holes in the corners, kept clear round their pads, and fiducials beside three of them.
   if (edge && set.mountingHoles && Math.min(hw, hh) > 18) {

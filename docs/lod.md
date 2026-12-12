@@ -25,5 +25,7 @@ Sizes go through `cam.size()`: the zoom, then Detail on top (Detail 2 keeps thin
 | `outline` | 1 mm | 1.6 mm | Silkscreen outlines round parts |
 | `designator` | 0.8 mm | 1.7 mm | Reference designators |
 | `fiducial` | 1 mm | 1.5 mm | Fiducial marks |
+| `screw` | 5.5 mm | 2.2 mm | The slot or cross of a screw head on a deck's post: the head's diameter |
+| `castellation` | 1.27 mm | 1.1 mm | A castellated deck's half-holes and solder fillets: their pitch |
 
 Spacing follows the same idea: hatch and texture spacings go through `cam.gap()`, tone hatching (shadows, shaded sides) through `cam.tone()`. The router's grid (0.5 mm at 3:1) and the passive size placement uses (0402 from 5:1, 0603 from 2.2:1, else 0805) also open out at lower zooms, so a big board drawn small doesn't blot.
