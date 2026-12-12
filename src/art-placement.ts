@@ -16,6 +16,10 @@ import type { MotifSettings, Settings } from './settings';
 import type { Deck } from './stack';
 
 const DESIGN_SALT = 9083, VERSION_SALT = 9091, SITE_SALT = 9103;
+const copperDesigns: readonly MotifId[] = [
+  'ground', 'binary', 'resistor', 'bus', 'snail', 'heart',
+  'fish', 'gate', 'trail', 'octopus', 'patch', 'shorts',
+];
 
 type Site = {
   map: PictureMap;
@@ -82,6 +86,18 @@ function chooseDesign(set: Settings, { plan, decks, field }: Site): MotifId {
     trail: 1 + 6 * share[TRACES] + 2 * set.meanders,
     tape: 1 + 2 * era,
     iron: 1 + 2 * era,
+    ship: 1 + 5 * share[POUR],
+    octopus: 1 + 8 * share[TRACES] + 4 * share[CORE],
+    owl: 1 + 5 * share[LOGIC],
+    dino: 1 + 3 * era,
+    tv: 1 + 2 * era,
+    meter: decks.some((d) => d.role === 'sensors') ? 8 : 1 + 4 * share[PASSIVES],
+    speaker: 1 + set.subCircuits * 3,
+    button: decks.some((d) => d.role === 'panel') ? 8 : 1 + set.connectors,
+    satellite: decks.some((d) => d.role === 'radio') ? 9 : 1,
+    patch: 1 + 6 * share[TRACES],
+    shorts: 1 + 13 * share[POWER],
+    egg: 1 + 4 * share[BARE],
   };
   let roll = hash(set.seed, DESIGN_SALT) * MOTIFS.reduce((n, m) => n + weights[m.id], 0);
   for (const m of MOTIFS) if ((roll -= weights[m.id]) < 0) return m.id;
@@ -158,7 +174,7 @@ export function autoMotif(set: Settings, site: Site): BoardArt | undefined {
   const variation = Math.floor(hash(set.seed, site.plan.W, site.plan.H, VERSION_SALT) * MOTIF_VARIATIONS);
   // Turn by a quarter turn at a time so the letters read towards the right on the sheet.
   const turn = site.map.edge ? [0, -90, 180, 90][Math.round(set.bearing / 90) % 4] : 0;
-  const layer = ['ground', 'binary', 'resistor', 'bus', 'snail', 'heart', 'fish', 'gate', 'trail'].includes(id) ? 'copper' : 'silk';
+  const layer = copperDesigns.includes(id) ? 'copper' : 'silk';
   const { geometry, capHeight } = makeMotif(id, variation);
   const spot = findSite(site, set, geometry, capHeight, turn);
   if (!spot) return site.svg;

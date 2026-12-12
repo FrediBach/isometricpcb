@@ -23,7 +23,7 @@ For another construction with the **same footprint**, build it in `model()` usin
 ## A new illustrated note
 
 1. Add an entry to `MOTIFS` in `src/art-library.ts` with a stable id, a name, four captions and a drawing function. Give each caption its own variation of the picture. Return fresh flat paths from `draw(variation)`, with y down and the icon centred near the origin. The picker shows a 68 × 48 box. `makeMotif()` adds the lettering and fits the two together.
-2. Give the design a weight in `chooseDesign()` in `src/art-placement.ts`. Set its preferred layer in `autoMotif()` if it belongs in copper.
+2. Give the design a weight in `chooseDesign()` in `src/art-placement.ts`. Add its id to `copperDesigns` if Auto should draw it in copper.
 3. Run `npm test` and inspect the [sheet of variations](testing.md) and an actual board close-up. Check that small details survive at the intended pen width.
 
 ## A new setting

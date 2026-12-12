@@ -49,6 +49,18 @@ export const MOTIFS = [
   { id: 'trail', name: 'Scenic route', draw: trail, captions: ['TOOK THE SCENIC ROUTE', 'NIGHT SHIFT', 'JUST ONE MORE BEND', 'PEAK PERFORMANCE'] },
   { id: 'tape', name: 'Mixtape', draw: tape, captions: ['MIXED SIGNALS', 'FLIP FOR SIDE B', 'ANALOGUE MEMORY', 'PLEASE REWIND'] },
   { id: 'iron', name: 'Soldering iron', draw: iron, captions: ['MADE BY HAND', 'HOLD THE COLD END', 'JUST ADD FLUX', 'AT LEAST IT STUCK'] },
+  { id: 'ship', name: 'Solder boat', draw: ship, captions: ['WAVE SOLDERED', 'SQUARE WAVES AHEAD', 'DEAD CALM AT 0V', 'SHIP IT ANYWAY'] },
+  { id: 'octopus', name: 'GPIO octopus', draw: octopus, captions: ['NEED MORE PINS', 'EIGHT BIT GRIP', 'ALL PORTS BUSY', 'BUS HUNG'] },
+  { id: 'owl', name: 'Night owl', draw: owl, captions: ['WHO ROUTED THIS?', 'UP ALL NIGHT', 'SLEEP MODE', '3 AM FIX'] },
+  { id: 'dino', name: 'Legacy chip', draw: dino, captions: ['LEGACY SUPPORT', 'EXTINCT INTERFACE', 'PAST END OF LIFE', 'LONG BUS RUN'] },
+  { id: 'tv', name: 'Rabbit ears', draw: tv, captions: ['NO SIGNAL', 'PLEASE STAND BY', 'ONE DEAD PIXEL', 'LIVE FROM PIN 3'] },
+  { id: 'meter', name: 'Voltmeter', draw: meter, captions: ['GOOD ENOUGH', 'IN SPEC-ISH', 'ZERO EFFORT', 'OFF THE SCALE'] },
+  { id: 'speaker', name: 'Loudspeaker', draw: speaker, captions: ['SOUND ADVICE', 'SILENCE IS GOLDEN', 'MAINS HUM SOLO', 'ONE NOTE WONDER'] },
+  { id: 'button', name: 'Push button', draw: button, captions: ['DO NOT PRESS', 'YOU PRESSED IT', 'FACTORY REGRETS', 'NO DEBOUNCE'] },
+  { id: 'satellite', name: 'Orbit link', draw: satellite, captions: ['NO EARTH CONNECTION', 'ONE BAR IN ORBIT', 'PING FROM SPACE', 'FULL BARS NO DATA'] },
+  { id: 'patch', name: 'Trace repair', draw: patch, captions: ['PERMANENT TEMP FIX', 'FIXED IN REV B', 'FIRST AID FOR R1', 'PATCH NOTES INSIDE'] },
+  { id: 'shorts', name: 'Short circuit', draw: shorts, captions: ['SHORT CIRCUIT', 'KEEP IT BRIEF', 'SHORTS DETECTED', 'FUSED AT THE HIP'] },
+  { id: 'egg', name: 'Easter egg', draw: egg, captions: ['YOU FOUND THE EGG', 'CRACKING THE CODE', 'HELLO HUMAN', 'THANKS FOR LOOKING'] },
 ] as const;
 
 /** A stable name for one of the illustrated notes. */
@@ -69,6 +81,17 @@ function arc(x: number, y: number, r: number, from = 0, to = 360): number[] {
 
 function box(l: number, t: number, r: number, b: number, cut = 1): number[] {
   return [l + cut, t, r - cut, t, r, t + cut, r, b - cut, r - cut, b, l + cut, b, l, b - cut, l, t + cut, l + cut, t];
+}
+
+/** Turn the drawing clockwise in degrees, keeping the direction for any leads. */
+function tiltIcon(paths: number[][], degrees: number, dy = 0): [number, number] {
+  const a = degrees * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  for (const p of paths) for (let i = 0; i < p.length; i += 2) {
+    const x = p[i], y = p[i + 1];
+    p[i] = x * c - y * s;
+    p[i + 1] = x * s + y * c + dy;
+  }
+  return [c, s];
 }
 
 /** Crosses, sleepy lids, open eyes or a grin. */
@@ -659,6 +682,240 @@ function iron(v: number): number[][] {
   out.push(arc(-7, 11 + r, r, 180, 360), [-24, 11 + r, 17, 11 + r], arc(20, 11 + r, 3));
   out.push([-29, 5, -23, 5, -17, 11, -7, 11]);
   for (const p of vapour([1, 3, 2, 4][v])) out.push(p.map((x, i) => i % 2 ? x + 4 : x - 14));
+  return out;
+}
+
+function ship(v: number): number[][] {
+  const boat = [
+    [-21, 2, 21, 2, 13, 10, -15, 10, -21, 2],
+    [2, 2, 2, -18],
+    v === 2 ? [2, -2, -15, -2, -10, -6, -5, -4, 2, -7] : [2, -18, -15, -2, 2, -2],
+    v === 2 ? [6, -5, 17, -2, 6, -2, 6, -5] : [6, -12, 17, -2, 6, -2, 6, -12],
+  ];
+  for (let x = -10; x <= 10; x += 10) boat.push(arc(x, 6, 1.7));
+  if (v === 3) tiltIcon(boat, 20, -3);
+  // The waves under the hull are the same as on the oscilloscope.
+  const sea: number[] = [];
+  if (v === 1) {
+    for (let x = -24; x < 24; x += 8) {
+      const y = x % 16 ? 19 : 13;
+      sea.push(x, y, x + 8, y);
+    }
+  } else if (v === 2) sea.push(-24, 17, 24, 17);
+  else for (let i = 0; i <= 48; i++) sea.push(i - 24, 17 + 3 * Math.sin(i * Math.PI / 8));
+  return [...boat, sea];
+}
+
+function octopus(v: number): number[][] {
+  const out = [[-12, 2, ...arc(0, -6, 12, 180, 360), 12, 2, -12, 2], ...face(0, -9, [2, 3, 1, 0][v])];
+  // Mirror four arms and put a plated hole just beyond the last bend of each.
+  const arms = [
+    [[1.5, 2, 1.5, 11, 5, 14.5, 5, 17], [5, 2, 5, 9, 13, 17], [8.5, 2, 8.5, 7, 15, 13.5, 21, 13.5, 26, 8.5, 26, 3], [12, 2, 18, 8, 20, 6, 20, -7]],
+    [[1.5, 2, 1.5, 11.5, 4, 14, 4, 17], [5, 2, 5, 8, 11, 14, 11, 17], [8.5, 2, 8.5, 4.5, 18, 14, 18, 17], [12, 2, 25, 15, 25, 17]],
+    [[1.5, 2, 1.5, 12, 7, 17, 16, 17], [5, 2, 5, 9, 9, 13, 20, 13, 27, 6, 27, -9], [8.5, 2, 8.5, 5, 13, 9.5, 19, 9.5, 23, 5.5, 23, 1], [12, 2, 15, 5, 18, 2, 18, -14]],
+    [[1.5, 2, 1.5, 13, 4, 15.5, 4, 18], [5, 2, 5, 6, 10, 11, 10, 12], [8.5, 2, 8.5, 4, 16, 11.5, 16, 18], [12, 2, 15, 5, 20, 5, 23, 8, 23, 12]],
+  ][v];
+  for (const s of sides) for (const arm of arms) {
+    const x = arm.at(-2)!, y = arm.at(-1)!;
+    const a = Math.atan2(y - arm.at(-3)!, x - arm.at(-4)!);
+    out.push(arm.map((p, i) => i % 2 ? p : s * p), arc(s * (x + 2 * Math.cos(a)), y + 2 * Math.sin(a), 2));
+  }
+  return out;
+}
+
+function owl(v: number): number[][] {
+  const out = [
+    [-14, -17, -5, -13, 5, -13, 14, -17, 14, 5, 9, 13, -9, 13, -14, 5, -14, -17],
+    [-2.5, 1, 2.5, 1, 0, 5, -2.5, 1], [-9, 13, -4, 6], [9, 13, 4, 6],
+    [-21, 17, 21, 17], arc(-23, 17, 2), arc(23, 17, 2),
+  ];
+  for (const s of sides) {
+    const x = s * 6;
+    out.push(arc(x, -5, 5), [x, 13, x, 19], [x - s * 3, 13, x - s * 3, 19]);
+    if (v === 2) out.push([x - 3, -5, x, -3, x + 3, -5]);
+    else out.push(arc(x + [1.5, 0, 0, -1.5][v], v === 1 ? -6.5 : -5, 1.6));
+    if (v === 0) out.push([s * 14, 2, s * 20, 2, s * 25, -3, s * 25, -9], arc(s * 25, -11, 2));
+    if (v === 3) out.push(arc(s * 23, 4, 2), [s * 23, 6, s * 23, 15]);
+  }
+  if (v === 1) out.push([...arc(24, -10, 6, 55, 305), ...arc(30, -10, 5.5, 242, 118)]);
+  if (v === 2) out.push(...letter('Z', 18, 0, { h: 5 }), ...letter('Z', 25, -7, { h: 9 }));
+  if (v === 3) out.push([-23, 2, -23, -16, -18, -21, 18, -21, 23, -16, 23, 2]);
+  return out;
+}
+
+function dino(v: number): number[][] {
+  const top = [-17, -12, -9, -21][v], tail = [-8, 1, 9, -1][v];
+  const out = [
+    [-30, tail, -21, 1, -12, -4, 4, -4, 10, -1, 13, top + 3, 16, top, 24, top, 28, top + 4, 28, top + 10, 20, top + 10,
+      17, 9, 12, 13, 12, 18, 5, 18, 5, 12, -7, 12, -7, 18, -14, 18, -14, 10, -21, 7, -30, tail],
+    [28, top + 7, 24, top + 7, 22, top + 5],
+  ];
+  for (const x of [-13, -8, 6, 11]) out.push([x, 18, x, 22]);
+  if (v === 2) out.push([16, top + 3, 19, top + 6], [16, top + 6, 19, top + 3]);
+  else out.push(arc(18, top + 4, 1.4));
+  if (v === 3) {
+    for (let y = 0; y < 8; y += 3) out.push([-12, y, -6, y, -3, y - 2, 4, y - 2]);
+  } else {
+    const n = [3, 2, 1][v];
+    for (let i = 0; i < n; i++) out.push(arc((i - (n - 1) / 2) * 8 - 2, 4, 2.5));
+  }
+  return out;
+}
+
+function tv(v: number): number[][] {
+  const out = [
+    box(-23, -10, 23, 17, 3), box(-20, -7, 10, 14, 4), arc(16.5, -2, 3.5),
+    [16.5, -2, 16.5 + 3.5 * Math.sin(v), -2 - 3.5 * Math.cos(v)],
+  ];
+  for (const s of sides) {
+    const x = s * (10 + v * 2);
+    out.push([0, -10, x, -19], arc(x, -20.5, 1.5), [s * 13, 17, s * 16, 21, s * 19, 21, s * 19, 17]);
+  }
+  for (let y = 5; y <= 12; y += 3) out.push([14, y, 19, y]);
+  if (v === 0) out.push(...face(-5, 1, 0));
+  if (v === 1) {
+    for (let x = -15; x <= 5; x += 5) out.push([x, -7, x, 5]);
+    out.push([-20, 5, 10, 5], [-12, 5, -12, 14], [2, 5, 2, 14]);
+  }
+  if (v === 2) out.push(box(1, -3, 5, 1, 0.5));
+  if (v === 3) {
+    out.push(...letter('3', -5, 9, { h: 11, align: 'center' }));
+    for (const s of sides) for (const r of [8, 12]) {
+      const a = s > 0 ? 0 : 180;
+      out.push(arc(-5, 3.5, r, a - 28, a + 28));
+    }
+  }
+  return out;
+}
+
+function meter(v: number): number[][] {
+  // A narrow pass band. On overload the needle bends against the stop.
+  const point = (a: number, r: number) => [r * Math.sin(a * Math.PI / 180), 10 - r * Math.cos(a * Math.PI / 180)];
+  const needle = [0, 22, -50, 58][v];
+  const out = [
+    box(-25, -18, 25, 16, 3), arc(0, 10, 20, 220, 320), arc(0, 10, 2.5),
+    [...point(needle, 2.5), ...point(needle, 19)], arc(0, 10, 25, 258, 282),
+    [-20, 10, -14, 10], [14, 10, 20, 10], [17, 7, 17, 13],
+  ];
+  for (let i = -5; i <= 5; i++) out.push([...point(i * 10, 20), ...point(i * 10, i % 5 ? 22 : 24)]);
+  for (const s of sides) out.push([s * 10, 16, s * 10, 21, s * 15, 21, s * 15, 16]);
+  if (v === 3) out.push([...point(needle, 19), 21, 4], [28, -3, 32, -6], [28, 2, 33, 2], [28, 7, 32, 10]);
+  return out;
+}
+
+function speaker(v: number): number[][] {
+  const out = [
+    box(-24, -8, -14, 8, 1.5), [-14, -6, 4, -17, 4, 17, -14, 6],
+    arc(4, 0, 7, -90, 90), [-21, 8, -21, 14, -26, 19],
+    [-17, 8, -17, 16, -22, 21],
+  ];
+  if (v === 0) for (const r of [12, 17, 22]) out.push(arc(4, 0, r, -42, 42));
+  if (v === 1) out.push([16, -7, 30, 7], [16, 7, 30, -7]);
+  if (v === 2) {
+    const wave: number[] = [];
+    for (let i = 0; i <= 32; i++) wave.push(14 + i * 0.58, 6 * Math.sin(i * Math.PI / 8));
+    out.push(wave);
+  }
+  if (v === 3) out.push(arc(19, 6, 4), [23, 6, 23, -12, 30, -7, 30, -3]);
+  return out;
+}
+
+function button(v: number): number[][] {
+  const top = [-12, -4, -5, -18][v];
+  const out = [box(-21, 5, 21, 15, 2), box(-15, top, 15, top + 7, 2)];
+  for (const s of sides) {
+    out.push([s * 9, 15, s * 9, 21]);
+    if (v !== 3) out.push([s * 10, top + 7, s * 10, 5]);
+    if (v === 0) out.push([s * 19, -9, s * 26, -9], [s * 18, -14, s * 22, -18]);
+    if (v === 3) out.push([s * 19, -12, s * 19, -5], [s * 24, -8, s * 24, -2]);
+  }
+  if (v === 0) out.push([0, -23, 0, -16], [-4, -20, 0, -16, 4, -20]);
+  if (v === 1) out.push([-7, -17, -2, -11, 8, -22]);
+  if (v === 2) out.push(...vapour(3).map((l) => l.map((a, i) => i % 2 ? a - 5 : a)));
+  if (v === 3) out.push([0, -11, -8, -8, 8, -4, -8, 0, 8, 4, 8, 5]);
+  return out;
+}
+
+function satellite(v: number): number[][] {
+  // Solar arrays either side of the receiver. Signal strength and the tilt change together.
+  const out = [
+    box(-9, -5, 9, 11, 2), ...face(0, 1, [0, 1, 3, 2][v]),
+    [-7, -13, 7, -13], arc(0, -13, 7, 0, 180), [0, -6, 0, -5],
+    [-5, 11, -7, 16, 7, 16, 5, 11],
+  ];
+  for (const s of sides) {
+    out.push([s * 9, 3, s * 14, 3], box(22 * s - 8, -4, 22 * s + 8, 10));
+    for (const x of [19, 25]) out.push([s * x, -4, s * x, 10]);
+    out.push([s * 14, 3, s * 30, 3]);
+  }
+  for (let i = 0; i < v; i++) out.push(arc(0, -12, 4 + 3 * i, 225, 315));
+  tiltIcon(out, [-22, -12, 0, 18][v]);
+  return out;
+}
+
+function patch(v: number): number[][] {
+  // Route a trace between the two pads, with a sticking plaster over the join.
+  const out = [
+    [...arc(-13, 0, 7, 90, 270), ...arc(13, 0, 7, 270, 450), -13, 7],
+    [-7, -7, -7, 7], [7, -7, 7, 7],
+  ];
+  for (const s of sides) {
+    for (const y of [-3, 3]) out.push(arc(s * 11, y, 1));
+    out.push(arc(s * 15, 0, 1));
+  }
+  if (v === 0) out.push([-4, 0, 4, 0], [0, -4, 0, 4]);
+  if (v === 1) out.push(...letter('B', 0, 4, { h: 8, align: 'center' }));
+  if (v === 2) out.push([-7, 0, -5, 0, -3, -3, 0, 3, 3, -3, 5, 0, 7, 0]);
+  if (v === 3) for (const y of [-3, 0, 3]) out.push([-4, y, y === 3 ? 1 : 4, y]);
+  const [c, s] = tiltIcon(out, [-30, 18, -15, 30][v]);
+  for (const side of sides) {
+    const x = side * 20 * c, y = side * 20 * s;
+    out.push([x, y, side * 23, y, side * 28, y + side * 5], arc(side * 30, y + side * 7, Math.sqrt(8)));
+  }
+  return out;
+}
+
+function shorts(v: number): number[][] {
+  // Both ends are connected through the waistband.
+  const hem = [15, 9, 13, 16][v];
+  const out = [[-14, -11, -14, -17, 14, -17, 14, -11, -14, -11]];
+  for (const s of sides) {
+    out.push(
+      [14 * s, -11, 19 * s, hem - 3, 4 * s, hem, 0, 1],
+      [s * 14, -14, s * 24, -14], arc(s * 27, -14, 3),
+      [s * 4, -11, s * 2, -7, s * 3, -4],
+    );
+    const x = s * 10;
+    if (v === 0) out.push([x + 2, -5, x - 3, 2, x + 2, 2, x - 2, 9]);
+    if (v === 1) out.push([s * 17.8, hem - 7, s * 2, hem - 4]);
+    if (v === 2) for (let i = 0; i < 3; i++) out.push(arc(x + s * (i === 1 ? 2 : -1), i * 6 - 5, 1.6));
+    if (v === 3) out.push([x, -5, x, 0], box(x - 2.5, 0, x + 2.5, 8), [x, 8, x, 12]);
+  }
+  return out;
+}
+
+function egg(v: number): number[][] {
+  // A plated shell opens to reveal a code, then a chick with an aerial.
+  const out = [arc(0, 2, 15, 0, 180), [-15, 2, -10, 6, -5, 2, 0, 6, 5, 2, 10, 6, 15, 2]];
+  if (v < 2) {
+    const y = v === 0 ? 2 : -8, top = v === 0 ? -9 : -14;
+    out.push([-15, y, -13, top + 3, -10, top - 2, ...arc(0, top, 9, 210, 330), 10, top - 2, 13, top + 3, 15, y]);
+    if (v === 0) {
+      out.push([-14, -2, 14, -2], [-11, -9, -6, -9, -3, -6, 1, -6], arc(3, -6, 2));
+    } else {
+      out.push([-15, y, -10, y - 3, -5, y, 0, y - 3, 5, y, 10, y - 3, 15, y]);
+      out.push(...letter('101', 0, 0, { h: 5.5, align: 'center' }));
+    }
+  } else {
+    out.push([-11, 5.2, ...arc(0, -4, 11, 180, 360), 11, 5.2], [0, -15, 0, -19], arc(0, -21, 2));
+    out.push([-3, -2, 3, -2, 0, 1, -3, -2]);
+    for (const s of sides) {
+      const x = s * 5;
+      out.push(v === 2 ? [x, -8, x, -5] : [x - 2, -5, x, -7, x + 2, -5]);
+      if (v === 3) out.push([s * 18, -6, s * 23, -9, s * 23, -13, s * 20, -13, s * 18, -11, s * 16, -13, s * 13, -13, s * 13, -9, s * 18, -6]);
+    }
+  }
+  out.push([-11.2, 12, -6, 12, -3, 9, 1, 9], arc(3, 9, 2));
   return out;
 }
 
