@@ -5,7 +5,7 @@
  */
 import type { Settings } from '@/settings';
 import { newMask } from '@/image-masks';
-import { newPin, type PinKindId } from '@/image-pins';
+import { EXOTIC_PINS, newPin } from '@/image-pins';
 import { EXOTIC_TYPE_IDS } from '@/part-types';
 import { fixturePicture, PICTURES } from '../support/pictures';
 import { APP, boardRules, type LayoutCase } from '../support/board-rules';
@@ -27,9 +27,6 @@ const STEERED: Partial<Settings> = {
   ],
 };
 
-/** A pin for every exotic part. */
-const EXOTIC_PINS: PinKindId[] = ['valve', 'nixies', 'vfd', 'airVariable', 'coreMemory', 'airCoil', 'bareDie', 'dekatrons', 'relay', 'crystalDetector', 'ferriteRod'];
-
 const CASES: LayoutCase[] = [
   ['landscape, masks and pins', PICTURES.landscape, STEERED],
   ['stripes, masks and pins past the edge', PICTURES.stripes, { ...STEERED, boardEdge: false }],
@@ -37,7 +34,10 @@ const CASES: LayoutCase[] = [
   ['landscape, curved and close', PICTURES.landscape, { traceCorners: 'curved', meanders: 1, zoom: 4, routing: 2 }],
   ['astronaut, every exotic type, app defaults', () => fixturePicture('astronaut'), { ...APP, exotics: [...EXOTIC_TYPE_IDS] }],
   ['landscape, component rules and a masked rule', PICTURES.landscape, { exotics: ['valves'], partRules: [{ type: 'chips', chance: 3, least: 3, most: 12, turn: 0.3 }, { type: 'capacitors', chance: 0.4, least: 0, most: 99 }, { type: 'valves', chance: 2, least: 0, most: 99 }, { type: 'connectors', chance: 1, least: 0, most: 99, turn: 0 }, { type: 'headers', chance: 1, least: 0, most: 99, turn: 1 }], imagePins: [newPin('ferriteRod', [], 0.7, 0.3), { ...newPin('usbc', [], 1, 0.5), id: 'p2' }], imageMasks: [{ ...newMask('ellipse', [], 300, 200), pts: [0.4, 0.5, 0.25, 0.3], rules: [{ type: 'leds', chance: 4, least: 0, most: 99, turn: 1 }, { type: 'chips', chance: 0, least: 0, most: 99 }] }] }],
-  ['landscape, exotic pins, through-hole', PICTURES.landscape, { era: 1, exotics: ['airCoils', 'bareDies'], imagePins: EXOTIC_PINS.map((kind, i) => ({ ...newPin(kind, [], 0.15 + (i % 4) * 0.23, 0.2 + Math.floor(i / 4) * 0.3), id: `x${i}` })) }],
+  ['landscape, exotic pins, through-hole', PICTURES.landscape, {
+    era: 1, exotics: ['airCoils', 'bareDies'],
+    imagePins: Object.values(EXOTIC_PINS).map((kind, i) => ({ ...newPin(kind, [], (i % 6 + 0.5) / 6, (Math.floor(i / 6) + 0.5) / 5), id: `x${i}` })),
+  }],
 ];
 
 boardRules(CASES);

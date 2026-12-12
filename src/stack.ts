@@ -119,14 +119,15 @@ export const ROLES: Record<DeckRole, RoleSpec> = {
   panel: {
     label: 'Front panel', short: 'PANEL',
     set: { mixLogic: 0.2, mixPassives: 0.3, mixBare: 0.2, ...NO_HEAVY, connectors: 0, repetition: 0.5, alignment: -0.6 },
-    parts: ['displays', 'leds', 'switches', 'knobs', 'resistors', 'capacitors', 'chips', 'transistors', 'diodes'], exotics: ['nixies', 'vfds', 'dekatrons', 'filamentLamps'],
+    parts: ['displays', 'leds', 'switches', 'knobs', 'resistors', 'capacitors', 'chips', 'transistors', 'diodes'],
+    exotics: ['nixies', 'vfds', 'dekatrons', 'filamentLamps', 'movingMeters', 'flipDots', 'magicEyes', 'speakers', 'vibrationMotors', 'opticalEncoders'],
     link: 'headers', gap: 14, size: [0.7, 1], mm: [50, 220], stands: 'middle', takes: ['switches', 'knobs', 'displays', 'leds'], takesBlocks: [], carries: false,
     likes: { passives: 0.5, logic: 0.4, bare: 0.3, traces: 0.2, core: -0.3 }, weight: 0.8,
   },
   power: {
     label: 'Power', short: 'PSU',
     set: { mixPower: 1, mixPour: 0.5, mixLogic: -0.6, mixCore: -1, sizeTone: 0.7, connectors: 0.8 },
-    parts: ['power', 'inductors', 'capacitors', 'diodes', 'resistors', 'transistors', 'connectors'], exotics: ['potCores', 'relays'],
+    parts: ['power', 'inductors', 'capacitors', 'diodes', 'resistors', 'transistors', 'connectors'], exotics: ['potCores', 'relays', 'fans', 'transformers'],
     link: 'headers', size: [0.3, 0.5], mm: [25, 80], stands: 'edge', takes: ['power'], takesBlocks: ['mixPower'], carries: false,
     likes: { power: 1, pour: 0.5, passives: 0.2, core: -0.4 }, weight: 1,
   },
@@ -140,7 +141,7 @@ export const ROLES: Record<DeckRole, RoleSpec> = {
   sensors: {
     label: 'Sensors', short: 'SENSE',
     set: { mixPassives: 0.5, mixLogic: 0.2, mixBare: 0.3, ...NO_HEAVY, connectors: 0 },
-    parts: ['sensors', 'resistors', 'capacitors', 'chips', 'leds'], exotics: ['humiditySensors'],
+    parts: ['sensors', 'resistors', 'capacitors', 'chips', 'leds'], exotics: ['humiditySensors', 'cameras', 'pirSensors', 'rangefinders', 'opticalEncoders'],
     link: 'headers', gap: 8.5, single: true, size: [0.15, 0.25], mm: [12, 40], stands: 'corner', takes: ['sensors'], takesBlocks: [], carries: false,
     likes: { bare: 0.5, passives: 0.4, pour: 0.2 }, weight: 0.8,
   },
@@ -1147,7 +1148,11 @@ export type Under = {
 export const SINK_APART = 3;
 
 /** Types of component that never stand under a deck: what must be seen, reached, plugged or cooled. */
-const BARRED = new Set<string>(['headers', 'connectors', 'switches', 'knobs', 'displays', 'leds', 'sensors', 'sounders', 'modules', 'power', 'valves', 'nixies', 'vfds', 'dekatrons', 'filamentLamps', 'relays', 'airCaps', 'waferSwitches', 'humiditySensors']);
+const BARRED = new Set<ComponentTypeId>([
+  'headers', 'connectors', 'switches', 'knobs', 'displays', 'leds', 'sensors', 'sounders', 'modules', 'power',
+  'valves', 'nixies', 'vfds', 'dekatrons', 'filamentLamps', 'relays', 'airCaps', 'waferSwitches', 'humiditySensors',
+  'movingMeters', 'flipDots', 'magicEyes', 'cameras', 'pirSensors', 'rangefinders', 'fans', 'speakers', 'opticalEncoders', 'transformers',
+]);
 
 /**
  * Whether a part is barred from ground a deck covers: anything hot, and anything that must be seen,

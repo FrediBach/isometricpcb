@@ -22,7 +22,7 @@ import { TARGET_CELL, toneAt, type Target } from './image-read';
 import { wantedTone } from './tune';
 import type { Flow } from './route';
 import type { MaskField } from './image-masks';
-import { PIN_KINDS, type PinKindId, type PinOutcomes, type PlacedPin } from './image-pins';
+import { EXOTIC_PINS, PIN_KINDS, type PinKindId, type PinOutcomes, type PlacedPin } from './image-pins';
 import type { ArtKeep } from './art';
 import { barredUnder, LINK_PART_KINDS, notchFor, POST_KEEP, SINK_APART, type PlaceStack } from './stack';
 
@@ -263,6 +263,18 @@ const EXOTIC_PLACES: Record<ExoticTypeId, { zones: number[]; per: number; most: 
   humiditySensors: { zones: [PASSIVES, LOGIC, POUR], per: 5000, most: 4, apart: 22 },
   filamentLamps: { zones: [LOGIC, POWER, PASSIVES], per: 5000, most: 4, apart: 20 },
   potCores: { zones: [POWER, PASSIVES, LOGIC], per: 6500, most: 3, apart: 26 },
+  movingMeters: { zones: [LOGIC, PASSIVES, POWER], per: 12500, most: 2, apart: 38 },
+  flipDots: { zones: [LOGIC, CORE, PASSIVES], per: 12000, most: 2, apart: 38 },
+  magicEyes: { zones: [LOGIC, POWER, PASSIVES], per: 13000, most: 2, apart: 35 },
+  cameras: { zones: [LOGIC, CORE, POUR], per: 15000, most: 2, apart: 32 },
+  pirSensors: { zones: [LOGIC, PASSIVES, POUR], per: 10000, most: 2, apart: 32 },
+  rangefinders: { zones: [LOGIC, PASSIVES, CORE], per: 16000, most: 1, apart: 46 },
+  fans: { zones: [POWER, CORE, LOGIC], per: 16000, most: 2, apart: 42 },
+  speakers: { zones: [LOGIC, PASSIVES, POWER], per: 14000, most: 2, apart: 36 },
+  vibrationMotors: { zones: [LOGIC, POWER, PASSIVES], per: 11000, most: 2, apart: 30 },
+  opticalEncoders: { zones: [LOGIC, CORE, PASSIVES], per: 12000, most: 2, apart: 38 },
+  transformers: { zones: [POWER, LOGIC, POUR], per: 9500, most: 3, apart: 34 },
+  springTanks: { zones: [LOGIC, PASSIVES, POUR], per: 20000, most: 1, apart: 60 },
 };
 
 /** How the fillers are tuned to the picture: the camera and target, and the tone of a placement drawn without copper, over the target's grid. */
@@ -797,20 +809,27 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
       }
     }
   };
-  /** Which way a row of parts runs to read left to right on the sheet: a unit step along x or y. */
-  const readingStep = (): [number, number] => {
-    const c = guidance ? guidance.cam.cb : Math.cos((set.bearing * Math.PI) / 180), sn = guidance ? guidance.cam.sb : Math.sin((set.bearing * Math.PI) / 180);
-    return Math.abs(c) >= Math.abs(sn) ? [Math.sign(c) || 1, 0] : [0, -Math.sign(sn) || 1];
-  };
+  const rightX = guidance?.cam.cb ?? cb, rightY = -(guidance?.cam.sb ?? sb);
+  /** Which way a row of parts runs to read left to right on the sheet, a unit step along x or y. */
+  const readingStep = (): [number, number] => Math.abs(rightX) >= Math.abs(rightY) ? [Math.sign(rightX), 0] : [0, Math.sign(rightY)];
   /** The side of the drawing, as seen on the sheet, that a board edge facing `normal` lies on. */
   const sideOf = ([nx, ny]: [number, number]): EdgeSide => {
-    const cb = guidance ? guidance.cam.cb : Math.cos((set.bearing * Math.PI) / 180), sb = guidance ? guidance.cam.sb : Math.sin((set.bearing * Math.PI) / 180);
     // Across the sheet, and up it (far) as the camera's tilt foreshortens it.
-    const across = nx * cb - ny * sb, up = (nx * sb + ny * cb) * Math.sin((set.tilt * Math.PI) / 180);
+    const across = nx * rightX + ny * rightY, up = (ny * rightX - nx * rightY) * Math.sin((set.tilt * Math.PI) / 180);
     return Math.abs(across) >= Math.abs(up) ? (across > 0 ? 'right' : 'left') : up > 0 ? 'far' : 'near';
   };
   /** The quarter turn that lays a part's length across the sheet, so what is on it reads along it. */
   const readingTurn = (): Part['rot'] => (readingStep()[0] ? 0 : 1);
+  /** Displays read across the sheet. A pin can take the other axis if space is tight. */
+  const exoticTurns = (t: ExoticTypeId, pinned: boolean): Part['rot'][] => {
+    if (t === 'airCaps' || t === 'detectors') return pinned ? [0, 1, 2, 3] : [Math.floor(rnd() * 4) as Part['rot']];
+    if (t !== 'vfds' && t !== 'movingMeters' && t !== 'flipDots') return [0, 1];
+    // A VFD turns the lettering itself. Turn the whole meter or dot matrix upright.
+    const x = t !== 'vfds' && rightX < 0 ? 2 : 0;
+    const y = t !== 'vfds' && rightY < 0 ? 3 : 1;
+    const turns: Part['rot'][] = readingTurn() === 0 ? [x, y] : [y, x];
+    return pinned ? turns : [turns[0]];
+  };
   /**
    * A row of parts centred near (x, y), each `pitch` on from the last in reading order: the first
    * of `counts` (all of them, then fewer) that fits. Returns how many were put down.
@@ -968,37 +987,22 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
         return !!nearPin(pin, exotic('valves'), [0]);
       case 'nixies':
         return putRow(nixieRow(4), pin.x, pin.y, PIN_REACH, null, { pinned: true }, [4, 2, 1]) > 0;
-      case 'vfd':
-        return !!nearPin(pin, exotic('vfds'), [readingTurn(), (1 - readingTurn()) as Part['rot']]);
-      case 'airVariable':
-        return !!nearPin(pin, exotic('airCaps'), [0, 1, 2, 3]);
       case 'coreMemory': {
         const s = exotic('coreMemory');
         return !!(nearPin(pin, s) || (s.size[0] > 8 && nearPin(pin, { ...s, size: [8] })));
       }
-      case 'airCoil':
-        return !!nearPin(pin, exotic('airCoils'));
       case 'bareDie':
         return !!nearPin(pin, exotic('bareDies'), [0]);
       case 'dekatrons':
         return putRow(dekatronRow(3), pin.x, pin.y, PIN_REACH, null, { pinned: true }, [3, 2, 1]) > 0;
-      case 'relay':
-        return !!nearPin(pin, exotic('relays'));
-      case 'crystalDetector':
-        return !!nearPin(pin, exotic('detectors'), [0, 1, 2, 3]);
-      case 'spiderwebCoil': return !!nearPin(pin, exotic('spiderwebCoils'));
-      case 'eprom': return !!nearPin(pin, exotic('eproms'));
-      case 'waferSwitch': return !!nearPin(pin, exotic('waferSwitches'));
-      case 'reedSwitch': return !!nearPin(pin, exotic('reedSwitches'));
-      case 'humiditySensor': return !!nearPin(pin, exotic('humiditySensors'));
-      case 'filamentLamp': return !!nearPin(pin, exotic('filamentLamps'));
-      case 'potCore': return !!nearPin(pin, exotic('potCores'));
       case 'ferriteRod': {
         const s = exotic('ferriteRods');
         return !!(nearPin(pin, s) || (s.size[0] > 40 && nearPin(pin, { ...s, size: [40, 4] })));
       }
-      default:
-        return false;
+      default: {
+        const type = EXOTIC_TYPE_IDS.find(t => EXOTIC_PINS[t] === pin.kind);
+        return !!type && !!nearPin(pin, exotic(type), exoticTurns(type, true));
+      }
     }
   };
 
@@ -1109,7 +1113,7 @@ export function place(hw: number, hh: number, plan: Plan, set: Settings, edge: b
           placed = putRow(Array.from({ length: n }, () => s), site.x, site.y, 6, plan0.zones, opts, undefined, relayTurn()) > 0;
         } else {
           const s = exotic(t);
-          const rots: Part['rot'][] = t === 'vfds' ? [readingTurn()] : t === 'airCaps' || t === 'detectors' ? [Math.floor(rnd() * 4) as Part['rot']] : [0, 1];
+          const rots = exoticTurns(t, false);
           near(site.x, site.y, 6, (x, y) => rots.some((r) => (placed = !!put(s, x, y, r, plan0.zones, opts))));
         }
         if (placed) done.push([site.x, site.y]);

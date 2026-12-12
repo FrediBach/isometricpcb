@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from 'vitest';
 import { MaskField, newMask, validMasks } from '@/image-masks';
-import { newPin } from '@/image-pins';
+import { EXOTIC_PINS, newPin } from '@/image-pins';
 import { LOGIC } from '@/board';
 import { place } from '@/place';
 import { neutralRule, PARTS, SIZE_RANGE, span, validRules, type PartRule } from '@/part-rules';
@@ -16,9 +16,10 @@ import { fixturePicture } from '../support/pictures';
 const rule = (type: PartRule['type'], more: Partial<PartRule> = {}): PartRule => ({ ...neutralRule(type), ...more });
 
 test.each([
-  ['spiderwebCoils', 'spiderwebCoil'], ['eproms', 'eprom'], ['waferSwitches', 'waferSwitch'],
-  ['reedSwitches', 'reedSwitch'], ['humiditySensors', 'humiditySensor'], ['filamentLamps', 'filamentLamp'], ['potCores', 'potCore'],
-] as const)('%s honours its own size and orientation rules in automatic placement and as a pin', (type, pin) => {
+  'spiderwebCoils', 'eproms', 'waferSwitches', 'reedSwitches', 'humiditySensors', 'filamentLamps', 'potCores',
+  'movingMeters', 'flipDots', 'magicEyes', 'cameras', 'pirSensors', 'rangefinders', 'fans', 'speakers',
+  'vibrationMotors', 'opticalEncoders', 'transformers', 'springTanks',
+] as const)('%s honours its own size and orientation rules in automatic placement and as a pin', (type) => {
   const field = new Float32Array(400).fill(1);
   const plan = { x0: -50, y0: -50, W: 20, H: 20, cell: 5, zone: new Uint8Array(400).fill(LOGIC), fill: field, pour: field, weight: field, tone: field };
   const set = { ...REFERENCE_SETTINGS, bearing: 0, partsOff: [...PART_TYPE_IDS] };
@@ -31,10 +32,20 @@ test.each([
     expect(part.rot % 2).toBe(0);
   }
   const pinned = place(50, 50, plan, { ...set, partRules: [rule(type, { least: middle, turn: 0, chance: 0 })] }, false,
-    undefined, undefined, [{ id: 'p1', kind: pin, x: 0, y: 0 }]);
+    undefined, undefined, [{ id: 'p1', kind: EXOTIC_PINS[type], x: 0, y: 0 }]);
   expect(pinned.parts).toHaveLength(1);
   expect(pinned.parts[0]).toMatchObject(large);
   expect(pinned.parts[0].rot % 2).toBe(1);
+});
+
+test.each([[0, 0], [90, 3], [180, 2], [270, 1]])('scales and dot matrices read left to right at bearing %i', (bearing, rot) => {
+  const field = new Float32Array([1]);
+  const plan = { x0: -50, y0: -50, W: 1, H: 1, cell: 100, zone: new Uint8Array([LOGIC]), fill: field, pour: field, weight: field, tone: field };
+  const set = { ...REFERENCE_SETTINGS, bearing, smallParts: 0, mediumParts: 0, largeParts: 0 };
+  const { parts } = place(50, 50, plan, set, false, undefined, undefined, [
+    { id: 'm', kind: 'movingMeter', x: -22, y: 0 }, { id: 'd', kind: 'flipDot', x: 22, y: 0 },
+  ]);
+  expect(parts.map(p => p.rot)).toEqual([rot, rot]);
 });
 
 describe('links', () => {

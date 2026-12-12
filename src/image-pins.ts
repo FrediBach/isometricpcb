@@ -10,6 +10,7 @@
  * interface uses it too, to show and drag the pins over the preview.
  */
 import type { Zone } from './board';
+import type { ExoticTypeId } from './part-types';
 import { apply, compose, type PictureMap } from './image-map';
 
 /**
@@ -91,6 +92,18 @@ const kinds = {
   humiditySensor: { label: 'Capacitive humidity sensor', stage: 'part', note: 'Two interleaved comb electrodes on the face of a ceramic tile.', hint: PART_HINT },
   filamentLamp: { label: 'Subminiature incandescent lamp', stage: 'part', note: 'A clear wire-ended bulb with a coiled filament between two support wires.', hint: PART_HINT },
   potCore: { label: 'Ferrite pot-core inductor', stage: 'part', note: 'Clipped ferrite cups enclose a winding visible through two side windows.', hint: PART_HINT },
+  movingMeter: { label: 'Moving-coil meter', stage: 'part', note: 'A pointer sweeps a graduated arc above a round pivot.', hint: PART_HINT },
+  flipDot: { label: 'Flip-dot display', stage: 'part', note: 'A seven by five matrix of discs flips to show a pattern.', hint: PART_HINT },
+  magicEye: { label: 'Magic eye tube', stage: 'part', note: 'A tuning indicator with a fan of light around a central cap inside the glass.', hint: PART_HINT },
+  camera: { label: 'Board camera', stage: 'part', note: 'A stepped lens barrel with an iris over the image sensor.', hint: PART_HINT },
+  pir: { label: 'PIR motion sensor', stage: 'part', note: 'A passive infrared sensor under a faceted Fresnel dome.', hint: PART_HINT },
+  ultrasonic: { label: 'Ultrasonic rangefinder', stage: 'part', note: 'A transmitter and receiver sit side by side under metal grilles.', hint: PART_HINT },
+  fan: { label: 'Axial fan', stage: 'part', note: 'Swept blades surround the motor hub in an open square frame.', hint: PART_HINT },
+  speaker: { label: 'Cone loudspeaker', stage: 'part', note: 'A suspended cone with a domed dust cap in the centre.', hint: PART_HINT },
+  vibrationMotor: { label: 'Vibration motor', stage: 'part', note: 'A small cylindrical motor with an off-centre weight on its shaft.', hint: PART_HINT },
+  opticalEncoder: { label: 'Optical encoder', stage: 'part', note: 'A slotted code wheel passes through the fork of an optical reader.', hint: PART_HINT },
+  transformer: { label: 'Open-frame transformer', stage: 'part', note: 'Copper windings wrap around a laminated core held together by corner bolts.', hint: PART_HINT },
+  springTank: { label: 'Spring reverb tank', stage: 'part', note: 'Fine springs stretch between two transducers in an open metal tray.', hint: PART_HINT },
 
   usbc: { label: 'USB-C socket', stage: 'edge', note: 'A USB-C socket on the edge nearest the pin, opening outwards.', hint: EDGE_HINT },
   usba: { label: 'USB-A socket', stage: 'edge', note: 'A USB-A socket on the edge nearest the pin, opening outwards.', hint: EDGE_HINT },
@@ -116,6 +129,17 @@ export type PinKindId = keyof typeof kinds;
 export const PIN_KINDS: Record<PinKindId, PinKind> = kinds;
 export const PIN_KIND_IDS = Object.keys(PIN_KINDS) as PinKindId[];
 
+/** The pin for each exotic type, in the order the panel lists them. */
+export const EXOTIC_PINS: Record<ExoticTypeId, PinKindId> = {
+  valves: 'valve', nixies: 'nixies', vfds: 'vfd', airCaps: 'airVariable', coreMemory: 'coreMemory',
+  airCoils: 'airCoil', bareDies: 'bareDie', dekatrons: 'dekatrons', relays: 'relay', detectors: 'crystalDetector',
+  ferriteRods: 'ferriteRod', spiderwebCoils: 'spiderwebCoil', eproms: 'eprom', waferSwitches: 'waferSwitch',
+  reedSwitches: 'reedSwitch', humiditySensors: 'humiditySensor', filamentLamps: 'filamentLamp', potCores: 'potCore',
+  movingMeters: 'movingMeter', flipDots: 'flipDot', magicEyes: 'magicEye', cameras: 'camera',
+  pirSensors: 'pir', rangefinders: 'ultrasonic', fans: 'fan', speakers: 'speaker', vibrationMotors: 'vibrationMotor',
+  opticalEncoders: 'opticalEncoder', transformers: 'transformer', springTanks: 'springTank',
+};
+
 /** The groups the panel lists the kinds in. */
 export const PIN_GROUPS: { caption: string; kinds: PinKindId[] }[] = [
   { caption: 'Blocks', kinds: ['bareBoard', 'groundPour', 'routing', 'passives', 'logic', 'processorBlock', 'powerBlock'] },
@@ -124,7 +148,7 @@ export const PIN_GROUPS: { caption: string; kinds: PinKindId[] }[] = [
   { caption: 'Controls and indicators', kinds: ['button', 'slideSwitch', 'dipSwitch', 'trimmer', 'pot', 'toggle', 'encoder', 'display', 'led', 'sounder', 'piezo', 'mic'] },
   { caption: 'Connectors on the edge', kinds: ['usbc', 'usba', 'rj45', 'jack', 'terminal', 'sdslot', 'jst', 'ffc', 'edgeHeader', 'edgeButton'] },
   { caption: 'On the board', kinds: ['coax', 'header', 'testLoop', 'hole'] },
-  { caption: 'Exotic', kinds: ['valve', 'nixies', 'vfd', 'airVariable', 'coreMemory', 'airCoil', 'bareDie', 'dekatrons', 'relay', 'crystalDetector', 'ferriteRod', 'spiderwebCoil', 'eprom', 'waferSwitch', 'reedSwitch', 'humiditySensor', 'filamentLamp', 'potCore'] },
+  { caption: 'Exotic', kinds: Object.values(EXOTIC_PINS) },
   { caption: 'The part under the pin', kinds: ['removePart', 'turnPart', 'swapPart', 'seed'] },
 ];
 

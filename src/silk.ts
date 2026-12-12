@@ -12,6 +12,7 @@ import { to92Ring } from './footprints';
 import { letter, measure } from './lettering';
 import { LOD, shows } from './lod';
 import { boardYear } from './markings';
+import { packageStyle } from './package-style';
 
 /** Clearance between the silkscreen and the board edge, mm. */
 export const SILK_EDGE = 0.4;
@@ -25,7 +26,7 @@ type Box = [number, number, number, number];
 const overlaps = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
 /** Packages whose box carries a pin-one dot. */
-const PIN_ONE = new Set<Part['kind']>(['gull', 'qfn', 'bga', 'sot', 'dip', 'eprom', 'zif', 'header', 'sot223', 'sip', 'trimmer', 'dip-switch', 'seven-segment', 'radio-module', 'reflective-sensor']);
+const PIN_ONE = new Set<Part['kind']>(['gull', 'qfn', 'bga', 'sot', 'dip', 'eprom', 'zif', 'header', 'sot223', 'sip', 'trimmer', 'dip-switch', 'seven-segment', 'radio-module', 'reflective-sensor', 'camera', 'flip-dot', 'ultrasonic', 'fan', 'transformer']);
 
 /** A closed circle of `n` segments, its last point on its first. */
 function loop(cx: number, cy: number, r: number, n: number): number[] {
@@ -95,6 +96,8 @@ export function silkscreen(board: SilkBoard, cam: Camera, name: string, seed: nu
       case 'toroid':
       case 'filament-lamp':
       case 'pot-core':
+      case 'pir':
+      case 'magic-eye':
       case 'valve':
       case 'nixie':
       case 'dekatron':
@@ -131,6 +134,11 @@ export function silkscreen(board: SilkBoard, cam: Camera, name: string, seed: nu
         silk.push(loop(x - ux * 1.2, y - uy * 1.2, 10.3, 40));
         break;
       }
+      case 'speaker':
+        // The round basket can also come with a square mounting flange.
+        if (packageStyle(p.seed)) rect(x - hx, y - hy, x + hx, y + hy);
+        else silk.push(loop(x, y, Math.min(hx, hy), 32));
+        break;
       case 'cell': {
         // A box, and a plus inside it at the plus end (+a).
         rect(x - hx, y - hy, x + hx, y + hy);

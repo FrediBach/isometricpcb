@@ -501,13 +501,15 @@ function shape(kind: string, size: readonly number[]): Foot {
       // Size 1 is the through-hole holder: drilled pins for its clip and for the contact under the cell.
       if (size[0] === 1) return { prefix: 'BT', hl: 11.5, hw: 10.8, h: 4.2, pads: [{ a: -10.6, b: 0, ha: 0.9, hb: 0.9, round: true, role: 'pwr' }, { a: 10.6, b: 0, ha: 0.9, hb: 0.9, round: true, role: 'pwr' }, { a: 0, b: 0, ha: 1.0, hb: 1.0, round: true, role: 'gnd' }] };
       return { prefix: 'BT', hl: 11.5, hw: 10.8, h: 4.2, pads: [{ a: -11, b: 0, ha: 1.2, hb: 1.4, role: 'pwr' }, { a: 11, b: 0, ha: 1.2, hb: 1.4, role: 'pwr' }, { a: 0, b: 0, ha: 3, hb: 3, round: true, role: 'gnd' }] };
+    case 'magic-eye':
     case 'valve': {
       // A noval valve (size 0) or a smaller seven-pin one (1) in its socket: the pins on a circle with one place left empty.
-      const v = VALVES[size[0] ? 1 : 0];
+      const v = VALVES[kind === 'valve' && size[0] ? 1 : 0];
       const pads: LocalPad[] = Array.from({ length: v.pins }, (_, i) => {
         const t = (i / (v.pins + 1)) * Math.PI * 2 + Math.PI / 2;
         return { a: Math.cos(t) * v.pinR, b: Math.sin(t) * v.pinR, ha: 0.8, hb: 0.8, round: true, role: (i === 3 ? 'pwr' : i === 4 ? 'gnd' : 'sig') as Pad['role'] };
       });
+      if (kind === 'magic-eye') return { prefix: 'V', hl: size[0] / 2 + 0.3, hw: size[0] / 2 + 0.3, h: size[0] * 1.55, pads };
       return { prefix: 'V', hl: v.socket + 0.3, hw: v.socket + 0.3, h: v.h, pads };
     }
     case 'nixie': {
@@ -630,6 +632,68 @@ function shape(kind: string, size: readonly number[]): Foot {
     case 'pot-core': {
       const diameter = size[0];
       return { prefix: 'L', hl: diameter / 2 + 0.7, hw: diameter / 2 + 0.4, h: diameter * 0.76 + 1, pads: row(2, diameter * 0.56, 0, 0.85) };
+    }
+    case 'moving-meter':
+      return { prefix: 'M', hl: size[0] / 2 + 0.3, hw: size[0] * 0.375 + 0.3, h: 7, pads: row(2, 10.16, -3.81, 0.85) };
+    case 'flip-dot': {
+      // Seven columns by five rows of discs. Size gives the pitch of the discs.
+      const pads = [...row(6, 2.54, -5.08, 0.75, 'sig', [0, -1]), ...row(6, 2.54, 5.08, 0.75, 'sig', [0, 1])];
+      pads[0].role = 'gnd';
+      pads[6].role = 'pwr';
+      return { prefix: 'DS', hl: 3.5 * size[0] + 1.5, hw: 2.5 * size[0] + 1.5, h: 5.5, pads };
+    }
+    case 'camera': {
+      const half = size[0] / 2 + 0.3, b = size[0] === 14 ? 5.08 : 7.62;
+      const pads = [...row(4, 2.54, -b, 0.7, 'sig', [0, -1]), ...row(4, 2.54, b, 0.7, 'sig', [0, 1])];
+      pads[0].role = 'pwr';
+      pads[3].role = 'gnd';
+      return { prefix: 'CAM', hl: half, hw: half, h: size[0] * 0.8, pads };
+    }
+    case 'pir':
+    case 'ultrasonic': {
+      const d = size[0], pir = kind === 'pir';
+      const pads = row(pir ? 3 : 4, 2.54, pir ? 0 : -d / 2, 0.75, 'sig', [0, -1]);
+      pads[0].role = 'pwr';
+      pads[pads.length - 1].role = 'gnd';
+      if (pir) return { prefix: 'U', hl: d / 2 + 0.3, hw: d / 2 + 0.3, h: d * 0.65, pads };
+      return { prefix: 'U', hl: d + 2.3, hw: d / 2 + 1.8, h: 4 + d * 0.65, pads };
+    }
+    case 'fan': {
+      const half = size[0] / 2;
+      const pads = row(3, 2.54, 1 - half, 0.75, 'sig', [0, -1]);
+      pads[0].role = 'gnd';
+      pads[1].role = 'pwr';
+      return { prefix: 'M', hl: half + 0.4, hw: half + 0.4, h: size[0] * 0.32, pads };
+    }
+    case 'speaker':
+      return { prefix: 'LS', hl: size[0] / 2 + 0.4, hw: size[0] / 2 + 0.4, h: size[0] * 0.32, pads: row(2, size[0] * 0.48, 0, 0.85) };
+    case 'vibration-motor': {
+      const d = size[0];
+      const pads: LocalPad[] = row(2, 2.54, 0, 0.75).map(p => ({ ...p, a: -1.4 * d, b: p.a, out: [-1, 0] }));
+      pads[0].role = 'gnd';
+      pads[1].role = 'pwr';
+      return { prefix: 'M', hl: d * 1.5 + 0.4, hw: d * 0.62 + 0.4, h: d * 1.25, pads };
+    }
+    case 'optical-encoder': {
+      // The reader straddles the rim of the code wheel on the +a side.
+      const r = size[0] / 2;
+      const pads: LocalPad[] = row(4, 2.54, 0, 0.75).map(p => ({ ...p, a: r + 1.3, b: p.a, out: [1, 0] }));
+      pads[0].role = 'pwr';
+      pads[3].role = 'gnd';
+      return { prefix: 'ENC', hl: r + 2.8, hw: r + 0.4, h: 8.4, pads };
+    }
+    case 'transformer': {
+      // The primary and centre-tapped secondary emerge on opposite sides of the bobbin.
+      const d = size[0], b = d === 18 ? 5.08 : 7.62;
+      const pads = [...row(2, 10.16, -b, 0.85, 'sig', [0, -1]), ...row(3, 5.08, b, 0.85, 'sig', [0, 1])];
+      return { prefix: 'T', hl: d / 2 + 0.4, hw: d * 0.38 + 0.4, h: d * 0.68, pads };
+    }
+    case 'spring-tank': {
+      // A coil at either end of the tray, each with a signal and a return.
+      const pads: LocalPad[] = [];
+      for (const side of [-1, 1]) for (const b of [-2.54, 2.54])
+        pads.push({ a: side * (size[0] / 2 - 3), b, ha: 0.8, hb: 0.8, round: true, role: b < 0 ? 'sig' : 'gnd', out: [side, 0] });
+      return { prefix: 'DL', hl: size[0] / 2 + 0.4, hw: 7.4, h: 6.4, pads };
     }
     case 'tp':
       return { prefix: 'TP', hl: size[0] / 2 + 0.3, hw: size[0] / 2 + 0.3, h: 0, pads: [{ a: 0, b: 0, ha: size[0] / 2, hb: size[0] / 2, round: true, role: 'sig' }] };

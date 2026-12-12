@@ -28,6 +28,18 @@ export const KINDS: [string, number[]][] = [
   ['humidity-sensor', [7]], ['humidity-sensor', [11]],
   ['filament-lamp', [3]], ['filament-lamp', [5]],
   ['pot-core', [14]], ['pot-core', [20]],
+  ['moving-meter', [20]], ['moving-meter', [26]],
+  ['flip-dot', [2.54]], ['flip-dot', [3.5]],
+  ['magic-eye', [16]], ['magic-eye', [20]],
+  ['camera', [14]], ['camera', [18]],
+  ['pir', [12]], ['pir', [16]],
+  ['ultrasonic', [10]], ['ultrasonic', [16]],
+  ['fan', [20]], ['fan', [25]],
+  ['speaker', [16]], ['speaker', [23]],
+  ['vibration-motor', [6]], ['vibration-motor', [8]],
+  ['optical-encoder', [16]], ['optical-encoder', [22]],
+  ['transformer', [18]], ['transformer', [24]],
+  ['spring-tank', [38]], ['spring-tank', [50]],
   ['jst', [4]], ['terminal', [3]], ['sdslot', []], ['to220', []], ['dip', [16]], ['axial', [6.3, 2.4, 10.16]], ['disc', [5]], ['coin', []], ['tp', [1.5]],
 ];
 

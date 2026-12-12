@@ -105,6 +105,18 @@ export const PARTS: Record<ComponentTypeId, PartSpec[]> = {
   humiditySensors: sized('humidity-sensor', [7], [11]),
   filamentLamps: sized('filament-lamp', [3], [5]),
   potCores: sized('pot-core', [14], [20]),
+  movingMeters: sized('moving-meter', [20], [26]),
+  flipDots: sized('flip-dot', [2.54], [3.5]),
+  magicEyes: sized('magic-eye', [16], [20]),
+  cameras: sized('camera', [14], [18]),
+  pirSensors: sized('pir', [12], [16]),
+  rangefinders: sized('ultrasonic', [10], [16]),
+  fans: sized('fan', [20], [25]),
+  speakers: sized('speaker', [16], [23]),
+  vibrationMotors: sized('vibration-motor', [6], [8]),
+  opticalEncoders: sized('optical-encoder', [16], [22]),
+  transformers: sized('transformer', [18], [24]),
+  springTanks: sized('spring-tank', [38], [50]),
 };
 
 /** The longer side of a part's footprint, pads included, mm. */

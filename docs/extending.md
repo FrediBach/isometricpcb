@@ -7,8 +7,9 @@
 3. **Silkscreen** (`src/silk.ts`): a `case` if its legend isn't a plain box.
 4. **Placement** (`src/place.ts`): where it goes: in a zone's row filler, beside a host with `beside()`, or as a connector option. Respect [board-rules.md](board-rules.md).
 5. **Type** (`src/part-types.ts`): the type of component its switch falls under, in `BY_KIND` or, if its size decides, in `partType()`. List it in its type's `PARTS` in `src/part-rules.ts` in every size the layout uses, so size rules can swap to and from it and its type's size dials reach it. An exotic, opt-in kind gets a type of its own in `EXOTIC_TYPES` and `EXOTIC_KINDS` instead, and its blocks, count and spacing in `EXOTIC_PLACES` (`src/place.ts`); the ordinary fillers never place it.
-6. Add it to `KINDS` in `lab/package-cases.ts`, run `npm test`, look at the drawings, and if it changes what a zone lays down, `npm run calibrate -- --write`.
-7. Add it to the README's part table.
+6. Give an exotic type a pin in `kinds` and `EXOTIC_PINS` in `src/image-pins.ts` and a symbol in `src/components/pin-icons.ts`. The placer picks a single part from the catalogue unless `pinPart()` gives it special treatment. Include drilled kinds in `THROUGH_HOLE` in `src/route.ts`. Check which decks can carry it and whether it can stand under a deck in `src/stack.ts`.
+7. Add it to `KINDS` in `lab/package-cases.ts`, run `npm test`, look at the drawings, and if it changes what a zone lays down, `npm run calibrate -- --write`.
+8. Add it to the README's part table.
 
 ## A variant of a kind of part
 

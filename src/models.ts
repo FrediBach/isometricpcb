@@ -321,15 +321,22 @@ function lying(B: Build, f: Frame, a0: number, a1: number, r: number, zc: number
   out.casts.push({ ring: box(f, (a0 + a1) / 2, 0, (a1 - a0) / 2, r), h: zc + r * zScale });
 }
 
-/** A ring round a lying cylinder at `a`, such as a colour band; its far side hides behind the body. */
-function band(B: Build, f: Frame, a: number, r: number, zc: number, out: Solid): void {
+/** Spacing along a winding, allowing for the camera shortening its axis on paper. */
+function turnPitch(B: Build, f: Frame, pitch: number, gap: number): number {
+  const { cam } = B;
+  const along = Math.hypot(f.ux * cam.cb - f.uy * cam.sb, (f.ux * cam.sb + f.uy * cam.cb) * cam.sa);
+  return spaced(cam, pitch, gap / along);
+}
+
+/** A ring round a lying cylinder at `a`, such as a colour band or a turn of a winding. */
+function band(B: Build, f: Frame, a: number, r: number, zc: number, out: Solid, zScale = 1, pen = TOPS): void {
   const n = segments(B, r);
   const pts: number[] = [];
   for (let i = 0; i < n; i++) {
     const t = (i / n) * Math.PI * 2;
-    pts.push(...P3(f, a, Math.cos(t) * (r + 0.02), zc + Math.sin(t) * (r + 0.02)));
+    pts.push(...P3(f, a, Math.cos(t) * (r + 0.02), zc + Math.sin(t) * (r + 0.02) * zScale));
   }
-  out.lines.push({ pen: TOPS, pts, closed: true, layer: 'tops' });
+  out.lines.push({ pen, pts, closed: true, layer: pen === TOPS ? 'tops' : 'parts' });
 }
 
 /** Dark hatching on a lying cylinder: lines along it round the half that faces the viewer, the far ones hidden by the body. */
@@ -410,14 +417,14 @@ function legs(B: Build, f: Frame, pads: LocalPad[], z: number, out: Solid): void
   for (const p of pads) out.lines.push({ pen: LINEWORK, layer: 'leads', pts: [...P3(f, p.a, p.b, z), ...P3(f, p.a, p.b, 0)] });
 }
 
-/** Close a lid around its openings, with a floor and inner walls beneath each one. */
-function recessedLid(rim: number[], openings: number[][], z: number, floor: number, layer: LayerId, out: Solid): void {
+/** Close a lid around its openings, with inner walls and a floor unless punched through. */
+function recessedLid(rim: number[], openings: number[][], z: number, floor: number, layer: LayerId, out: Solid, through = false): void {
   const top = at(rim, z);
   out.faces.push([top, ...openings.map((ring) => at(ring, z))]);
   lines(out, layer, LINEWORK, [top], true);
   for (const ring of openings) {
     const bottom = at(ring, floor);
-    if (floor > 0) out.faces.push([bottom]);
+    if (!through && floor > 0) out.faces.push([bottom]);
     lines(out, layer, LINEWORK, [at(ring, z), bottom], true);
     for (let i = 0; i < ring.length; i += 2) {
       const j = (i + 2) % ring.length;
@@ -427,17 +434,22 @@ function recessedLid(rim: number[], openings: number[][], z: number, floor: numb
   }
 }
 
+/** Project all the walls onto the board, including those facing away from the viewer. */
+function castWalls(body: number[], z0: number, z1: number, out: Solid): void {
+  const shade = out.shade ??= [];
+  for (let i = 0; i < body.length; i += 2) {
+    const j = (i + 2) % body.length;
+    const ax = body[i], ay = body[i + 1], bx = body[j], by = body[j + 1];
+    shade.push([[ax, ay, z0, bx, by, z0, bx, by, z1, ax, ay, z1]]);
+  }
+}
+
 /** A body standing on wire leads casts its sides as well as its lid onto the board. */
-function leadedBody(B: Build, f: Frame, pads: LocalPad[], body: number[], z0: number, z1: number, out: Solid): void {
-  prism(B, body, z0, z1, { pen: LINEWORK, cast: false }, out);
+function leadedBody(B: Build, f: Frame, pads: LocalPad[], body: number[], z0: number, z1: number, out: Solid, top = true): void {
+  prism(B, body, z0, z1, { pen: LINEWORK, cast: false, top }, out);
   if (B.set.shadows) {
-    const shade = out.shade ??= [];
-    shade.push([at(body, z1)]);
-    for (let i = 0; i < body.length; i += 2) {
-      const j = (i + 2) % body.length;
-      const ax = body[i], ay = body[i + 1], bx = body[j], by = body[j + 1];
-      shade.push([[ax, ay, z0, bx, by, z0, bx, by, z1, ax, ay, z1]]);
-    }
+    (out.shade ??= []).push([at(body, z1)]);
+    castWalls(body, z0, z1, out);
   }
   legs(B, f, pads, z0, out);
 }
@@ -2413,6 +2425,432 @@ export function model(B: Build, p: Part): Solid {
         const end = r * 0.92;
         for (const side of [-1, 1]) prism(B, box(f, side * end, offset, 0.25, 0.62), 0.35 * k, h, { pen: LINEWORK }, out);
         prism(B, box(f, 0, offset, end + 0.25, 0.62), h, h + 0.6 * k, { pen: LINEWORK }, out);
+      }
+      break;
+    }
+    case 'moving-meter': {
+      const d = s[0], rim = housing(f, 0, 0, d / 2, d * 0.375, style, d * 0.18);
+      const window = housing(f, 0, 0, d * 0.44, d * 0.315, style, d * 0.12);
+      const z = foot.h * k, floor = z - 1.1 * k;
+      leadedBody(B, f, foot.pads, rim, k, z, out, false);
+      recessedLid(rim, [window], z, floor, 'parts', out);
+      darkTop(B, rim, z, out, [window]);
+      // The pivot lies below the centre of the dial.
+      const pivot = -0.17 * d, sweep = [0.93, 0.8, 0.99][style];
+      const dial = (t: number, r: number, h = floor) => P3(f, d * r * Math.sin(t), pivot + d * r * Math.cos(t), h);
+      const arc: number[] = [];
+      const n = segments(B, d * 0.2);
+      for (let i = 0; i <= n; i++) arc.push(...dial(sweep * (2 * i / n - 1), 0.38));
+      lines(out, 'parts', LINEWORK, [arc]);
+      const pitch = d * 0.38 * sweep / 5;
+      const minor = shows(B.cam, LOD.terminal, pitch / 2) ? 4 : shows(B.cam, LOD.terminal, pitch) ? 2 : 1;
+      const cap = d * 0.055;
+      for (let i = 0; i <= 5 * minor; i++) {
+        const t = sweep * (2 * i / (5 * minor) - 1), major = i % minor === 0;
+        lines(out, 'parts', LINEWORK, [[...dial(t, 0.38), ...dial(t, major ? 0.31 : 0.345)]]);
+        if (major && B.set.topHatch && shows(B.cam, LOD.marking, cap * B.cam.sa)) {
+          const a = d * 0.436 * Math.sin(t), b = pivot + d * 0.436 * Math.cos(t);
+          for (const stroke of letter(String(2 * i / minor), a, cap / 2 - b, { h: cap, align: 'center' })) {
+            const pts: number[] = [];
+            for (let j = 0; j < stroke.length; j += 2) pts.push(...P3(f, stroke[j], -stroke[j + 1], floor));
+            lines(out, 'tops', TOPS, [pts]);
+          }
+        }
+      }
+      // A copper pointer sits just above the scale on a slotted spindle.
+      const angle = sweep * (hash(p.seed, 9173) * 1.8 - 0.9), zp = floor + 0.45 * k;
+      const needle = [...dial(angle - 0.16, 0.07, zp), ...dial(angle, 0.375, zp), ...dial(angle + 0.16, 0.07, zp)];
+      if (shows(B.cam, LOD.terminal, d * 0.022)) {
+        out.faces.push([needle]);
+        lines(out, 'parts', COPPER, [needle], true);
+      } else lines(out, 'parts', COPPER, [[...dial(angle, 0, zp), ...dial(angle, 0.375, zp)]]);
+      const [x, y] = P3(f, 0, pivot, floor);
+      cylinder(B, x, y, d * 0.071, floor, z, { pen: LINEWORK }, out);
+      if (shows(B.cam, LOD.screw, d * 0.142))
+        lines(out, 'parts', LINEWORK, [[...P3(f, -d * 0.045, pivot, z), ...P3(f, d * 0.045, pivot, z)]]);
+      break;
+    }
+    case 'flip-dot': {
+      const pitch = s[0], hl = 3.5 * pitch, hw = 2.5 * pitch, z = foot.h * k;
+      const rim = housing(f, 0, 0, hl + 1.2, hw + 1.2, style, 2.5);
+      const face = box(f, 0, 0, hl, hw);
+      leadedBody(B, f, foot.pads, rim, k, z, out, false);
+      recessedLid(rim, [face], z, z - 1.2 * k, 'parts', out);
+      darkTop(B, rim, z, out, [face]);
+      // Each vane flips on a diagonal axle to show one of two faces.
+      const glyph = [
+        ['....#..', '.....#.', '#######', '.....#.', '....#..'],
+        ['.##.##.', '#..#..#', '.#...#.', '..#.#..', '...#...'],
+        ['.#...#.', '.#...#.', '.......', '#.....#', '.#####.'],
+      ][Math.floor(hash(p.seed, 9179) * 3)];
+      const dot = pitch * 0.39, zd = z - 0.32 * k;
+      const full = shows(B.cam, LOD.pin, pitch * B.cam.sa);
+      for (let i = 0; i < 5; i++) for (let j = 0; j < 7; j++) {
+        const a = (j - 3) * pitch, b = (2 - i) * pitch, on = glyph[i][j] === '#';
+        if (!full) {
+          if (on) lines(out, 'parts', COPPER, [[...P3(f, a - dot * 0.8, b, zd), ...P3(f, a + dot * 0.8, b, zd)]]);
+          continue;
+        }
+        const vane = style ? housing(f, a, b, dot, dot, style) : circle(X(f, a, b), Y(f, a, b), dot, segments(B, dot));
+        const top = at(vane, zd);
+        out.faces.push([top]);
+        lines(out, 'parts', on ? COPPER : SHADOWS, [top], true);
+        if (on && B.set.topHatch) hatchFace(B, top, 28, B.cam.gap(TOP_MM), COPPER, out, 'parts');
+        // Keep the glyph legible in a single pen with hatching off.
+        if (on && !B.set.topHatch) lines(out, 'parts', COPPER, [[...P3(f, a - dot, b, zd), ...P3(f, a + dot, b, zd)]]);
+        if (shows(B.cam, LOD.terminal, pitch * 0.12)) {
+          const e = pitch * 0.46;
+          lines(out, 'parts', LINEWORK, [[...P3(f, a - e, b - e, zd - 0.25 * k), ...P3(f, a + e, b + e, zd - 0.25 * k)]]);
+        }
+      }
+      break;
+    }
+    case 'magic-eye': {
+      // The triode drives a fluorescent target under the flat end of the glass.
+      const r = s[0] / 2, h = foot.h * k, base = 0.13 * h, top = 0.88 * h;
+      cylinder(B, p.x, p.y, r, 0, base, { pen: LINEWORK }, out);
+      const glass = r * 0.92;
+      glassy(out, (g) => {
+        prism(B, circle(p.x, p.y, glass, segments(B, glass)), base, 0.94 * h, { pen: LINEWORK, top: false, shade: false }, g);
+        dome(B, p.x, p.y, glass, 0.94 * h, 0.06 * h, g);
+      });
+      glint(B, p.x, p.y, glass, base, 0.94 * h, out);
+      cylinder(B, p.x, p.y, r * 0.64, 0.29 * h, 0.31 * h, { pen: LINEWORK }, out);
+      const plate = housing(f, 0, 0, r * 0.38, r * 0.27, style);
+      prism(B, plate, 0.31 * h, 0.64 * h, { pen: LINEWORK, shade: false }, out);
+      darkSides(B, plate, 0.31 * h, 0.64 * h, out);
+      if (B.set.leads && shows(B.cam, LOD.pin, 2.54)) for (const pad of foot.pads)
+        lines(out, 'leads', LINEWORK, [[...P3(f, pad.a, pad.b, base), ...P3(f, pad.a * 0.44, pad.b * 0.44, 0.29 * h)]]);
+      for (const side of [-1, 1]) {
+        const a = side * r * 0.53;
+        lines(out, 'parts', LINEWORK, [[...P3(f, a, 0, base), ...P3(f, a, 0, 0.8 * h)]]);
+      }
+      cylinder(B, p.x, p.y, r * 0.24, 0.64 * h, 0.79 * h, { pen: LINEWORK }, out);
+      cylinder(B, p.x, p.y, r * 0.81, 0.79 * h, top, { pen: LINEWORK }, out);
+      // A stronger signal closes the shadow between the bright sectors.
+      const count = [1, 2, 4][style], step = Math.PI * 2 / count;
+      const gap = step * (0.05 + 0.15 * hash(p.seed, 9181));
+      const n = Math.ceil(segments(B, r) / count);
+      for (let i = 0; i < count; i++) {
+        const sector: number[] = [];
+        for (const radius of [r * 0.73, r * 0.32]) for (let j = 0; j <= n; j++) {
+          const t = i * step + gap + (step - 2 * gap) * (radius > r * 0.5 ? j : n - j) / n;
+          sector.push(...P3(f, radius * Math.cos(t), radius * Math.sin(t), top));
+        }
+        lines(out, 'parts', COPPER, [sector], true);
+        if (B.set.topHatch) hatchFace(B, sector, 28, B.cam.gap(TOP_MM), COPPER, out, 'parts');
+      }
+      cylinder(B, p.x, p.y, r * 0.25, top, 0.92 * h, { pen: LINEWORK }, out);
+      darkTop(B, circle(p.x, p.y, r * 0.25, segments(B, r * 0.25)), 0.92 * h, out);
+      break;
+    }
+    case 'camera': {
+      const e = s[0] / 2, h = foot.h * k, board = housing(f, 0, 0, e, e, style, 1.5);
+      leadedBody(B, f, foot.pads, board, 1.2 * k, 2.4 * k, out);
+      const bolt = e - 1.4;
+      if (shows(B.cam, LOD.pinOne, 1.2)) for (const a of [-bolt, bolt]) for (const b of [-bolt, bolt])
+        lines(out, 'parts', COPPER, [at(circle(X(f, a, b), Y(f, a, b), 0.65, 12), 2.4 * k)], true);
+      const mount = housing(f, 0, 0, e * 0.68, e * 0.68, style);
+      prism(B, mount, 2.4 * k, h * 0.38, { pen: LINEWORK }, out);
+      darkTop(B, mount, h * 0.38, out);
+      cylinder(B, p.x, p.y, e * 0.59, h * 0.38, h * 0.59, { pen: LINEWORK }, out);
+      // A knurled focus ring, an octagonal locknut or a pair of narrow collars.
+      const grip = e * 0.8, r = [0.69, 0.63, 0.74][style] * e, n = segments(B, r);
+      cylinder(B, p.x, p.y, r, h * 0.59, h, { pen: LINEWORK, top: false }, out);
+      if (style === 1) prism(B, circle(p.x, p.y, grip, 8), h * 0.59, h * 0.76, { pen: LINEWORK }, out);
+      else if (style === 2) for (const z of [0.59, 0.79]) cylinder(B, p.x, p.y, grip, z * h, (z + 0.1) * h, { pen: LINEWORK }, out);
+      else {
+        const fluted = shows(B.cam, LOD.fin, grip * Math.PI / 14);
+        prism(B, circle(p.x, p.y, grip, segments(B, grip)), h * 0.59, h * 0.86, { pen: LINEWORK, shade: !fluted }, out);
+        if (fluted) for (let i = 0; i < 28; i++) {
+          const a = grip * Math.cos(i * Math.PI / 14), b = grip * Math.sin(i * Math.PI / 14);
+          lines(out, 'parts', LINEWORK, [[...P3(f, a, b, h * 0.59), ...P3(f, a, b, h * 0.86)]]);
+        }
+      }
+      // Each iris blade follows one side of the aperture all the way out to the rim.
+      const z = h - 0.55 * k, lens = r * 0.81, blades = [6, 5, 8][style], pupil = lens * [0.39, 0.52, 0.34][style];
+      recessedLid(circle(p.x, p.y, r, n), [circle(p.x, p.y, lens, n)], h, z, 'parts', out);
+      const sweep = Math.acos(pupil * Math.cos(Math.PI / blades) / lens) - Math.PI / blades;
+      const eye: number[] = [], seams = shows(B.cam, LOD.terminal, pupil * 2 * Math.sin(Math.PI / blades));
+      for (let i = 0; i < blades; i++) {
+        const t = i * 2 * Math.PI / blades, corner = P3(f, pupil * Math.cos(t), pupil * Math.sin(t), z);
+        eye.push(corner[0], corner[1]);
+        if (seams) lines(out, 'parts', LINEWORK, [[...corner, ...P3(f, lens * Math.cos(t - sweep), lens * Math.sin(t - sweep), z)]]);
+      }
+      lines(out, 'parts', LINEWORK, [at(eye, z)], true);
+      darkTop(B, eye, z, out);
+      break;
+    }
+    case 'pir': {
+      const r = s[0] / 2, h = foot.h * k, rim = h * [0.3, 0.4, 0.23][style];
+      const n = [10, 8, 12][style], rows = [3, 2, 4][style], angle = [1.3, 1.12, 1.22][style];
+      leadedBody(B, f, foot.pads, circle(p.x, p.y, r * 0.84, segments(B, r)), 0.8 * k, rim - 0.7 * k, out);
+      cylinder(B, p.x, p.y, r, rim - 0.7 * k, rim, { pen: LINEWORK }, out);
+      if (!shows(B.cam, LOD.crease, r * 0.35)) {
+        dome(B, p.x, p.y, r * 0.92, rim, h - rim, out);
+        break;
+      }
+      // A belt of flat Fresnel lenses at each inclination, with a single lens looking straight up.
+      const step = 2 * Math.PI / n, c = Math.cos(step / 2), w = Math.sin(step / 2);
+      const point = (t: number, d: number, z: number, b = 0) =>
+        P3(f, d * Math.cos(t) - b * Math.sin(t), d * Math.sin(t) + b * Math.cos(t), z);
+      let d = r * 0.92, z = rim;
+      for (let j = 0; j <= rows; j++) {
+        const ring: number[] = [];
+        for (let i = 0; i < n; i++) ring.push(...point(i * step, d, z));
+        lines(out, 'parts', LINEWORK, [ring], true);
+        if (j === rows) {
+          out.faces.push([ring]);
+          if (B.set.shadows) (out.shade ??= []).push([ring]);
+          if (shows(B.cam, LOD.terminal, d * 0.38)) lines(out, 'parts', LINEWORK, [at(circle(p.x, p.y, d * 0.56, segments(B, d)), z)], true);
+          break;
+        }
+        const phi = angle * (j + 1) / rows, d1 = r * 0.92 * Math.cos(phi), z1 = rim + (h - rim) * Math.sin(phi) / Math.sin(angle);
+        for (let i = 0; i < n; i++) {
+          const t = i * step, edge = [...point(t, d, z), ...point(t, d1, z1)];
+          const facet = [...edge, ...point(t + step, d1, z1), ...point(t + step, d, z)];
+          out.faces.push([facet]);
+          if (B.set.shadows) (out.shade ??= []).push([facet]);
+          lines(out, 'parts', LINEWORK, [edge]);
+          if (shows(B.cam, LOD.terminal, Math.min(w * (d + d1), Math.hypot(d - d1, z1 - z)) * 0.23)) {
+            const groove: number[] = [];
+            for (let q = 0; q < 16; q++) {
+              const u = q * Math.PI / 8, v = 0.5 + 0.3 * Math.sin(u);
+              groove.push(...point(t + step / 2, c * (d + (d1 - d) * v), z + (z1 - z) * v, w * (d + d1) * 0.3 * Math.cos(u)));
+            }
+            lines(out, 'parts', LINEWORK, [groove], true);
+          }
+        }
+        d = d1;
+        z = z1;
+      }
+      break;
+    }
+    case 'ultrasonic': {
+      const r = s[0] / 2, h = foot.h * k, deck = 2.5 * k;
+      leadedBody(B, f, foot.pads, housing(f, 0, 0, 2 * r + 2, r + 1.5, style, 2), 1.2 * k, deck, out);
+      if (B.set.leads && shows(B.cam, LOD.pin, 2.54)) for (const pad of foot.pads)
+        cylinder(B, X(f, pad.a, pad.b), Y(f, pad.a, pad.b), 0.45, deck, deck + 0.6 * k, { pen: COPPER, layer: 'leads' }, out);
+      // The timing crystal just fits between the transmitter and receiver.
+      prism(B, rounded(X(f, 0, r), Y(f, 0, r), f.ux, f.uy, 2.4, 1, 0.9), deck, deck + 1.5 * k, { pen: LINEWORK }, out);
+      if (shows(B.cam, LOD.pinOne, 1.3)) for (const a of [-2 * r - 0.5, 2 * r + 0.5]) for (const b of [-r, r])
+        lines(out, 'parts', COPPER, [at(circle(X(f, a, b), Y(f, a, b), 0.65, 12), deck)], true);
+      for (const a of [-r - 0.8, r + 0.8]) {
+        const x = X(f, a, 0), y = Y(f, a, 0), mouth = r * [0.8, 0.73, 0.85][style], n = segments(B, r);
+        cylinder(B, x, y, r * 0.86, deck, 3.5 * k, { pen: LINEWORK }, out);
+        cylinder(B, x, y, r, 3.5 * k, h, { pen: LINEWORK, top: false }, out);
+        if (shows(B.cam, LOD.crease, k * B.cam.ca)) lines(out, 'parts', LINEWORK, [at(circle(x, y, r, n), h - k)], true);
+        const z = h - 0.6 * k;
+        recessedLid(circle(x, y, r, n), [circle(x, y, mouth, n)], h, z, 'parts', out);
+        // The grille sits just inside the rolled lip. Its bars open out for a broad pen.
+        const pitch = spaced(B.cam, 0.8, 0.9 / B.cam.sa);
+        if (style === 1) {
+          const hub = mouth * 0.32;
+          cylinder(B, x, y, hub, z, h, { pen: LINEWORK }, out);
+          if (shows(B.cam, LOD.terminal, hub)) for (let i = 0; i < 8; i++) {
+            const t = i * Math.PI / 4, u = Math.cos(t), v = Math.sin(t);
+            lines(out, 'parts', LINEWORK, [[...P3(f, a + hub * u, hub * v, h), ...P3(f, a + mouth * u, mouth * v, h)]]);
+          }
+          if (mouth - hub > 2 * pitch) lines(out, 'parts', LINEWORK, [at(circle(x, y, mouth * 0.66, n), h)], true);
+        } else for (const t of style === 0 ? [0] : [-Math.PI / 4, Math.PI / 4]) {
+          const bars = Math.floor(mouth * 0.94 / pitch);
+          for (let i = -bars; i <= bars; i++) {
+            const v = i * pitch, half = Math.sqrt(mouth * mouth - v * v);
+            const end = (u: number) => P3(f, a + u * Math.cos(t) - v * Math.sin(t), u * Math.sin(t) + v * Math.cos(t), h);
+            lines(out, 'parts', LINEWORK, [[...end(-half), ...end(half)]]);
+          }
+        }
+      }
+      break;
+    }
+    case 'fan': {
+      const r = s[0] / 2, z = foot.h * k, rim = housing(f, 0, 0, r, r, style, 0.45 * r);
+      const openings = [circle(p.x, p.y, 0.89 * r, segments(B, r))];
+      if (shows(B.cam, LOD.pinOne, 0.19 * r)) for (const a of [-0.77, 0.77]) for (const b of [-0.77, 0.77])
+        openings.push(circle(X(f, a * r, b * r), Y(f, a * r, b * r), 0.095 * r, segments(B, 0.095 * r)));
+      prism(B, rim, 0, z, { pen: LINEWORK, top: false, cast: false }, out);
+      const lid = out.faces.length;
+      recessedLid(rim, openings, z, 0, 'parts', out);
+      // The blades sweep back and pitch down across their width. Join their edges in
+      // triangles so the twist hides the motor struts below it, even at a low angle.
+      const count = [5, 7, 9][style], pitch = Math.PI * 2 / count, steps = Math.ceil(segments(B, r) / 6);
+      for (let i = 0; i < count; i++) {
+        const blade: number[] = [];
+        const point = (u: number, side: number) => {
+          const t = pitch * (i + 0.55 * u * u + side * (0.34 + 0.08 * Math.sin(Math.PI * u) - 0.12 * u));
+          const radius = r * (0.29 + 0.55 * u);
+          return P3(f, radius * Math.cos(t), radius * Math.sin(t), z * (0.56 - side * (0.14 + 0.08 * u)));
+        };
+        let a = point(0, -1), b = point(0, 1);
+        blade.push(...a);
+        for (let j = 1; j <= steps; j++) {
+          const c = point(j / steps, -1), d = point(j / steps, 1);
+          out.faces.push([[...a, ...c, ...b]], [[...c, ...d, ...b]]);
+          blade.push(...c);
+          a = c;
+          b = d;
+        }
+        for (let j = steps; j >= 0; j--) blade.push(...point(j / steps, 1));
+        lines(out, 'parts', LINEWORK, [blade], true);
+      }
+      // Leave the gaps between the blades open to the light.
+      if (B.set.shadows) {
+        out.shade = out.faces.slice(lid);
+        castWalls(rim, 0, z, out);
+      }
+      if (shows(B.cam, LOD.fin, 0.14 * r)) for (const arm of [box(f, 0, 0, r * 0.9, r * 0.07), box(f, 0, 0, r * 0.07, r * 0.9)])
+        prism(B, arm, 0, z * 0.12, { pen: LINEWORK }, out);
+      cylinder(B, p.x, p.y, 0.325 * r, 0, z * 0.92, { pen: LINEWORK }, out);
+      const label = circle(p.x, p.y, 0.24 * r, segments(B, 0.24 * r));
+      if (shows(B.cam, LOD.terminal, r * 0.085)) lines(out, 'parts', LINEWORK, [at(label, z * 0.92)], true);
+      darkTop(B, label, z * 0.92, out);
+      break;
+    }
+    case 'speaker': {
+      const r = s[0] / 2, z = foot.h * k, n = segments(B, r);
+      const rim = style ? housing(f, 0, 0, r, r, style) : circle(p.x, p.y, r, n);
+      const mouth = circle(p.x, p.y, r * 0.82, n), holes = [mouth];
+      if (style && shows(B.cam, LOD.pinOne, 0.14 * r)) for (const a of [-0.68, 0.68]) for (const b of [-0.68, 0.68])
+        holes.push(circle(X(f, a * r, b * r), Y(f, a * r, b * r), r * 0.07, segments(B, r * 0.07)));
+      cylinder(B, p.x, p.y, r * 0.59, 0, z * 0.32, { pen: LINEWORK }, out);
+      prism(B, rim, z * 0.32, z, { pen: LINEWORK, top: false }, out);
+      recessedLid(rim, holes, z, z * 0.32, 'parts', out);
+      // The rubber surround carries a paper cone down to the voice coil under the dust cap.
+      const outer = r * 0.69, inner = r * [0.24, 0.18, 0.29][style], throat = z * 0.48;
+      const cone = circle(p.x, p.y, outer, n), cap = circle(p.x, p.y, inner, n);
+      out.faces.push([at(mouth, z), at(cone, z)]);
+      lines(out, 'parts', LINEWORK, [at(cone, z), at(cap, throat)], true);
+      darkTop(B, mouth, z, out, [cone]);
+      for (let i = 0; i < n; i++) {
+        const a = i * 2, b = (a + 2) % (2 * n);
+        out.faces.push([[cone[a], cone[a + 1], z, cone[b], cone[b + 1], z, cap[b], cap[b + 1], throat, cap[a], cap[a + 1], throat]]);
+      }
+      dome(B, p.x, p.y, inner, throat, z * 0.32, out);
+      // Stiffening ribs run down the cone or round it.
+      if (shows(B.cam, LOD.fin, r * 0.14)) {
+        if (style === 1) for (let i = 0; i < 10; i++) {
+          const t = i * Math.PI / 5, a = Math.cos(t), b = Math.sin(t);
+          lines(out, 'parts', LINEWORK, [[...P3(f, inner * a, inner * b, throat), ...P3(f, outer * a, outer * b, z)]]);
+        }
+        if (style === 2) for (const u of [0.45, 0.8])
+          lines(out, 'parts', LINEWORK, [at(circle(p.x, p.y, inner + (outer - inner) * u, n), throat + (z - throat) * u)], true);
+      }
+      break;
+    }
+    case 'vibration-motor': {
+      const d = s[0], z = 0.65 * d * k;
+      const can = (a: number, b: number, radius: number) =>
+        lying(B, f, a * d, b * d, radius * d, z, out, LINEWORK, 'parts', k);
+      can(-1.22, -1, 0.44);
+      can(-1, 0.61, 0.5);
+      can(0.61, 0.75, 0.2);
+      can(0.75, 1.5, 0.085);
+      // A saddle and retaining bands hold the can clear of the board.
+      const width = d * [0.16, 0.075, 0.3][style];
+      for (const a of style === 1 ? [-0.72, 0.25] : [-0.25]) {
+        prism(B, box(f, a * d, 0, width, 0.6 * d), 0, z, { pen: LINEWORK }, out);
+        lying(B, f, a * d - width, a * d + width, 0.6 * d, z, out, LINEWORK, 'parts', k);
+      }
+      // The shaft runs through a brass weight off centre, leaving a short tip exposed.
+      const offset = d * [0.19, 0.22, 0.16][style];
+      const weight = { ...f, x: X(f, 0, offset), y: Y(f, 0, offset) };
+      lying(B, weight, 0.93 * d, 1.43 * d, 0.55 * d - offset, z, out, COPPER, 'parts', k);
+      if (shows(B.cam, LOD.terminal, d * 0.12)) for (let i = 0; i < 10; i++) {
+        const t = i * Math.PI / 5, b = 0.5 * d * Math.cos(t), h = z + 0.5 * d * Math.sin(t) * k;
+        lines(out, 'parts', LINEWORK, [[...P3(f, 0.38 * d, b, h), ...P3(f, 0.53 * d, b, h)]]);
+      }
+      if (B.set.leads) for (const pad of foot.pads)
+        lines(out, 'leads', LINEWORK, [[...P3(f, -1.22 * d, pad.b, z), ...P3(f, pad.a, pad.b, z * 0.78), ...P3(f, pad.a, pad.b, 0)]]);
+      break;
+    }
+    case 'optical-encoder': {
+      // A light gate straddles a thin metal disc. The slots go right through to the board below.
+      const r = s[0] / 2, z = 4.2 * k, rim = circle(p.x, p.y, r, segments(B, r));
+      const head = housing(f, r - 0.6, 0, 3, 4.6, style, 2);
+      legs(B, f, foot.pads, k, out);
+      prism(B, head, k, 3 * k, { pen: LINEWORK }, out);
+      prism(B, box(f, r + 1.3, 0, 0.9, 3.9), 3 * k, 5 * k, { pen: LINEWORK }, out);
+      prism(B, head, 5 * k, 7 * k, { pen: LINEWORK }, out);
+      darkTop(B, head, 7 * k, out);
+      cylinder(B, p.x, p.y, r * 0.32, 0, z - 0.4 * k, { pen: LINEWORK }, out);
+      const holes: number[][] = [], count = [16, 20, 24][style], step = 2 * Math.PI / count;
+      const slots = shows(B.cam, LOD.fin, r * 0.8 * step * B.cam.sa);
+      if (slots) for (let i = 0; i < count; i++) {
+        const t = i * step, a = Math.cos(t), b = Math.sin(t);
+        const x = X(f, 0.82 * r * a, 0.82 * r * b), y = Y(f, 0.82 * r * a, 0.82 * r * b);
+        holes.push(rect(x, y, f.ux * a + f.vx * b, f.uy * a + f.vy * b, 0.105 * r, 0.19 * r * step));
+      }
+      if (shows(B.cam, LOD.terminal, 0.24 * r)) for (let i = 0; i < 3 + style; i++) {
+        const t = i * 2 * Math.PI / (3 + style);
+        const [x, y] = P3(f, r * 0.5 * Math.cos(t), r * 0.5 * Math.sin(t), z);
+        holes.push(circle(x, y, 0.12 * r, segments(B, 0.12 * r)));
+      }
+      prism(B, rim, z - 0.4 * k, z, { pen: LINEWORK, top: false, cast: false }, out);
+      recessedLid(rim, holes, z, z - 0.4 * k, 'parts', out, true);
+      if (B.set.shadows) (out.shade ??= []).push([rim, ...holes].map(ring => at(ring, z)));
+      if (!slots) lines(out, 'parts', LINEWORK, [at(circle(p.x, p.y, r * 0.82, segments(B, r)), z)], true);
+      cylinder(B, p.x, p.y, r * 0.28, z, 5.3 * k, { pen: LINEWORK }, out);
+      cylinder(B, p.x, p.y, 1.5, 5.3 * k, foot.h * k, { pen: LINEWORK }, out);
+      if (shows(B.cam, LOD.screw, 3))
+        lines(out, 'parts', LINEWORK, [[...P3(f, -1.2, 0, foot.h * k), ...P3(f, 1.2, 0, foot.h * k)]]);
+      break;
+    }
+    case 'transformer': {
+      // Two bobbins on the parallel limbs of a laminated core, clamped between the end yokes.
+      const d = s[0], h = foot.h * k, z = h * 0.54;
+      leadedBody(B, f, foot.pads, housing(f, 0, 0, d * 0.5, d * 0.38, style, 2), 0.8 * k, h * 0.18, out);
+      for (const side of [-1, 1]) {
+        const a = side * d * 0.4, end = box(f, a, 0, d * 0.1, d * 0.36);
+        prism(B, end, 0.18 * h, 0.92 * h, { pen: LINEWORK, shade: false }, out);
+        const gap = spaced(B.cam, 0.55 * k, 0.85 / B.cam.ca);
+        for (let u = 0.18 * h + gap; u < 0.92 * h - gap / 2; u += gap)
+          lines(out, 'parts', LINEWORK, [at(end, u)], true);
+        for (const b of [-0.22 * d, 0.22 * d]) {
+          const x = X(f, a, b), y = Y(f, a, b);
+          prism(B, circle(x, y, d * 0.075, 6), h * 0.92, h, { pen: LINEWORK }, out);
+          if (shows(B.cam, LOD.screw, d * 0.15))
+            lines(out, 'parts', LINEWORK, [at(circle(x, y, d * 0.035, 10), h)], true);
+        }
+        const b = side * d * 0.18, r = d * 0.142, g = { ...f, x: X(f, 0, b), y: Y(f, 0, b) };
+        lying(B, g, -0.3 * d, 0.3 * d, r, z, out, LINEWORK, 'parts', k);
+        const pitch = turnPitch(B, f, 0.42, 0.78);
+        for (let u = -0.26 * d + pitch / 2; u < 0.26 * d; u += pitch) band(B, g, u, r, z, out, k, COPPER);
+        // Flanges divide the winding into one, two or three sections.
+        for (let i = 0; i <= style + 1; i++) {
+          const u = d * 0.28 * (2 * i / (style + 1) - 1);
+          lying(B, g, u - d * 0.02, u + d * 0.02, d * 0.17, z, out, LINEWORK, 'parts', k);
+        }
+      }
+      break;
+    }
+    case 'spring-tank': {
+      const hl = s[0] / 2, rim = housing(f, 0, 0, hl, 7, style, 2);
+      const well = box(f, 0, 0, hl - 1, 6), floor = 1.4 * k, z = 3.9 * k;
+      leadedBody(B, f, foot.pads, rim, 0.6 * k, 3 * k, out, false);
+      recessedLid(rim, [well], 3 * k, floor, 'parts', out);
+      // The driver and pickup hold the springs clear of the shallow tray.
+      const end = hl - 5, tracks = style === 1 ? [-3.6, 0, 3.6] : [-2.6, 2.6];
+      for (const side of [-1, 1]) {
+        const a = side * (hl - 3), block = housing(f, a, 0, 2, 5.6, style, 1);
+        prism(B, block, floor, foot.h * k, { pen: LINEWORK }, out);
+        darkTop(B, block, foot.h * k, out);
+        for (const b of tracks) {
+          const g = { ...f, x: X(f, 0, b), y: Y(f, 0, b) };
+          lying(B, g, side * (end - 0.6) - 0.6, side * (end - 0.6) + 0.6, 1.4, z, out, LINEWORK, 'parts', k);
+        }
+      }
+      // One construction couples two shorter springs end to end.
+      const reach = end - 2.5, per = segments(B, 1.2);
+      const turns = Math.max(2, Math.floor(2 * reach / turnPitch(B, f, 0.85, 1.45)));
+      for (const b of tracks) {
+        const path = P3(f, 1.2 - end, b, z);
+        for (let i = 0; i <= turns * per; i++) {
+          const u = 2 * i / (turns * per) - 1, t = i * 2 * Math.PI / per;
+          const r = style === 2 ? 1.35 * Math.min(1, Math.abs(u) * 6) : 1.12;
+          path.push(...P3(f, reach * u, b + r * Math.cos(t), z + r * k * Math.sin(t)));
+        }
+        path.push(...P3(f, end - 1.2, b, z));
+        wire(B, path, 0.125, out);
       }
       break;
     }

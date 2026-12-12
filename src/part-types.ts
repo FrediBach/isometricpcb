@@ -53,6 +53,18 @@ export const EXOTIC_TYPES = {
   humiditySensors: 'Capacitive humidity sensors',
   filamentLamps: 'Subminiature incandescent lamps',
   potCores: 'Ferrite pot-core inductors',
+  movingMeters: 'Moving-coil meters',
+  flipDots: 'Flip-dot displays',
+  magicEyes: 'Magic eye tubes',
+  cameras: 'Board cameras',
+  pirSensors: 'PIR motion sensors',
+  rangefinders: 'Ultrasonic rangefinders',
+  fans: 'Axial fans',
+  speakers: 'Cone loudspeakers',
+  vibrationMotors: 'Vibration motors',
+  opticalEncoders: 'Optical encoders',
+  transformers: 'Open-frame transformers',
+  springTanks: 'Spring reverb tanks',
 } as const;
 export type ExoticTypeId = keyof typeof EXOTIC_TYPES;
 export const EXOTIC_TYPE_IDS = Object.keys(EXOTIC_TYPES) as ExoticTypeId[];
@@ -77,6 +89,18 @@ export const EXOTIC_KINDS: Record<ExoticTypeId, string> = {
   humiditySensors: 'humidity-sensor',
   filamentLamps: 'filament-lamp',
   potCores: 'pot-core',
+  movingMeters: 'moving-meter',
+  flipDots: 'flip-dot',
+  magicEyes: 'magic-eye',
+  cameras: 'camera',
+  pirSensors: 'pir',
+  rangefinders: 'ultrasonic',
+  fans: 'fan',
+  speakers: 'speaker',
+  vibrationMotors: 'vibration-motor',
+  opticalEncoders: 'optical-encoder',
+  transformers: 'transformer',
+  springTanks: 'spring-tank',
 };
 const EXOTIC_OF = Object.fromEntries(EXOTIC_TYPE_IDS.map((t) => [EXOTIC_KINDS[t], t])) as Record<string, ExoticTypeId>;
 
