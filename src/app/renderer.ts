@@ -41,6 +41,8 @@ export type RenderResult = {
   projection: Affine;
   title?: TitleBlock;
   titleVisible: boolean;
+  /** Where the generated artwork landed, ready to edit by hand. */
+  motif?: Settings['motif'];
   titleMode: Settings['titleMode'];
   /** The board's plan, for the Plan view. */
   plan: PlanView;
@@ -117,7 +119,7 @@ export class Renderer {
         this.onStatus({ text: '', state: 'idle' });
         // Pens may have changed while this drawing was on the worker; colour costs no redraw.
         const likeness = r.likeness && { ...r.likeness, look: scoreLook(drawn) };
-        this.onResult(recolor({ svg: r.svg, sheet: layout(drawn).wall, layout: layout(drawn), stats: r.stats, counts: r.counts, features: r.features, size: r.size, projection: r.projection, title: r.title, titleVisible: r.titleVisible, titleMode: drawn.titleMode, plan: r.plan, ms: r.ms, drawn, mono: drawn.mono, speed: drawn.speed, likeness, pins: r.pins, stack: r.stack, tinted: r.tinted }, { ...set, mono: drawn.mono }));
+        this.onResult(recolor({ svg: r.svg, sheet: layout(drawn).wall, layout: layout(drawn), stats: r.stats, counts: r.counts, features: r.features, size: r.size, projection: r.projection, title: r.title, titleVisible: r.titleVisible, motif: r.motif, titleMode: drawn.titleMode, plan: r.plan, ms: r.ms, drawn, mono: drawn.mono, speed: drawn.speed, likeness, pins: r.pins, stack: r.stack, tinted: r.tinted }, { ...set, mono: drawn.mono }));
       }
       this.dispatch();
     };

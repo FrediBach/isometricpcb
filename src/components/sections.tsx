@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils';
 import type { PictureState } from '../app/use-picture';
 import type { ArtworkState } from '../app/use-artwork';
 import { ArtWell } from './art-well';
+import { MotifPanel } from './motif-panel';
+import { MOTIFS } from '../art-library';
 import { circuitPreview, FORMAT, isDefault, MONO_INK, num } from '../app/model';
 import { useSettings } from '../app/settings-context';
 import { useNativeChange } from '../app/use-native-change';
@@ -78,6 +80,8 @@ export function ToneSection() {
 type ArtworkSectionProps = {
   artwork: ArtworkState;
   picture: PictureState;
+  map: PictureMap | null;
+  automatic?: Settings['motif'] | null;
   /** The board, or the drawing area when the board runs past it, mm. */
   rect: [number, number, number, number];
   onFile: (file: File) => void;
@@ -132,13 +136,17 @@ function ArtSettings({ onChoose, onRemove }: { onChoose: () => void; onRemove: (
   );
 }
 
-/** An SVG laid into the copper or silkscreen as graphics, which the board is laid out round. */
-export function ArtworkSection({ artwork, picture, rect, onFile, onRemove }: ArtworkSectionProps) {
+/** An illustrated message and an imported SVG may each have their own place and layer. */
+export function ArtworkSection({ artwork, picture, rect, map, automatic, onFile, onRemove }: ArtworkSectionProps) {
   const { set, change } = useSettings();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const choose = () => input.current?.click();
   const art = artwork.art;
+  const image = picture.picture && picture.url ? { url: picture.url, w: picture.picture.w, h: picture.picture.h } : null;
+  const design = set.motif.mode === 'auto' ? automatic : set.motif;
+  const name = set.motif.mode !== 'off' && (MOTIFS.find((m) => m.id === design?.id)?.name ?? 'Auto');
+  const summary = [name, set.art && (set.artName || 'Artwork')].filter(Boolean).join(SEP);
   function drop(e: DragEvent): void {
     e.preventDefault();
     setOver(false);
@@ -146,8 +154,10 @@ export function ArtworkSection({ artwork, picture, rect, onFile, onRemove }: Art
     if (file) onFile(file);
   }
   return (
-    <FoldingSection index={9} title="Board artwork" summary={set.art ? set.artName || 'Artwork' : 'Add an SVG'}>
-      <Hint className="mt-0">Place an SVG logo or drawing on the copper or silkscreen. Parts and traces leave room around it.</Hint>
+    <FoldingSection index={9} title="Board artwork" summary={summary || 'Generate or add SVG'}>
+      <MotifPanel automatic={automatic} picture={image} rect={rect} map={map} />
+      <Caption className="mt-4 border-t pt-4">SVG artwork</Caption>
+      <Hint>Place an SVG logo or drawing on the copper or silkscreen. Parts and traces leave room around it.</Hint>
       <input
         ref={input}
         type="file"
@@ -164,8 +174,8 @@ export function ArtworkSection({ artwork, picture, rect, onFile, onRemove }: Art
       <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop} className={cn('rounded-md', over && 'bg-muted')}>
         {set.art && art ? (
           <ArtWell
-            svg={art.svg}
-            picture={picture.picture && picture.url ? { url: picture.url, w: picture.picture.w, h: picture.picture.h } : null}
+            source={art.svg}
+            picture={image}
             rect={rect}
             set={set}
             onMove={(x, y) => {
@@ -576,7 +586,7 @@ export function ResetSettings({ onReset }: { onReset: () => void }) {
     <p className="mt-0 mb-0 flex min-h-12 items-center justify-between gap-3 border-t text-[12px]">
       {asking && !clean ? (
         <>
-          <span className="text-muted-foreground">Reset every setting? The image and board art stay.</span>
+          <span className="text-muted-foreground">Reset every setting? The image and imported SVG stay.</span>
           <span className="flex gap-3">
             <button type="button" className="underline underline-offset-4" onClick={() => setAsking(false)}>Cancel</button>
             <button

@@ -17,8 +17,32 @@ import { remapTarget, TARGET_CELL, toneAt } from '@/image-read';
 import { blur, coverage, inked, likeness, oklab } from '@/image-tone';
 import { paint } from './png';
 import { readSvg } from '@/art';
+import { makeMotif, MOTIFS, MOTIF_VARIATIONS } from '@/art-library';
+import { letter } from '@/lettering';
 import { pointInRing } from '@/geo';
 import type { Board } from '@/board';
+
+/** Each illustrated note at 32 mm with a 0.35 mm pen, in the order the panel offers them. */
+export function motifSheet(): Buffer {
+  const ink: number[][] = [], labels: number[][] = [], rules: number[][] = [];
+  const step = 44, left = 52, top = 28, width = left + step * MOTIF_VARIATIONS;
+  labels.push(...letter('Board art', 8, 13, { h: 5 }), ...letter('Isometric PCB / 32 mm / 0.35 mm pen', 8, 21, { h: 2 }));
+  for (let v = 0; v < MOTIF_VARIATIONS; v++) {
+    const x = left + (v + 0.5) * step;
+    labels.push(...letter('Variation ' + (v + 1), x, 21, { h: 2.2, align: 'center' }));
+    MOTIFS.forEach(({ id, name }, row) => {
+      const y = top + (row + 0.5) * step;
+      if (!v) {
+        rules.push([8, y - step / 2, width, y - step / 2]);
+        labels.push(...letter(String(row + 1).padStart(2, '0'), 8, y - 2, { h: 2 }));
+        ink.push(...letter(name, 8, y + 5, { h: 2.8 }));
+      }
+      for (const s of makeMotif(id, v).geometry.shapes)
+        for (const p of s.paths) ink.push(p.map((a, i) => 32 * a + (i % 2 ? y : x)));
+    });
+  }
+  return paint([rules, labels, ink], ['#c4d8d0', '#086f58', '#0d302b'], 0.35, 7, [0, 0, width + 8, top + MOTIFS.length * step]);
+}
 
 /** A picture from a PNG file. */
 export function pictureFile(file: string, name: string): Picture {
@@ -31,7 +55,7 @@ export type Result = { scene: Scene; tally: Map<string, number[][]>; svg: string
 
 /** Draw a picture with some settings changed from the defaults, and an SVG file laid on it as board art if one is named. */
 export function pictureScene(pic: Picture, more: Partial<Settings>, circuits = false, artFile?: string, reportLinks = false): Scene {
-  const set: Settings = { ...structuredClone(DEFAULT_SETTINGS), image: pic.id, imageName: pic.name, ...more };
+  const set: Settings = { ...structuredClone(DEFAULT_SETTINGS), image: pic.id, imageName: pic.name, ...more, motif: { ...DEFAULT_SETTINGS.motif, ...more.motif } };
   if (!artFile) return boardScene(pic, set, undefined, circuits, undefined, reportLinks);
   const svg = readFileSync(artFile, 'utf8');
   const art = { id: createHash('sha256').update(svg).digest('hex').slice(0, 16), geometry: readSvg(svg) };

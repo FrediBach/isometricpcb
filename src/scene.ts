@@ -26,6 +26,7 @@ import { apply, boardProjection, compose, pictureMap, type PictureMap } from './
 import { tintKey, tintPicture } from './image-tint';
 import { hash } from './rng';
 import { ART_KEYS, placeArt, type ArtKeep, type ArtSource, type BoardArt } from './art';
+import { autoMotif, placeMotif } from './art-placement';
 import { activeDecks, anchors, ROLES, siteFrame, boardTarget, coverMap, levelAt, onDeck, pinOnDeck, cutNotches, deckOutline, deckSettings, editableSpec, mainCamera, outlineKeep, siteDecks, takenFrom, underKeep, undersOn, type Deck, type DeckSite, type DeckSpec, type LinkPart, type PlaceStack, type SiteContext, type Under } from './stack';
 
 /**
@@ -45,6 +46,8 @@ export type Steer = {
   pins: PlacedPin[];
   blocks: { id: string; zone: number; x: number; y: number }[];
   art?: BoardArt;
+  /** The main board's picture map when the plan chooses a design and its position. */
+  motifMap?: PictureMap;
   /** Ground placement and routing keep off, in place of the art's: a shaped deck's outside, the ground under a castellated deck. */
   keep?: ArtKeep;
   /** A deck's outline and its silkscreen's, where it is not a rectangle. */
@@ -114,12 +117,20 @@ export function boardScene(pic: Picture, set: Settings, note: (text: string) => 
     return { id: p.id, zone: ZONES.indexOf(PIN_KINDS[p.kind].zone!), x, y };
   });
   const routing = masks.board?.peak('routing') ?? set.routing;
-  const reserved = routing > 0 ? [mainValue(set, 'imageHighlight'), masksKey(set.imageMasks, !circuits && routing > 4 ? ['imageHighlight', 'heightScale'] : ['imageHighlight'])] : null;
+  const reserved = routing > 0 || set.motif.mode === 'auto' ? [mainValue(set, 'imageHighlight'), masksKey(set.imageMasks, !circuits && routing > 4 ? ['imageHighlight', 'heightScale'] : ['imageHighlight'])] : null;
   const laidArt = boardArt(set, map, size, art);
-  const layoutKey = keyOf(pic, keySet, LAYOUT) + JSON.stringify([circuits, reserved, laidArt ? ART_KEYS.map((k) => set[k]) : null, reportLinks]) + masksKey(set.imageMasks, [...READ_KEYS, ...LAYOUT_KEYS], true) + tint + pinsKey(set.imagePins);
+  const motif = set.motif.mode === 'manual' ? set.motif : set.motif.mode;
+  const layoutKey = keyOf(pic, keySet, LAYOUT) + JSON.stringify([circuits, reserved, laidArt ? ART_KEYS.map((k) => set[k]) : null, motif, reportLinks]) + masksKey(set.imageMasks, [...READ_KEYS, ...LAYOUT_KEYS], true) + tint + pinsKey(set.imagePins);
   if (laid?.key !== layoutKey) {
-    const cutoffs = routing > 0 ? masks.sheet?.field('imageHighlight') ?? undefined : undefined;
-    laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits, { field: masks.board, cutoffs, pins, blocks, art: laidArt, dropped, fieldOn: masks.board && ((c, s, size) => deckField(set, s, pic, map, c, size)) }, reportLinks, decks) };
+    const cutoffs = reserved ? masks.sheet?.field('imageHighlight') ?? undefined : undefined;
+    // Fixed art takes its ground before decks are sited. Auto chooses from what they leave free.
+    const steer: Steer = {
+      field: masks.board, cutoffs, pins, blocks, dropped,
+      art: set.motif.mode === 'manual' ? placeMotif(set.motif, map, size, laidArt) : laidArt,
+      motifMap: set.motif.mode === 'auto' ? map : undefined,
+      fieldOn: masks.board && ((c, s, size) => deckField(set, s, pic, map, c, size)),
+    };
+    laid = { key: layoutKey, board: layout(cam, target, layoutSet, note, undefined, size, circuits, steer, reportLinks, decks) };
   }
   return { set, cam, target, board: laid.board, masks, tinted: tinted?.picture };
 }
@@ -225,7 +236,6 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
     };
   };
   const stacks: (PlaceStack | undefined)[] = [stackOn(0)];
-  const mainKeep = stacks[0] && underKeep(size[0], size[1], stacks[0].under, steer.art?.keep);
   // Pins and block pins act on the board that shows where they were dropped.
   const moved = new Map<string, number>();
   if (cover) {
@@ -235,7 +245,7 @@ export function layout(cam: Camera, target: Target, set: Settings, note: (text: 
       if (level) moved.set(p.id, level);
     }
   }
-  const mainSteer: Steer = { ...steer, pins: steer.pins.filter((p) => !moved.has(p.id)), blocks: steer.blocks.filter((b) => !moved.has(b.id)), keep: mainKeep };
+  const mainSteer: Steer = { ...steer, pins: steer.pins.filter((p) => !moved.has(p.id)), blocks: steer.blocks.filter((b) => !moved.has(b.id)) };
   const main = layBoard(cam, cover ? boardTarget(target, cover, 0) : target, mainSet, note, force, size, circuits, mainSteer, reportLinks, stacks[0], skeletons);
   const laid: (Laid | undefined)[] = [main];
   const out: Deck[] = [];
@@ -329,13 +339,15 @@ function tuneStack(boards: Laid[], target: Target, note: (text: string) => void)
 function layBoard(cam: Camera, target: Target, set: Settings, note: (text: string) => void, force: ((plan: Plan) => void) | undefined, size: [number, number], circuits: boolean, steer: Steer, reportLinks: boolean, stack: PlaceStack | undefined, decks: Deck[]): Laid {
   const [hw, hh] = size;
   const field = steer.field;
-  const art = steer.art;
-  const keep = steer.keep ?? art?.keep;
   const r = set.boardEdge ? Math.min(set.cornerRadius, hw * 0.3, hh * 0.3) : 0;
   note('Planning the blocks');
   const plan = planBoard(hw, hh, cam, target, set, circuits, field);
   force?.(plan);
   if (stack?.under.length) underDecks(plan, stack.under);
+  const art = steer.motifMap
+    ? autoMotif(set, { map: steer.motifMap, cam, size, plan, field, target, cutoffs: steer.cutoffs, pins: steer.pins, decks, svg: steer.art })
+    : steer.art;
+  const keep = steer.keep ?? (stack ? underKeep(hw, hh, stack.under, art?.keep) : art?.keep);
   // A block pin is made where the cell under it became its block.
   const outcomes: PinOutcomes = {};
   for (const b of steer.blocks) {

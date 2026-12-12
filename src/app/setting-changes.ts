@@ -1,6 +1,7 @@
 import { FORMAT, type NumberKey } from './model';
+import { MOTIFS } from '../art-library';
 import { PALETTES } from '../palettes';
-import { SHEETS, type Settings } from '../settings';
+import { SHEETS, type MotifSettings, type Settings } from '../settings';
 
 /** Each setting's name as the panel gives it, for lists of what changed. */
 export const SETTING_LABELS: Record<keyof Settings, string> = {
@@ -27,6 +28,7 @@ export const SETTING_LABELS: Record<keyof Settings, string> = {
   artTurn: 'Artwork rotation',
   artLine: 'Artwork stroke width',
   artFill: 'Hatch filled shapes',
+  motif: 'Generative art',
   boardName: 'Board name',
   titleMode: 'Title placement',
   titleX: 'Title from left edge',
@@ -125,13 +127,31 @@ const FOLDED = new Set<keyof Settings>(['imageName', 'artName']);
 
 const count = (n: number, one: string, many = `${one}s`) => `${n === 0 ? 'No' : n} ${n === 1 ? one : many}`;
 
+/** Name the chosen artwork, or show what changed within the same design. */
+function motifDescription(m: MotifSettings, other: MotifSettings): string {
+  if (m.mode === 'off') return 'Off';
+  if (m.mode === 'auto') return 'Automatic';
+  if (other.mode !== m.mode || m.id !== other.id || m.variation !== other.variation) {
+    return `${MOTIFS.find((art) => art.id === m.id)?.name} · ${m.variation + 1}`;
+  }
+  const changes: string[] = [];
+  if (m.message !== other.message) changes.push(m.message || 'Generated caption');
+  if (m.layer !== other.layer) changes.push(m.layer === 'silk' ? 'Silkscreen' : 'Copper');
+  if (m.x !== other.x || m.y !== other.y) changes.push(`(${FORMAT.artX(m.x)}, ${FORMAT.artY(m.y)})`);
+  if (m.size !== other.size) changes.push(FORMAT.artSize(m.size));
+  if (m.turn !== other.turn) changes.push(FORMAT.artTurn(m.turn));
+  if (m.line !== other.line) changes.push(FORMAT.artLine(m.line));
+  return changes.join(' · ');
+}
+
 /** A setting's value in words. */
-function describe(key: keyof Settings, set: Settings): string {
+function describe(key: keyof Settings, set: Settings, other: Settings): string {
   const v = set[key];
   if (key in FORMAT) return FORMAT[key as NumberKey](v as number);
   switch (key) {
     case 'image': return set.image ? set.imageName || 'Untitled image' : 'None';
     case 'art': return set.art ? set.artName || 'Untitled artwork' : 'None';
+    case 'motif': return motifDescription(set.motif, other.motif);
     case 'imageFit': return set.imageFit === 'fill' ? 'Fill area' : 'Fit whole image';
     case 'imageFocus': return set.imageFocus.map((f) => `${Math.round(f * 100)}%`).join(', ');
     case 'imageMasks': return count(set.imageMasks.length, 'mask');
@@ -157,8 +177,14 @@ function describe(key: keyof Settings, set: Settings): string {
 }
 
 /** Whether a setting has the same value in both. */
-const same = (key: keyof Settings, a: Settings, b: Settings) =>
-  key === 'image' || key === 'art' ? a[key] === b[key] : JSON.stringify(a[key]) === JSON.stringify(b[key]);
+function same(key: keyof Settings, a: Settings, b: Settings): boolean {
+  if (key === 'image' || key === 'art') return a[key] === b[key];
+  if (key === 'motif') {
+    if (a.motif.mode !== 'manual') return a.motif.mode === b.motif.mode;
+    return (Object.keys(a.motif) as (keyof MotifSettings)[]).every((k) => a.motif[k] === b.motif[k]);
+  }
+  return JSON.stringify(a[key]) === JSON.stringify(b[key]);
+}
 
 /**
  * The settings that differ from `before` to `after`, in the panel's order. Where two values read
@@ -168,8 +194,8 @@ export function settingChanges(before: Settings, after: Settings): SettingChange
   const out: SettingChange[] = [];
   for (const key of Object.keys(SETTING_LABELS) as (keyof Settings)[]) {
     if (FOLDED.has(key) || same(key, before, after)) continue;
-    const a = describe(key, before);
-    let b = describe(key, after);
+    const a = describe(key, before, after);
+    let b = describe(key, after, before);
     if (a === b) b = key === 'image' || key === 'art' ? `${b} (another)` : 'Edited';
     out.push({ key, label: SETTING_LABELS[key], before: a, after: b });
   }

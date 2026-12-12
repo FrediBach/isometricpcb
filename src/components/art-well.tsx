@@ -7,13 +7,13 @@ import type { Settings } from '../settings';
 type Rect = [number, number, number, number];
 
 type Props = {
-  /** The SVG source of the artwork. */
-  svg: string;
+  /** An imported SVG or the geometry of a generated design. */
+  source: string | ArtGeometry;
   /** The picture as the image well shows it, and its size; null while there is none. */
   picture: { url: string; w: number; h: number } | null;
   /** The board, or the drawing area when the board runs past it, mm. */
   rect: Rect;
-  set: Pick<Settings, 'imageFit' | 'imageFocus' | 'artX' | 'artY' | 'artSize' | 'artTurn'>;
+  set: Pick<Settings, 'imageFit' | 'imageFocus' | 'artX' | 'artY' | 'artSize' | 'artTurn' | 'artLine'>;
   onMove: (x: number, y: number) => void;
 };
 
@@ -33,19 +33,40 @@ function paths(geo: ArtGeometry) {
 
 const PAINT = { dark: 'var(--foreground)', light: 'var(--card)' } as const;
 
+/** Draw the same paths in the position well and at reading size in the library. */
+export function ArtPreview({ geo, line = 1 }: { geo: ArtGeometry; line?: number }) {
+  const shapes = useMemo(() => paths(geo), [geo]);
+  return (
+    <svg viewBox={`${-geo.w / 2} ${-geo.h / 2} ${geo.w} ${geo.h}`} className="block size-full overflow-visible" aria-hidden>
+      {shapes.map((s, i) => (
+        <path
+          key={i}
+          d={s.d}
+          fillRule="evenodd"
+          fill={s.fill ? PAINT[s.fill] : 'none'}
+          stroke={s.stroke ? PAINT[s.stroke] : 'none'}
+          strokeWidth={s.width * line}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      ))}
+    </svg>
+  );
+}
+
 /**
  * The artwork over the picture, where it will lie on the board, as the reader lays it: dark paint
  * in ink, light paint cutting it away. Drag it, or use the arrow keys, to move it.
  */
-export function ArtWell({ svg, picture, rect, set, onMove }: Props) {
+export function ArtWell({ source, picture, rect, set, onMove }: Props) {
   const geo = useMemo(() => {
+    if (typeof source !== 'string') return source;
     try {
-      return readSvg(svg);
+      return readSvg(source);
     } catch {
       return null;
     }
-  }, [svg]);
-  const shapes = useMemo(() => (geo ? paths(geo) : []), [geo]);
+  }, [source]);
   const frame = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ x: number; y: number; from: [number, number]; now: [number, number] } | null>(null);
   const [x0, y0, x1, y1] = rect;
@@ -111,7 +132,7 @@ export function ArtWell({ svg, picture, rect, set, onMove }: Props) {
           onPointerMove={move}
           onPointerUp={up}
           onPointerCancel={up}
-          className={cn('absolute', drag ? 'cursor-grabbing' : 'cursor-grab')}
+          className={cn('absolute', drag ? 'cursor-grabbing' : 'cursor-grab', typeof source !== 'string' && 'bg-card/90 outline-1 outline-offset-2 outline-primary/60')}
           style={{
             left: pct(cx - x0 - (geo.w * L) / 2, W),
             top: pct(cy - y0 - (geo.h * L) / 2, H),
@@ -120,20 +141,7 @@ export function ArtWell({ svg, picture, rect, set, onMove }: Props) {
             transform: `rotate(${-set.artTurn}deg)`,
           }}
         >
-          <svg viewBox={`${-geo.w / 2} ${-geo.h / 2} ${geo.w} ${geo.h}`} className="block size-full overflow-visible" aria-hidden>
-            {shapes.map((s, i) => (
-              <path
-                key={i}
-                d={s.d}
-                fillRule="evenodd"
-                fill={s.fill ? PAINT[s.fill] : 'none'}
-                stroke={s.stroke ? PAINT[s.stroke] : 'none'}
-                strokeWidth={s.width}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-              />
-            ))}
-          </svg>
+          <ArtPreview geo={geo} line={typeof source === 'string' ? set.artLine : Math.max(2, set.artLine)} />
         </div>
       )}
     </div>

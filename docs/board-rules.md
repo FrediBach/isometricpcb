@@ -122,6 +122,9 @@ With **Stacked boards** on, smaller boards called decks stand on the main board 
 
 ## Board art
 
+- The optional library adds one illustrated message on the main board, alongside any SVG. A clear rectangle around both icon and caption keeps components, traces, vias, lettering, shadows and pour out of the spaces between strokes.
+- Auto weights designs by the plan's blocks, technology, sub-circuits, mounting holes and radio decks. The seed selects the design and, together with the plan dimensions, its variation. Ground, resistor and DIP switch designs go in copper, the others in silkscreen. On a whole board the nearest quarter turn keeps the text upright on the sheet.
+- Auto looks for a light patch, preferably bare board, a little in from the edge. It checks the board, a single printable panel, reserved paper, pins, mounting corners, decks and supplied artwork. It can shrink the design down to the level of detail for legible designators. If nothing fits it leaves the note out. Manual uses the same picture coordinates as an SVG and can be clipped by the drawing area and preserved paper.
 - An SVG laid into the copper or the silkscreen as graphics, as designers add logos and easter eggs to real boards. Nothing is wired to it.
 - Its place and size follow the picture (`artX`, `artY`, `artSize` of the shorter side of the picture that shows), turned by `artTurn`; strokes keep the SVG's widths times `artLine`, never thinner than 0.12 mm.
 - Dark paint lays copper or ink; light paint painted over it cuts it away again, so knockouts read as they do in the SVG. Fills are hatched closely as solid copper or ink (Solid fills), or only outlined.

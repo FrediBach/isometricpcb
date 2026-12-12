@@ -340,7 +340,9 @@ export function App() {
       <SettingsGroup title="Local edits">
         <MasksSection map={map} selected={editing.maskId} onSelect={editing.selectMask} />
         <PinsSection selected={editing.pinId} onSelect={editing.selectPin} onAdd={editing.addPin} outcomes={result?.pins} />
-        <ArtworkSection artwork={artwork} picture={picture} rect={rect} onFile={(f) => void chooseArt(f)} onRemove={removeArt} />
+        <ArtworkSection artwork={artwork} picture={picture} rect={rect} map={map}
+          automatic={result?.drawn.motif.mode === 'auto' ? result.motif ?? null : undefined}
+          onFile={(f) => void chooseArt(f)} onRemove={removeArt} />
       </SettingsGroup>
       <SettingsGroup title="Drawing & output">
         <LineworkSection onTitleMode={setTitleMode} movingTitle={editing.movingTitle} onEditTitle={editing.editTitle} titleUnavailable={result?.titleMode === 'manual' && !result.titleVisible && status.state !== 'working'} />

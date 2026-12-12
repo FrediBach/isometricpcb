@@ -1,4 +1,5 @@
-import { DEFAULT_SETTINGS, EDGE_SIDES, LAYERS, PEN_COUNT, POUR_UNLIMITED, SHEETS, type Settings } from '../settings';
+import { DEFAULT_SETTINGS, EDGE_SIDES, LAYERS, PEN_COUNT, POUR_UNLIMITED, SHEETS, type MotifSettings, type Settings } from '../settings';
+import { MOTIFS, MOTIF_VARIATIONS, motifMessage } from '../art-library';
 import { PANEL_GAP_MAX, PANELS_MAX, VIEW_ZOOM, VIEWS_MAX } from '../panels';
 import { validMasks } from '../image-masks';
 import { validPins } from '../image-pins';
@@ -58,6 +59,7 @@ export function validate(raw: Settings): Settings {
   s.imageFit = oneOf(s.imageFit, ['fill', 'fit'], d.imageFit);
   s.titleMode = oneOf(s.titleMode, ['auto', 'manual', 'hidden'], d.titleMode);
   s.artLayer = oneOf(s.artLayer, ['copper', 'silk'], d.artLayer);
+  s.motif = validMotif(s.motif);
   s.traceCorners = oneOf(s.traceCorners, ['angled', 'curved'], d.traceCorners);
   const f = Array.isArray(s.imageFocus) ? s.imageFocus : [];
   s.imageFocus = [within(f[0], 0, 1, 0.5), within(f[1], 0, 1, 0.5)];
@@ -88,6 +90,24 @@ export function validate(raw: Settings): Settings {
   if (s.stackGap > 0 && s.stackGap < 1.5) s.stackGap = 1.5;
   s.decks = validDecks(s.decks);
   return s;
+}
+
+/** Keep only known motifs and settings. A message the pen cannot spell leaves the generated caption in place. */
+function validMotif(raw: unknown): MotifSettings {
+  const d = DEFAULT_SETTINGS.motif;
+  const m = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    mode: oneOf(m.mode, ['off', 'auto', 'manual'], d.mode),
+    id: oneOf(m.id, MOTIFS.map((art) => art.id), d.id),
+    variation: Math.round(within(m.variation, 0, MOTIF_VARIATIONS - 1, d.variation)),
+    message: motifMessage(m.message),
+    x: within(m.x, 0, 1, d.x),
+    y: within(m.y, 0, 1, d.y),
+    size: within(m.size, 0.05, 1.5, d.size),
+    turn: within(m.turn, -180, 180, d.turn),
+    layer: oneOf(m.layer, ['silk', 'copper'], d.layer),
+    line: within(m.line, 0.25, 4, d.line),
+  };
 }
 
 /** Views in range, at least one and at most `VIEWS_MAX`; anything else is the default. */
@@ -136,6 +156,7 @@ export function isDefault(set: Settings): boolean {
 /** Keys that belong to this machine or the picture rather than the drawing, or that the path carries. */
 const UNSHARED = new Set<keyof Settings>(['image', 'imageName', 'art', 'artName', 'seed', 'speed']);
 const SHARED = (Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]).filter((k) => !UNSHARED.has(k));
+const JSON_KEYS = new Set<keyof Settings>(['imageMasks', 'imagePins', 'motif', 'partRules', 'views', 'decks']);
 
 function shared(set: Settings): Partial<Settings> {
   const out: Record<string, unknown> = {};
@@ -150,13 +171,21 @@ function shared(set: Settings): Partial<Settings> {
 const esc = (v: string) => encodeURIComponent(v).replace(/%2C/g, ',').replace(/%3A/g, ':');
 
 function encodeValue(k: keyof Settings, v: Settings[keyof Settings]): string {
+  // Leave an inactive custom message out of shared links.
+  if (k === 'motif') {
+    const { mode } = v as MotifSettings;
+    if (mode !== 'manual') return esc(JSON.stringify({ mode }));
+  }
   if (k === 'pens') return (v as string[]).map((c) => c.replace('#', '')).join(',');
   if (k === 'imageFocus') return (v as number[]).map((n) => Number(n.toFixed(4))).join(',');
   if (k === 'background') return (v as string).replace('#', '');
   if (k === 'partsOff' || k === 'exotics' || k === 'connectorEdges' || k === 'stackRoles') return (v as string[]).join(',');
   if (k === 'layerPens') return Object.entries(v as object).map(([l, p]) => `${l}:${p}`).join(',');
-  // Masks, pins, rules, views and decks as JSON, numbers to four places.
-  if (k === 'imageMasks' || k === 'imagePins' || k === 'partRules' || k === 'views' || k === 'decks') return (v as unknown[]).length ? esc(JSON.stringify(v, (_, x) => (typeof x === 'number' ? Number(x.toFixed(4)) : x))) : '';
+  // Structured settings as JSON, numbers to four places.
+  if (JSON_KEYS.has(k)) {
+    if (Array.isArray(v) && !v.length) return '';
+    return esc(JSON.stringify(v, (_, x) => (typeof x === 'number' ? Number(x.toFixed(4)) : x)));
+  }
   if (typeof v === 'boolean') return v ? '1' : '0';
   if (typeof v === 'number') return String(Number(v.toFixed(4)));
   return esc(String(v));
@@ -194,7 +223,7 @@ function fromQuery(query: string): Partial<Settings> {
     else if (k === 'exotics') out.exotics = text ? text.split(',') as Settings['exotics'] : [];
     else if (k === 'connectorEdges') out.connectorEdges = text ? text.split(',') as Settings['connectorEdges'] : [];
     else if (k === 'stackRoles') out.stackRoles = text ? text.split(',') as Settings['stackRoles'] : [];
-    else if (k === 'imageMasks' || k === 'imagePins' || k === 'partRules' || k === 'views' || k === 'decks') {
+    else if (JSON_KEYS.has(k)) {
       try {
         out[k] = text ? JSON.parse(text) : [];
       } catch {

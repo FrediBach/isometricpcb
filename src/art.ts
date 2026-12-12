@@ -9,7 +9,7 @@
  * away again, as it covers it in the SVG. Text must be converted to outlines first.
  */
 import { apply, compose, scaleOf, type Affine, type PictureMap } from './image-map';
-import type { Settings } from './settings';
+import type { MotifSettings, Settings } from './settings';
 
 /** What a shape is painted with: dark paint lays copper, light paint cuts it away, null is none. */
 export type Paint = 'dark' | 'light' | null;
@@ -531,8 +531,16 @@ export const ART_KEYS = ['art', 'artLayer', 'artX', 'artY', 'artSize', 'artTurn'
 /** One shape on the board, in board mm: its fill as rings, its stroke as polylines (closed ones end on their first point) and width. */
 export type BoardArtShape = { rings: number[][]; lines: number[][]; fill: Paint; stroke: Paint; width: number };
 
-/** The artwork laid on the board: its shapes in paint order, the layer it is drawn on, whether fills are hatched, and the ground it keeps others off. */
-export type BoardArt = { layer: 'copper' | 'silk'; hatch: boolean; shapes: BoardArtShape[]; keep: ArtKeep };
+/** One design in paint order, with its own layer and fill treatment. */
+export type ArtPrint = { layer: 'copper' | 'silk'; hatch: boolean; shapes: BoardArtShape[] };
+
+/** Artwork on the board. A generated design can share the board with an independent SVG. */
+export type BoardArt = ArtPrint & {
+  /** Ground kept clear for both designs. */
+  keep: ArtKeep;
+  /** The generated design's editable settings, its clear ground and any SVG alongside it. */
+  motif?: { settings: MotifSettings; frame: number[]; svg?: ArtPrint };
+};
 
 /** How far parts, copper and lettering keep from the artwork, mm. */
 export const ART_CLEARANCE = 0.5;
@@ -546,12 +554,22 @@ const MIN_WIDTH = 0.12;
  * picture does.
  */
 export function placeArt(geo: ArtGeometry, set: Pick<Settings, (typeof ART_KEYS)[number]>, map: PictureMap, [hw, hh]: [number, number]): BoardArt {
+  const toBoard = artTransform(map, set.artX, set.artY, set.artSize, set.artTurn);
+  const print = artPrint(geo, toBoard, set.artLayer, set.artFill, set.artLine);
+  return { ...print, keep: new ArtKeep(print.shapes, hw, hh, ART_CLEARANCE) };
+}
+
+/** Map a centred artwork through its position and rotation on the picture to the board. */
+export function artTransform(map: PictureMap, x: number, y: number, size: number, turn: number): Affine {
   const [vx0, vy0, vx1, vy1] = map.visible;
-  const L = set.artSize * Math.max(1, Math.min(vx1 - vx0, vy1 - vy0));
-  const t = (set.artTurn * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
-  const ox = set.artX * map.w, oy = set.artY * map.h;
+  const L = size * Math.max(1, Math.min(vx1 - vx0, vy1 - vy0));
+  const t = (turn * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
   // Artwork units to picture pixels (y down, so anticlockwise turns the other way), then to the board.
-  const toBoard = compose(map.toBoard, [L * c, -L * s, L * s, L * c, ox, oy]);
+  return compose(map.toBoard, [L * c, -L * s, L * s, L * c, x * map.w, y * map.h]);
+}
+
+/** Project the geometry once, with the same minimum stroke for SVGs and generated designs. */
+export function artPrint(geo: ArtGeometry, toBoard: Affine, layer: ArtPrint['layer'], hatch: boolean, line: number): ArtPrint {
   const along = (p: number[]) => {
     const out = new Array<number>(p.length);
     for (let i = 0; i < p.length; i += 2) [out[i], out[i + 1]] = apply(toBoard, p[i], p[i + 1]);
@@ -565,10 +583,10 @@ export function placeArt(geo: ArtGeometry, set: Pick<Settings, (typeof ART_KEYS)
       lines: g.stroke ? pts.map((p, i) => (g.closed[i] ? [...p, p[0], p[1]] : p)) : [],
       fill: g.fill,
       stroke: g.stroke,
-      width: Math.max(MIN_WIDTH, g.width * scale * set.artLine),
+      width: Math.max(MIN_WIDTH, g.width * scale * line),
     };
   });
-  return { layer: set.artLayer, hatch: set.artFill, shapes, keep: new ArtKeep(shapes, hw, hh, ART_CLEARANCE) };
+  return { layer, hatch, shapes };
 }
 
 /**

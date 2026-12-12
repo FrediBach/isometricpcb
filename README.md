@@ -34,7 +34,7 @@ Every component has three seed-selected constructions on its footprint. A sounde
 
 **Stacked boards.** Smaller boards stand on the main board or on each other, as shields, modules and front panels do. Each has a function: a processor module, a radio, a front panel, power, connectors, sensors, memory, or general. It is joined by pin or stacking headers, a mezzanine connector, castellated edges soldered flat, or an edge card, with standoffs and screws. Decks come rectangular, chamfered, round, as a keyed card, or notched round a part, and nothing stands under one that could not. Auto chooses and sites them from the picture; Custom lets you set each one.
 
-**Board art.** Your own SVG (a logo, a signature, an easter egg) laid into the copper or the silkscreen as graphics, wired to nothing: dark shapes lay solid copper or ink, light shapes painted over them cut it away, and the board is placed and routed round it.
+**Board art.** Put a logo on the board or leave a note for whoever opens the case. The optional library has 12 illustrated designs with four variations each, from a weightlifting resistor to an emotional support LED. Each can carry your own message. You can also import an SVG, with dark shapes adding copper or ink and light shapes cutting it away. Parts and traces leave room for both.
 
 **Silkscreen.** Outlines as fabs print them (two lines along a chip's long sides, a box with a pin-one dot round a package, a cut-corner box and a plus by a can's plus side, a hatched minus half for radial capacitors, a cathode band), reference designators set beside their parts where there's room, and the board's name and revision in its largest stretch of bare board.
 
@@ -57,11 +57,11 @@ See [docs/likeness.md](docs/likeness.md).
 1. Drop a picture into **Source image**, choose a file or try the sample photograph. Under **Image adjustments**, tune the brightness, contrast and how closely the board follows the picture.
 2. Set the scale, rotation and tilt in **Board view**. Use **Components** to start from a board type (Dev board, Audio, Power supply, Retro computer, Phone, Synth module, Module carrier, Nixie clock), set the density, try a placement seed, choose component types or set rules for their size, likelihood and orientation. **Stacked boards** stands smaller boards on it, by Auto or one by one. **Traces & copper** controls routing and the ground pour.
 3. Use **Image masks** to change a particular area, or re-roll its parts with a seed of its own. **Placement pins** let you request a part, connector, mounting hole or block at a spot on the picture, or remove, turn or swap the part already there. You can pin an exotic part individually or switch on its type in **Components** for automatic placement.
-4. Drop an SVG into **Board artwork** to place a logo or lettering in copper or silkscreen. The parts and traces leave room for it.
+4. In **Board artwork**, **Generative art** starts off. **Auto** chooses a design and a quiet spot from the board plan and seed. **Manual** lets you edit that choice or start with the library. Pick a variation, type up to 24 characters if you want your own caption, drag the design or move it with the arrow keys, and set its layer, size, rotation and stroke width. Drop an SVG into the same section to place it independently.
 5. Use **Image**, **Squint** and **Plan** in the toolbar to compare the drawing with the picture, see its tone from a step away and inspect its blocks. Open **Snapshots** and **Keep** a drawing you like: later drawings can be compared with it by a wipe or by blinking, with what changed listed beside it, and **Restore** brings it back.
 6. Finish the drawing in **Linework & light**, choose paper and margins in **Sheet layout**, then set the palette and nib width in **Pens**. Use **Rehearse** in the toolbar to play the plot on the sheet in plot order before you start it, and choose a pen in the stats to see it alone. Use **Download SVG** to save it or **Pen Plot** to draw it on a GRBL plotter; while a pen plots, Rehearse follows it on the sheet.
 
-Links carry the settings, masks, pins and seed, not the picture or the board art. To move a design to another browser whole, **Export** a snapshot: one file with its settings, picture, board art and drawing, which **Import** opens.
+Links carry the settings, masks, pins and seed, including a manual design's message. The picture and any imported SVG stay in this browser. To move the whole design to another browser, **Export** a snapshot and open the saved file with **Import**.
 
 ## Developing
 

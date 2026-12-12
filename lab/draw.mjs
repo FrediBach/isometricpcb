@@ -6,6 +6,8 @@
  *   npm run draw                                     the lab pictures with the defaults
  *   npm run draw -- --images astronaut --set zoom=4,bearing=0
  *   npm run draw -- --closeups 210,150,60            close-ups: centre x, y and width, mm
+ *   npm run draw -- --motifs                         all the illustrated notes at plot size
+ *   npm run draw -- --json '{"motif":{"mode":"auto"}}'    generate and site board art
  *   npm run draw -- --art logo.svg --set artLayer=silk   an SVG laid on the board as art
  *   npm run draw -- --json '{"partRules":[{"type":"chips","chance":3,"least":0,"most":99}]}'   settings as JSON, for lists
  *   npm run draw -- --baseline before               region figures against an earlier run's hatch-only tiles
@@ -25,6 +27,7 @@ const opt = (name, def) => {
 const name = opt('name', 'latest');
 const sampleOnly = argv.includes('--samples');
 const packages = argv.includes('--packages');
+const motifs = argv.includes('--motifs');
 const circuits = argv.includes('--circuits');
 const reportLinks = argv.includes('--routing-report');
 const outDir = path.join(here, 'out', name);
@@ -42,6 +45,7 @@ const images = (opt('images', '') || readdirSync(dir).filter((f) => f.endsWith('
 const server = await createServer({ root, configFile: false, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false }, resolve: { alias: { '@': path.join(root, 'src') } } });
 const runner = createServerModuleRunner(server.environments.ssr, { hmr: false });
 const lab = await runner.import(path.join(here, 'lab.ts'));
+if (motifs) writeFileSync(path.join(outDir, 'motifs.png'), lab.motifSheet());
 if (packages) {
   const { drawPackages } = await runner.import(path.join(here, 'packages.ts'));
   drawPackages(outDir);
@@ -58,7 +62,7 @@ if (sampleOnly) {
   }
   writeFileSync(path.join(outDir,'sample-tones.json'),JSON.stringify(tones,null,2));
 }
-for (const image of sampleOnly || packages ? [] : images) {
+for (const image of sampleOnly || packages || motifs ? [] : images) {
   const pic = lab.pictureFile(path.join(dir, `${image}.png`), image);
   const preset = image === 'typographic-art' || image === 'lines-wallpaper'
     ? { sheet: 'a3', landscape: true, bearing: 0, tilt: 70, zoom: image === 'typographic-art' ? 4.55 : 1, penWidth: 0.35, imageFit: 'fit', boardName: 'PCB' } : image === 'logo' ? { imagePreserveSpace: true } : {};
@@ -68,6 +72,11 @@ for (const image of sampleOnly || packages ? [] : images) {
   const runs = scene.board.traces.map(({ pts }) => lab.polylineLength(pts));
   const traceRuns = { longestMm: runs.reduce((max, mm) => Math.max(max, mm), 0), over40mm: runs.filter(mm => mm >= 40).length };
   const board = scene.board;
+  if (board.art?.motif) {
+    const { frame, settings } = board.art.motif;
+    const x = (frame[0] + frame[4]) / 2, y = (frame[1] + frame[5]) / 2;
+    console.log(`${image} motif: ${settings.id} ${settings.variation + 1} at ${Math.round(scene.cam.sx(x, y))},${Math.round(scene.cam.sy(x, y, 0))} mm`);
+  }
   const terminal = (k) => {
     const part = board.parts[board.pads[k].part];
     return part.ref + '.' + (part.pads.indexOf(k) + 1);

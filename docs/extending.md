@@ -20,6 +20,12 @@ A variant is another look for the same kind, carried in its `size` (often one mo
 
 For another construction with the **same footprint**, build it in `model()` using `packageStyle(p.seed)`. Keep lead ends, pin one, connector mouths and polarity aligned with the footprint. Use the appropriate LOD rule for details like a spring or a scored vent. A flat test point is drawn with the pad outlines in `render.ts`. Inspect the three constructions side by side with `npm run draw -- --packages --name seeded-packages`.
 
+## A new illustrated note
+
+1. Add an entry to `MOTIFS` in `src/art-library.ts` with a stable id, a name, four captions and a drawing function. Give each caption its own variation of the picture. Return fresh flat paths from `draw(variation)`, with y down and the icon centred near the origin. The picker shows a 68 × 48 box. `makeMotif()` adds the lettering and fits the two together.
+2. Give the design a weight in `chooseDesign()` in `src/art-placement.ts`. Set its preferred layer in `autoMotif()` if it belongs in copper.
+3. Run `npm test` and inspect the [sheet of variations](testing.md) and an actual board close-up. Check that small details survive at the intended pen width.
+
 ## A new setting
 
 1. Add it to `Settings` and `REFERENCE_SETTINGS` (`src/settings.ts`). `DEFAULT_SETTINGS`, what the app starts from, takes everything it doesn't name from there; name the setting there too if the app should start elsewhere.

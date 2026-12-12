@@ -1,9 +1,25 @@
+import type { MotifId } from './art-library';
 import type { ImageMask } from './image-masks';
 import type { ImagePin } from './image-pins';
 import type { ExoticTypeId, PartTypeId } from './part-types';
 import type { PartRule } from './part-rules';
 import { PALETTES, REFERENCE_PENS } from './palettes';
 import type { DeckRole, DeckSpec, LinkKind } from './stack';
+
+/** A generated picture and caption. Manual placement uses the same units as an imported SVG. */
+export type MotifSettings = {
+  mode: 'off' | 'auto' | 'manual';
+  id: MotifId;
+  variation: number;
+  /** An empty message leaves the motif's own caption in place. */
+  message: string;
+  x: number;
+  y: number;
+  size: number;
+  turn: number;
+  layer: 'silk' | 'copper';
+  line: number;
+};
 
 export type Settings = {
   /** Content id of the stored image (see `src/app/image-store.ts`); empty for none. */
@@ -52,6 +68,8 @@ export type Settings = {
   artLine: number;
   /** Hatch the artwork's filled shapes closely, as solid copper or ink; off, only their outlines. */
   artFill: boolean;
+  /** Optional generated board art, independent of the imported SVG. */
+  motif: MotifSettings;
 
   /** Text on the board's silkscreen; empty uses the image's name. */
   boardName: string;
@@ -299,6 +317,7 @@ export const REFERENCE_SETTINGS: Settings = {
   artTurn: 0,
   artLine: 1,
   artFill: true,
+  motif: { mode: 'off', id: 'smoke', variation: 0, message: '', x: 0.5, y: 0.5, size: 0.22, turn: 0, layer: 'silk', line: 1 },
 
   boardName: '',
   titleMode: 'auto',

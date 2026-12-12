@@ -6,7 +6,7 @@ The visual rules are in [DESIGN.md](../DESIGN.md). This is how the interface is 
 
 `App.tsx` holds the settings (`Settings`, `src/settings.ts`) in React state and in a ref (`live`) the renderer reads without waiting for a render. The picture lives in `app/use-picture.ts`: it loads the stored picture when `set.image` changes (`app/image-store.ts`, normalised to at most 1024 px and kept in Cache Storage under a content id), reads a new file, and hands the renderer the one on hand.
 
-The board art lives in `app/use-artwork.ts` in the same way: `set.art` is its content id, and `app/art-store.ts` checks a chosen SVG by reading it with `readSvg()` and keeps its source in Cache Storage under a hash of it.
+An imported SVG lives in `app/use-artwork.ts` in the same way. `set.art` is its content id, and `app/art-store.ts` checks it with `readSvg()` and keeps its source in Cache Storage under a hash of it. A generated illustration and its caption need only `set.motif`. In Auto the worker returns the chosen design and placement in `RenderResult.motif` so switching to Manual can keep both in one undoable change.
 
 ## Changing a setting
 
@@ -36,7 +36,7 @@ The UUNA TEK 3.0 runs GRBL 1.1 on a DrawCore board. The pen hangs on a Z axis wi
 
 `app/model.ts`:
 
-- `persist()` writes the settings to `localStorage` (`isometricpcb:settings`) and to the URL hash: `#seed/key=value&…`, every setting that differs from `DEFAULT_SETTINGS`. Masks and pins go in as JSON, numbers to four places; `validate()` reads them back through `validMasks()` and `validPins()`, which drop anything malformed. The picture's and board art's ids and names and the plot speed stay out: a link carries the drawing's settings, not the picture or the artwork, which stay in the browser they were chosen in.
+- `persist()` writes the settings to `localStorage` (`isometricpcb:settings`) and the URL hash (`#seed/key=value&…`) carries settings that differ from `DEFAULT_SETTINGS`. Masks, pins and generative art go in as JSON, with numbers to four places. `validate()` checks them through `validMasks()`, `validPins()` and `validMotif()`. Only Manual includes the custom message in the link. The picture and imported SVG, their ids and names, and the plot speed stay in the browser.
 - `loadSettings()` merges defaults ← saved ← hash, then `validate()` keeps known values only and numbers in range. A hash resets every shared setting to its default first, so the receiver's own saved settings don't leak into a shared drawing; it keeps the receiver's picture.
 - Pasting a link into an open tab fires `hashchange`, and `App` reloads to read it.
 - Undo holds the session's last 100 settings; drawings worth keeping across sessions are snapshots (below).
@@ -64,7 +64,7 @@ The numbered sections in `components/sections.tsx` and `components/board-section
 | Board layout | 06 **Traces & copper** | Control the amount and direction of routing, bus fan-out, trace corners, width, bundling, length tuning and teardrops. Enable the ground pour to set its shape, rounding and area limits. |
 | Local edits | 07 **Image masks** | Draw ellipses, rectangles or polygons to request a block, override settings, tint the picture or re-roll the parts within an area. |
 | Local edits | 08 **Placement pins** | Pin a block, part, edge connector or mounting hole to the picture, or remove, turn, swap or reseed the part under a pin. A pin is marked *no room* if the layout cannot honour it. |
-| Local edits | 09 **Board artwork** | Choose an SVG, place it by dragging or with the arrow keys, and set its copper or silkscreen layer, size, rotation, stroke width and fills. |
+| Local edits | 09 **Board artwork** | **Generative art** starts off. Auto looks for space for an illustrated note. Manual lets you choose a design and variation and replace its caption. You can also import an SVG. Place each by dragging or with the arrow keys, and set its copper or silkscreen layer, size, rotation and stroke width. SVGs also have a fill switch. |
 | Drawing & output | 10 **Linework & light** | Adjust drawing detail, hand-drawn lines and lighting. **Package details** holds leads and pins, package-top hatching and heat sinks. **Board markings** holds silkscreen, component labels and title placement. |
 | Drawing & output | 11 **Sheet layout** | Choose paper size, orientation, margin, frame line, margin notes and credit. Optionally give the SVG a background colour. Use a single sheet, a tiled grid or separate views. |
 | Drawing & output | 12 **Pens** | Choose one black pen or use the palette presets. Set nib width and plot speed, edit and lock individual colours, harmonise, undo or copy a palette, and assign pens to drawing features. |
@@ -73,7 +73,7 @@ The component types come from `src/part-types.ts`. Other parts take the room fre
 
 The title block (`components/title-block.tsx`) records the editable board name, paper size, scale and pens with a palette menu. In **Linework & light → Title and revision**, automatic title placement finds space for the name and revision. Manual placement lets you drag the title or click a clear spot on the preview. Dropping the title finishes placement. **Move on preview** adjusts it again. The position dials measure from the board’s left and far edges, and the letter height is in board millimetres. Hidden omits the board name from the board and margin. These settings travel with shared links.
 
-On narrow screens, **Preview** jumps to the drawing and **Settings** returns to the last visible setting used. **Reset to defaults** at the foot of the panel keeps the source image and the board artwork.
+On narrow screens, **Preview** jumps to the drawing and **Settings** returns to the last visible setting used. **Reset to defaults** at the foot of the panel keeps the source image and any imported SVG and turns generative art off.
 
 ## Masks and pins
 
